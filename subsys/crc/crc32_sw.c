@@ -6,6 +6,14 @@
 
 #include <zephyr/sys/crc.h>
 
+#ifdef CONFIG_ARCH_HAS_CRC32_IEEE
+#include <zephyr/arch/cpu.h>
+
+uint32_t __weak crc32_ieee_update(uint32_t crc, const uint8_t *data, size_t len)
+{
+	return ~arch_crc32_ieee(~crc, data, len);
+}
+#else
 uint32_t __weak crc32_ieee_update(uint32_t crc, const uint8_t *data, size_t len)
 {
 	/* crc table generated from polynomial 0xedb88320 */
@@ -26,6 +34,7 @@ uint32_t __weak crc32_ieee_update(uint32_t crc, const uint8_t *data, size_t len)
 
 	return (~crc);
 }
+#endif /* CONFIG_ARCH_HAS_CRC32_IEEE */
 
 uint32_t __weak crc32_ieee(const uint8_t *data, size_t len)
 {
