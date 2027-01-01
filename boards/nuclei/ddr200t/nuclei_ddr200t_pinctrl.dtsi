@@ -1,0 +1,27 @@
+/*
+ * Copyright (c) 2026 Chingbin Li <liqb365@163.com>
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/pinctrl/nuclei-e203-pinctrl.h>
+
+&pinctrla {
+	uart0_rx_default: uart0_rx_default {
+		pinmux = <16 NUCLEI_E203_PINMUX_IOF1 0>;
+	};
+
+	uart0_tx_default: uart0_tx_default {
+		pinmux = <17 NUCLEI_E203_PINMUX_IOF1 0>;
+	};
+};
+
+&pinctrlb {
+	uart1_rx_default: uart1_rx_default {
+		pinmux = <16 NUCLEI_E203_PINMUX_IOF1 1>;
+	};
+
+	uart1_tx_default: uart1_tx_default {
+		pinmux = <17 NUCLEI_E203_PINMUX_IOF1 1>;
+	};
+};

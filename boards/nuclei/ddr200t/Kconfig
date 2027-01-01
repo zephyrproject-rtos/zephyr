@@ -1,0 +1,6 @@
+# Copyright (c) 2026 Chingbin Li <liqb365@163.com>
+# SPDX-License-Identifier: Apache-2.0
+
+config BOARD_NUCLEI_DDR200T
+	help
+	  Nuclei DDR200T board.

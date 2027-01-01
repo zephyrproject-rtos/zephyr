@@ -1,0 +1,12 @@
+identifier: nuclei_ddr200t
+name: Nuclei DDR200T
+type: mcu
+arch: riscv
+toolchain:
+  - zephyr
+supported: []
+ram: 65536
+flash: 4194304
+testing:
+  default: true
+vendor: nuclei
