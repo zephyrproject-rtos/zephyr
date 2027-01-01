@@ -34,6 +34,7 @@ _names = [
     'bossac',
     'canopen_program',
     'copy',
+    'dabao',
     'dediprog',
     'dfu',
     'ecpprog',
