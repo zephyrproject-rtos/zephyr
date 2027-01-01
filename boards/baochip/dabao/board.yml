@@ -1,0 +1,6 @@
+board:
+  name: dabao
+  full_name: Dabao
+  vendor: baochip
+  socs:
+  - name: bao1x
