@@ -1,0 +1,25 @@
+# Copyright (c) 2026 Baochip contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config UART_BAOCHIP_BAO1X
+	bool "Baochip bao1x UART driver"
+	default y
+	depends on DT_HAS_BAOCHIP_BAO1X_UART_ENABLED
+	select SERIAL_HAS_DRIVER
+	select SERIAL_SUPPORT_INTERRUPT
+	select CLOCK_CONTROL
+	select PINCTRL
+	help
+	  Driver for the UARTs of the uDMA of the Baochip bao1x, which send
+	  the bytes of a buffer in the IFRAM.
+
+config UART_BAOCHIP_BAO1X_TX_BUFFER_SIZE
+	int "Size of the transmit buffer of a bao1x UART"
+	default 64
+	range 1 4096
+	depends on UART_BAOCHIP_BAO1X
+	help
+	  Number of bytes of the IFRAM that each UART of the Baochip bao1x
+	  takes for its transmit buffer, which is how many bytes the uDMA
+	  sends at once for the interrupt driven API. Polled output sends
+	  one byte at a time.

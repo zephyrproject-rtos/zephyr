@@ -1,0 +1,29 @@
+# Copyright (c) 2026 Baochip contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Clock gates of the uDMA peripherals of the Baochip bao1x
+
+  One bit of a register of the uDMA gates the clock of each of its
+  peripherals. The specifier of a clock is that bit: 0 to 3 for UART0 to
+  UART3, 4 to 7 for SPI master 0 to 3, 8 to 11 for I2C 0 to 3, 12 for the
+  SDIO and 19 for the ADC.
+
+compatible: "baochip,bao1x-udma-clock"
+
+include: [clock-controller.yaml, base.yaml]
+
+properties:
+  reg:
+    required: true
+
+  clock-frequency:
+    type: int
+    required: true
+    description: Frequency of the clock of the uDMA peripherals, in Hz
+
+  "#clock-cells":
+    const: 1
+
+clock-cells:
+  - bit

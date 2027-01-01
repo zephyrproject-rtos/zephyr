@@ -1,0 +1,41 @@
+# Copyright (c) 2026 Baochip contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config SOC_SERIES
+	default "bao1x" if SOC_SERIES_BAO1X
+
+config SOC_SERIES_BAO1X
+	bool
+	select SOC_FAMILY_BAOCHIP
+
+config SOC_BAO1X
+	bool
+	select SOC_SERIES_BAO1X
+
+config SOC_BAO1X_VEX
+	bool
+	select SOC_BAO1X
+
+# The four BIO cores are alike, and each is a CPU cluster of its own
+config SOC_BAO1X_BIO
+	bool
+	select SOC_BAO1X
+
+config SOC_BAO1X_BIO0
+	bool
+	select SOC_BAO1X_BIO
+
+config SOC_BAO1X_BIO1
+	bool
+	select SOC_BAO1X_BIO
+
+config SOC_BAO1X_BIO2
+	bool
+	select SOC_BAO1X_BIO
+
+config SOC_BAO1X_BIO3
+	bool
+	select SOC_BAO1X_BIO
+
+config SOC
+	default "bao1x" if SOC_BAO1X
