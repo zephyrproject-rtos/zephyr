@@ -1748,7 +1748,7 @@ static void sc_indicate_rsp(struct bt_conn *conn,
 	 * The client receives and confirms a Handle Value Indication
 	 * for the Service Changed characteristic
 	 */
-	if (bt_att_fixed_chan_only(conn)) {
+	if (err == BT_ATT_ERR_SUCCESS && bt_att_fixed_chan_only(conn)) {
 		cfg = find_cf_cfg(conn);
 		if (cfg && CF_ROBUST_CACHING(cfg)) {
 			set_change_aware(cfg, true);
@@ -4150,7 +4150,7 @@ static void sc_restore_rsp(struct bt_conn *conn,
 	 * for the Service Changed characteristic
 	 */
 
-	if (bt_att_fixed_chan_only(conn)) {
+	if (err == BT_ATT_ERR_SUCCESS && bt_att_fixed_chan_only(conn)) {
 		cfg = find_cf_cfg(conn);
 		if (cfg && CF_ROBUST_CACHING(cfg)) {
 			set_change_aware(cfg, true);
