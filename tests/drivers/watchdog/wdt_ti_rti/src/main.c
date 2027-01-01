@@ -29,6 +29,7 @@
 #define RTI_DISABLE       DT_NODELABEL(rti_disable)
 #define RTI_SETUP         DT_NODELABEL(rti_setup)
 #define RTI_BOOT_ENABLED  DT_NODELABEL(rti_boot_enabled)
+#define RTI_NMI           DT_NODELABEL(rti_nmi)
 
 #define CLK_RATE_ERROR     1U
 #define CLK_RATE_ZERO      2U
@@ -407,6 +408,68 @@ ZTEST(wdt_ti_rti, test_enabled_by_boot_loader)
 	check_installs(dev, DT_REG_ADDR(RTI_BOOT_ENABLED), cases, ARRAY_SIZE(cases));
 	zexpect_ok(wdt_setup(dev, 0));
 	zexpect_equal(sys_read32(regs + RTI_DWDCTRL), DWDCTRL_ENABLED);
+}
+
+static void timeout_callback(const struct device *dev, int channel_id)
+{
+	ARG_UNUSED(dev);
+	ARG_UNUSED(channel_id);
+}
+
+ZTEST(wdt_ti_rti, test_reset_callback)
+{
+	static const struct wdt_timeout_cfg cfg = {
+		.window = {0, 1000},
+		.callback = timeout_callback,
+		.flags = WDT_FLAG_RESET_SOC,
+	};
+	mm_reg_t regs;
+
+	device_map(&regs, DT_REG_ADDR(RTI_25MHZ), RTI_REGS_SIZE, K_MEM_CACHE_NONE);
+
+	sys_write32(MARKER, regs + RTI_DWDPRLD);
+	sys_write32(MARKER, regs + RTI_WWDRXNCTRL);
+	sys_write32(MARKER, regs + RTI_WWDSIZECTRL);
+
+	zexpect_equal(wdt_install_timeout(DEVICE_DT_GET(RTI_25MHZ), &cfg), -ENOTSUP);
+	zexpect_equal(sys_read32(regs + RTI_DWDPRLD), MARKER);
+	zexpect_equal(sys_read32(regs + RTI_WWDRXNCTRL), MARKER);
+	zexpect_equal(sys_read32(regs + RTI_WWDSIZECTRL), MARKER);
+}
+
+ZTEST(wdt_ti_rti, test_refused_callback)
+{
+	static const struct wdt_timeout_cfg installed = {
+		.window = {0, 1000},
+		.callback = installed_callback,
+		.flags = WDT_FLAG_RESET_NONE,
+	};
+	static const struct {
+		struct wdt_timeout_cfg cfg;
+		int ret;
+	} refused[] = {
+		{{{0, 500}, refused_callback, .flags = WDT_FLAG_RESET_SOC}, -ENOTSUP},
+		{{{0, 1343}, refused_callback, .flags = WDT_FLAG_RESET_NONE}, -EINVAL},
+	};
+	const struct device *dev = DEVICE_DT_GET(RTI_NMI);
+	mm_reg_t regs;
+
+	device_map(&regs, DT_REG_ADDR(RTI_NMI), RTI_REGS_SIZE, K_MEM_CACHE_NONE);
+
+	for (size_t i = 0; i < ARRAY_SIZE(refused); i++) {
+		installed_calls = 0U;
+		refused_calls = 0U;
+
+		zassert_ok(wdt_install_timeout(dev, &installed));
+		zexpect_equal(wdt_install_timeout(dev, &refused[i].cfg), refused[i].ret);
+
+		sys_write32(WDSTATUS_DWWD, regs + RTI_WDSTATUS);
+		k_irq_set_pending(DT_IRQN(RTI_NMI));
+		k_msleep(1);
+
+		zexpect_equal(installed_calls, 1U);
+		zexpect_equal(refused_calls, 0U);
+	}
 }
 
 ZTEST_SUITE(wdt_ti_rti, NULL, NULL, NULL, NULL, NULL);

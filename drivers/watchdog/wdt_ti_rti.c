@@ -162,13 +162,12 @@ static int wdt_ti_rti_timeout(const struct device *dev, const struct wdt_timeout
 	uint64_t ticks;
 	uint64_t period;
 	uint64_t open_min;
+	uint32_t reaction;
 	int idx;
 
 	if (data->is_setup) {
 		return -EBUSY;
 	}
-
-	data->callback = cfg->callback;
 
 	idx = wdt_ti_rti_window_idx(cfg->window);
 	if (idx < 0) {
@@ -189,18 +188,21 @@ static int wdt_ti_rti_timeout(const struct device *dev, const struct wdt_timeout
 
 	if (cfg->flags == WDT_FLAG_RESET_SOC) {
 		/* Reset mode requested */
-		if (!config->reset_supported) {
+		if (!config->reset_supported || cfg->callback != NULL) {
 			return -ENOTSUP;
 		}
-		regs->WWDRXNCTRL = RTIWWDRX_RESET;
+		reaction = RTIWWDRX_RESET;
 	} else {
 		/* NMI mode requested */
 		if (!config->nmi_supported) {
 			return -ENOTSUP;
 		}
-		regs->WWDRXNCTRL = RTIWWDRX_NMI;
+		reaction = RTIWWDRX_NMI;
 	}
 
+	data->callback = cfg->callback;
+	compiler_barrier();
+	regs->WWDRXNCTRL = reaction;
 	regs->DWDPRLD = (uint32_t)(ticks - 1U);
 	regs->WWDSIZECTRL = wdt_ti_rti_window_sizes[idx];
 

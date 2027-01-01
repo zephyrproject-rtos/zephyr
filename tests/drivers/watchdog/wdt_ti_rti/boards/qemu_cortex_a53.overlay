@@ -130,4 +130,13 @@
 		clocks = <&clk_25mhz>;
 		reset-capable;
 	};
+
+	rti_nmi: watchdog@47ffb000 {
+		compatible = "ti,j7-rti-wdt";
+		reg = <0x0 0x47ffb000 0x0 0x100>;
+		clocks = <&clk_25mhz>;
+		interrupt-parent = <&gic>;
+		interrupts = <GIC_SPI 101 IRQ_TYPE_EDGE IRQ_DEFAULT_PRIORITY>;
+		reset-capable;
+	};
 };
