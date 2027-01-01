@@ -524,6 +524,56 @@ ZTEST(long_adv_rx_tests, test_host_incomplete_other_adv_while_reassembling)
 			  "Wrong data");
 }
 
+/* A fragment with more data to come, followed by another report in the same event */
+ZTEST(long_adv_rx_tests, test_host_partial_then_other_report_in_one_event)
+{
+	static struct bt_le_scan_cb scan_callbacks = { .recv = scan_record_cb,
+						       .timeout = scan_timeout_cb };
+	struct test_adv_report fragment_a = { .length = 30, .evt_prop = MORE_TO_COME };
+	struct test_adv_report last_a = { .length = 30, .evt_prop = COMPLETE };
+	struct test_adv_report report_b = { .length = 20, .evt_prop = COMPLETE };
+	struct bt_hci_evt_le_ext_advertising_info *evt;
+	struct test_adv_report received_b;
+	struct net_buf *buf;
+
+	received_count = 0;
+	zassert_ok(bt_le_scan_cb_register(&scan_callbacks));
+	registered_scan_cb = &scan_callbacks;
+	zassert_ok(bt_le_scan_start(BT_LE_SCAN_PASSIVE, NULL), "bt_le_scan_start failed");
+
+	bt_addr_le_create_static(&fragment_a.addr);
+	bt_addr_le_copy(&last_a.addr, &fragment_a.addr);
+	bt_addr_le_create_static(&report_b.addr);
+	generate_sequence(fragment_a.data, fragment_a.length, 'A', 'Z');
+	generate_sequence(last_a.data, last_a.length, 'a', 'z');
+	generate_sequence(report_b.data, report_b.length, '0', '9');
+
+	/* One event with the first fragment of A, then the report of B */
+	buf = fake_hci_le_meta_evt(BT_HCI_EVT_LE_EXT_ADVERTISING_REPORT,
+				   1 + 2 * sizeof(*evt) + fragment_a.length + report_b.length);
+	(void)net_buf_add_u8(buf, 2); /* Number of reports */
+	evt = net_buf_add(buf, sizeof(*evt));
+	adv_info_create(evt, fragment_a.evt_prop, &fragment_a.addr, fragment_a.length);
+	(void)net_buf_add_mem(buf, fragment_a.data, fragment_a.length);
+	evt = net_buf_add(buf, sizeof(*evt));
+	adv_info_create(evt, report_b.evt_prop, &report_b.addr, report_b.length);
+	(void)net_buf_add_mem(buf, report_b.data, report_b.length);
+	fake_hci_recv(buf);
+
+	zassert_equal(received_count, 1, "%d reports, expected B", received_count);
+	received_b = received;
+	zassert_equal(received_b.length, report_b.length, "Wrong length of B");
+	zassert_mem_equal(received_b.data, report_b.data, report_b.length, "Wrong data of B");
+
+	send_adv_report(&last_a);
+
+	zassert_equal(received_count, 2, "%d reports, expected A", received_count);
+	zassert_equal(received.length, fragment_a.length + last_a.length, "Wrong length of A");
+	zassert_mem_equal(received.data, fragment_a.data, fragment_a.length, "Wrong data of A");
+	zassert_mem_equal(&received.data[fragment_a.length], last_a.data, last_a.length,
+			  "Wrong data of A");
+}
+
 static void per_adv_sync_establish(void)
 {
 	struct bt_le_per_adv_sync_param param = {
