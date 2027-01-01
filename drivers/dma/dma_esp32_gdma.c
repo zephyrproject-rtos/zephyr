@@ -179,9 +179,9 @@ struct dma_esp32_channel {
 };
 
 struct dma_esp32_config {
-	struct irq_config *irq_config;
+	const struct irq_config *irq_cfg;
 	uint8_t irq_size;
-	void **irq_handlers;
+	void *const *irq_handlers;
 	uint8_t dma_channel_max;
 	uint8_t sram_alignment;
 	struct dma_esp32_channel dma_channel[DMA_MAX_CHANNEL * 2];
@@ -1679,7 +1679,7 @@ static int dma_esp32_configure_irq(const struct device *dev)
 {
 	struct dma_esp32_config *config = (struct dma_esp32_config *)dev->config;
 	struct dma_esp32_data *data = (struct dma_esp32_data *)dev->data;
-	struct irq_config *irq_cfg = (struct irq_config *)config->irq_config;
+	const struct irq_config *irq_cfg = config->irq_cfg;
 	volatile uint32_t *status_reg;
 	uint32_t status_mask;
 
@@ -1880,7 +1880,7 @@ DMA_ESP32_DEFINE_IRQ_HANDLER(3)
 DMA_ESP32_DEFINE_IRQ_HANDLER(4)
 #endif
 
-static void *irq_handlers[] = {
+static void *const irq_handlers[] = {
 	ESP32_DMA_HANDLER(0),
 #if DMA_MAX_CHANNEL >= 2
 	ESP32_DMA_HANDLER(1),
@@ -1903,11 +1903,11 @@ static void *irq_handlers[] = {
 
 /* clang-format off */
 #define DMA_ESP32_INIT(idx)                                                  \
-	static struct irq_config irq_config_##idx[] = {                      \
+	static const struct irq_config irq_config_##idx[] = {                \
 		LISTIFY(IRQ_NUM(idx), IRQ_ENTRY, (), idx)                    \
 	};                                                                   \
 	static struct dma_esp32_config dma_config_##idx = {                  \
-		.irq_config = irq_config_##idx,                              \
+		.irq_cfg = irq_config_##idx,                                 \
 		.irq_size = IRQ_NUM(idx),                                    \
 		.irq_handlers = irq_handlers,                                \
 		.dma_channel_max = DT_INST_PROP(idx, dma_channels),          \
