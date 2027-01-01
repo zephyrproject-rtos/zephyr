@@ -12,6 +12,7 @@
 #include <zephyr/drivers/firmware/scmi/shmem.h>
 #include <zephyr/drivers/watchdog.h>
 #include <zephyr/init.h>
+#include <zephyr/irq.h>
 #include <zephyr/sys/device_mmio.h>
 #include <zephyr/sys/sys_io.h>
 #include <zephyr/ztest.h>
@@ -25,6 +26,9 @@
 #define RTI_CLK_NOT_READY DT_NODELABEL(rti_clk_not_ready)
 #define RTI_RATE_ERROR    DT_NODELABEL(rti_rate_error)
 #define RTI_RATE_ZERO     DT_NODELABEL(rti_rate_zero)
+#define RTI_DISABLE       DT_NODELABEL(rti_disable)
+#define RTI_SETUP         DT_NODELABEL(rti_setup)
+#define RTI_BOOT_ENABLED  DT_NODELABEL(rti_boot_enabled)
 
 #define CLK_RATE_ERROR     1U
 #define CLK_RATE_ZERO      2U
@@ -35,9 +39,18 @@
 #define CLK_NUM            300U
 
 #define RTI_REGS_SIZE   0x100U
+#define RTI_GCTRL       0x00U
+#define RTI_DWDCTRL     0x90U
 #define RTI_DWDPRLD     0x94U
+#define RTI_WDSTATUS    0x98U
+#define RTI_WDKEY       0x9cU
 #define RTI_WWDRXNCTRL  0xa4U
 #define RTI_WWDSIZECTRL 0xa8U
+
+#define DWDCTRL_ENABLED  0xa98559daU
+#define DWDCTRL_DISABLED 0x5312acedU
+
+#define WDSTATUS_DWWD BIT(5)
 
 #define REACTION_RESET 0x5U
 
@@ -290,6 +303,110 @@ ZTEST(wdt_ti_rti, test_install_3mhz)
 	};
 
 	check_installs(DEVICE_DT_GET(RTI_3MHZ), DT_REG_ADDR(RTI_3MHZ), cases, ARRAY_SIZE(cases));
+}
+
+ZTEST(wdt_ti_rti, test_disable)
+{
+	const struct device *dev = DEVICE_DT_GET(RTI_DISABLE);
+	mm_reg_t regs;
+
+	device_map(&regs, DT_REG_ADDR(RTI_DISABLE), RTI_REGS_SIZE, K_MEM_CACHE_NONE);
+
+	sys_write32(DWDCTRL_DISABLED, regs + RTI_DWDCTRL);
+	sys_write32(MARKER, regs + RTI_WDKEY);
+
+	zexpect_equal(wdt_disable(dev), -EFAULT);
+	zexpect_equal(sys_read32(regs + RTI_DWDCTRL), DWDCTRL_DISABLED);
+	zexpect_equal(sys_read32(regs + RTI_WDKEY), MARKER);
+
+	zassert_ok(wdt_setup(dev, 0));
+
+	zexpect_equal(wdt_disable(dev), -EPERM);
+	zexpect_equal(sys_read32(regs + RTI_DWDCTRL), DWDCTRL_ENABLED);
+	zexpect_equal(sys_read32(regs + RTI_WDKEY), MARKER);
+}
+
+static unsigned int installed_calls;
+static unsigned int refused_calls;
+
+static void installed_callback(const struct device *dev, int channel_id)
+{
+	ARG_UNUSED(dev);
+	ARG_UNUSED(channel_id);
+
+	installed_calls++;
+}
+
+static void refused_callback(const struct device *dev, int channel_id)
+{
+	ARG_UNUSED(dev);
+	ARG_UNUSED(channel_id);
+
+	refused_calls++;
+}
+
+ZTEST(wdt_ti_rti, test_busy_after_setup)
+{
+	static const struct wdt_timeout_cfg installed = {
+		.window = {0, 1000},
+		.callback = installed_callback,
+		.flags = WDT_FLAG_RESET_NONE,
+	};
+	static const struct wdt_timeout_cfg refused = {
+		.window = {0, 500},
+		.callback = refused_callback,
+		.flags = WDT_FLAG_RESET_NONE,
+	};
+	static const uint32_t offsets[] = {
+		RTI_GCTRL, RTI_DWDCTRL,    RTI_DWDPRLD,     RTI_WDSTATUS,
+		RTI_WDKEY, RTI_WWDRXNCTRL, RTI_WWDSIZECTRL,
+	};
+	const struct device *dev = DEVICE_DT_GET(RTI_SETUP);
+	mm_reg_t regs;
+
+	device_map(&regs, DT_REG_ADDR(RTI_SETUP), RTI_REGS_SIZE, K_MEM_CACHE_NONE);
+
+	zassert_ok(wdt_install_timeout(dev, &installed));
+	zassert_ok(wdt_setup(dev, 0));
+
+	ARRAY_FOR_EACH(offsets, i) {
+		sys_write32(MARKER, regs + offsets[i]);
+	}
+
+	zexpect_equal(wdt_install_timeout(dev, &refused), -EBUSY);
+	zexpect_equal(wdt_setup(dev, WDT_OPT_PAUSE_HALTED_BY_DBG), -EBUSY);
+
+	ARRAY_FOR_EACH(offsets, i) {
+		zexpect_equal(sys_read32(regs + offsets[i]), MARKER, "offset 0x%x: 0x%x",
+			      offsets[i], sys_read32(regs + offsets[i]));
+	}
+
+	installed_calls = 0U;
+	refused_calls = 0U;
+
+	sys_write32(WDSTATUS_DWWD, regs + RTI_WDSTATUS);
+	k_irq_set_pending(DT_IRQN(RTI_SETUP));
+	k_msleep(1);
+
+	zexpect_equal(installed_calls, 1U);
+	zexpect_equal(refused_calls, 0U);
+}
+
+ZTEST(wdt_ti_rti, test_enabled_by_boot_loader)
+{
+	static const struct install_case cases[] = {
+		{{0, 1000}, 0, 3051, WINDOW_100P},
+	};
+	const struct device *dev = DEVICE_DT_GET(RTI_BOOT_ENABLED);
+	mm_reg_t regs;
+
+	device_map(&regs, DT_REG_ADDR(RTI_BOOT_ENABLED), RTI_REGS_SIZE, K_MEM_CACHE_NONE);
+
+	sys_write32(DWDCTRL_ENABLED, regs + RTI_DWDCTRL);
+
+	check_installs(dev, DT_REG_ADDR(RTI_BOOT_ENABLED), cases, ARRAY_SIZE(cases));
+	zexpect_ok(wdt_setup(dev, 0));
+	zexpect_equal(sys_read32(regs + RTI_DWDCTRL), DWDCTRL_ENABLED);
 }
 
 ZTEST_SUITE(wdt_ti_rti, NULL, NULL, NULL, NULL, NULL);

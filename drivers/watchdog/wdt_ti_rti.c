@@ -18,8 +18,7 @@
 
 LOG_MODULE_REGISTER(wdt_ti_rti, CONFIG_WDT_LOG_LEVEL);
 
-#define WDENABLE_KEY  0xa98559da
-#define WDDISABLE_KEY 0x5312aced
+#define WDENABLE_KEY 0xa98559daU
 
 #define WDKEY_SEQ0 0xe51a
 #define WDKEY_SEQ1 0xa35c
@@ -73,6 +72,7 @@ struct wdt_ti_rti_data {
 
 	wdt_callback_t callback;
 	uint64_t freq;
+	bool is_setup;
 };
 
 struct wdt_ti_rti_config {
@@ -94,7 +94,12 @@ static int wdt_ti_rti_setup(const struct device *dev, uint8_t options)
 
 	ARG_UNUSED(options);
 
+	struct wdt_ti_rti_data *data = DEV_DATA(dev);
 	struct wdt_ti_rti_regs *regs = DEV_REGS(dev);
+
+	if (data->is_setup) {
+		return -EBUSY;
+	}
 
 	if (options & WDT_OPT_PAUSE_HALTED_BY_DBG) {
 		regs->GCTRL = RTIGCTRL_HALT_BY_DBG;
@@ -105,6 +110,7 @@ static int wdt_ti_rti_setup(const struct device *dev, uint8_t options)
 	/* Clear the Watchdog status register before enabling */
 	regs->WDSTATUS = CLEAR_WDSTATUS;
 	regs->DWDCTRL = WDENABLE_KEY;
+	data->is_setup = true;
 
 	return 0;
 }
@@ -115,10 +121,11 @@ static int wdt_ti_rti_disable(const struct device *dev)
 
 	struct wdt_ti_rti_regs *regs = DEV_REGS(dev);
 
-	regs->DWDCTRL = WDDISABLE_KEY;
-	regs->WDKEY = 0;
+	if (regs->DWDCTRL == WDENABLE_KEY) {
+		return -EPERM;
+	}
 
-	return 0;
+	return -EFAULT;
 }
 
 static const uint32_t wdt_ti_rti_window_sizes[] = {
@@ -156,6 +163,10 @@ static int wdt_ti_rti_timeout(const struct device *dev, const struct wdt_timeout
 	uint64_t period;
 	uint64_t open_min;
 	int idx;
+
+	if (data->is_setup) {
+		return -EBUSY;
+	}
 
 	data->callback = cfg->callback;
 

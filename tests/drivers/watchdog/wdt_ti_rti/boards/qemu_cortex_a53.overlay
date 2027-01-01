@@ -107,4 +107,27 @@
 		reset-capable;
 		zephyr,deferred-init;
 	};
+
+	rti_disable: watchdog@47ff8000 {
+		compatible = "ti,j7-rti-wdt";
+		reg = <0x0 0x47ff8000 0x0 0x100>;
+		clocks = <&clk_25mhz>;
+		reset-capable;
+	};
+
+	rti_setup: watchdog@47ff9000 {
+		compatible = "ti,j7-rti-wdt";
+		reg = <0x0 0x47ff9000 0x0 0x100>;
+		clocks = <&clk_25mhz>;
+		interrupt-parent = <&gic>;
+		interrupts = <GIC_SPI 100 IRQ_TYPE_EDGE IRQ_DEFAULT_PRIORITY>;
+		reset-capable;
+	};
+
+	rti_boot_enabled: watchdog@47ffa000 {
+		compatible = "ti,j7-rti-wdt";
+		reg = <0x0 0x47ffa000 0x0 0x100>;
+		clocks = <&clk_25mhz>;
+		reset-capable;
+	};
 };
