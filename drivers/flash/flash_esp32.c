@@ -572,7 +572,7 @@ static int flash_esp32_erase(const struct device *dev, off_t start, size_t len)
 		uint8_t erased_val_buf[FLASH_BUFFER_SIZE];
 		uint32_t bytes_remaining = len;
 		uint32_t offset = start;
-		uint32_t bytes_written = MIN(sizeof(erased_val_buf), len);
+		uint32_t bytes_written;
 
 		memset(erased_val_buf,
 			flash_get_parameters(dev)->erase_value, sizeof(erased_val_buf));
@@ -588,9 +588,11 @@ static int flash_esp32_erase(const struct device *dev, off_t start, size_t len)
 		 * erased would not be read as what MCUboot expected (0xFF).
 		 */
 		while (bytes_remaining != 0) {
+			bytes_written = MIN(sizeof(erased_val_buf), bytes_remaining);
 			if (!aligned_flash_write(offset, erased_val_buf, bytes_written, false)) {
 				LOG_ERR("%s: Flash erase failed", __func__);
-				return -1;
+				ret = -EIO;
+				break;
 			}
 			offset += bytes_written;
 			bytes_remaining -= bytes_written;
