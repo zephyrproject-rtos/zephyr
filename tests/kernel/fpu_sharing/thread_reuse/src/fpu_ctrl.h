@@ -9,7 +9,7 @@
  * used to dirty it. Supporting another architecture only requires a new block
  * here.
  *
- * The control state is exposed as a uint64_t (RISC-V: fcsr).
+ * The control state is exposed as a uint64_t (RISC-V: fcsr, ARM64: FPCR).
  */
 
 #ifndef FPU_THREAD_REUSE_CTRL_H_
@@ -41,6 +41,25 @@ static inline void ctrl_write(uint64_t v)
 	unsigned long r = (unsigned long)v;
 
 	__asm__ volatile("csrw fcsr, %0" : : "r"(r));
+}
+
+#elif defined(CONFIG_ARM64)
+
+/* FPCR.RMode = RZ (3) */
+#define CTRL_DIRTY	UINT64_C(0x00c00000)
+#define CTRL_DEFAULT	UINT64_C(0)
+
+static inline uint64_t ctrl_read(void)
+{
+	uint64_t v;
+
+	__asm__ volatile("mrs %0, fpcr" : "=r"(v));
+	return v;
+}
+
+static inline void ctrl_write(uint64_t v)
+{
+	__asm__ volatile("msr fpcr, %0" : : "r"(v));
 }
 
 #else
