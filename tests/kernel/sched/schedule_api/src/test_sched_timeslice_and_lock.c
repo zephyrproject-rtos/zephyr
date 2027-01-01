@@ -643,6 +643,242 @@ ZTEST(threads_scheduling_1cpu, test_sched_coop_kept_on_abort_other_thread)
 	check_halt_keeps_cpu(false, true);
 }
 
+#ifndef CONFIG_SMP
+static void mark_ran(void *flag, void *unused1, void *unused2)
+{
+	ARG_UNUSED(unused1);
+	ARG_UNUSED(unused2);
+	atomic_set(flag, 1);
+}
+
+static void check_cached_thread(bool meta, bool early_unlock)
+{
+	atomic_t ran = ATOMIC_INIT(0);
+	atomic_t meta_ran = ATOMIC_INIT(0);
+	int saved = k_thread_priority_get(k_current_get());
+
+	k_thread_priority_set(k_current_get(), K_PRIO_PREEMPT(5));
+	k_thread_create(&tthread[0], tstacks[0], STACK_SIZE, mark_ran, &ran, NULL, NULL,
+			K_PRIO_PREEMPT(4), 0, K_FOREVER);
+	if (meta) {
+		k_thread_create(&tthread[1], tstacks[1], STACK_SIZE, mark_ran, &meta_ran, NULL,
+				NULL, K_HIGHEST_THREAD_PRIO, 0, K_FOREVER);
+	}
+
+	unsigned int key = irq_lock();
+
+	k_thread_start(&tthread[0]);
+	if (meta) {
+		k_thread_start(&tthread[1]);
+	}
+	k_sched_lock();
+	if (early_unlock) {
+		k_sched_unlock();
+	}
+	irq_unlock(key);
+	irq_offload(halt_interrupt, NULL);
+
+	bool ran_at_irq_exit = atomic_get(&ran) != 0;
+	bool meta_at_irq_exit = atomic_get(&meta_ran) != 0;
+
+	if (!early_unlock) {
+		k_sched_unlock();
+	}
+	bool released = atomic_get(&ran) != 0;
+
+	k_thread_abort(&tthread[0]);
+	if (meta) {
+		k_thread_abort(&tthread[1]);
+	}
+	k_thread_priority_set(k_current_get(), saved);
+	zassert_equal(meta_at_irq_exit, meta, "MetaIRQ dispatch");
+	zassert_equal(ran_at_irq_exit, early_unlock, "incorrect return target");
+	zassert_true(released, "ordinary thread did not run after unlock");
+}
+
+ZTEST(threads_scheduling_1cpu, test_cached_priority_change)
+{
+	atomic_t ran = ATOMIC_INIT(0);
+	int saved = k_thread_priority_get(k_current_get());
+
+	k_thread_priority_set(k_current_get(), K_PRIO_PREEMPT(5));
+	k_thread_create(&tthread[0], tstacks[0], STACK_SIZE, mark_ran, &ran, NULL, NULL,
+			K_PRIO_PREEMPT(4), 0, K_FOREVER);
+	k_sched_lock();
+	k_thread_start(&tthread[0]);
+	k_thread_priority_set(&tthread[0], K_PRIO_PREEMPT(3));
+	irq_offload(halt_interrupt, NULL);
+	bool early = atomic_get(&ran) != 0;
+
+	k_sched_unlock();
+	bool released = atomic_get(&ran) != 0;
+
+	k_thread_abort(&tthread[0]);
+	k_thread_priority_set(k_current_get(), saved);
+	zassert_false(early);
+	zassert_true(released);
+}
+
+ZTEST(threads_scheduling_1cpu, test_cached_thread_lock)
+{
+	check_cached_thread(false, false);
+}
+
+#if CONFIG_NUM_METAIRQ_PRIORITIES > 0
+ZTEST(threads_scheduling_1cpu, test_cached_metairq_return)
+{
+	check_cached_thread(true, false);
+}
+
+ZTEST(threads_scheduling_1cpu, test_cached_metairq_unlock)
+{
+	check_cached_thread(true, true);
+}
+
+/* A MetaIRQ thread is selected while the caller must not be switched out and
+ * is suspended before it runs. The caller then gives up the CPU, which the
+ * waiting higher priority thread must get.
+ */
+static void check_metairq_withdrawn(bool lock_first, bool block)
+{
+	atomic_t ran = ATOMIC_INIT(0);
+	atomic_t meta_ran = ATOMIC_INIT(0);
+	int saved = k_thread_priority_get(k_current_get());
+	unsigned int key;
+	bool gave_way;
+
+	k_thread_priority_set(k_current_get(), K_PRIO_PREEMPT(5));
+	k_thread_create(&tthread[0], tstacks[0], STACK_SIZE, mark_ran, &ran, NULL, NULL,
+			K_PRIO_PREEMPT(4), 0, K_FOREVER);
+	k_thread_create(&tthread[1], tstacks[1], STACK_SIZE, mark_ran, &meta_ran, NULL, NULL,
+			K_HIGHEST_THREAD_PRIO, 0, K_FOREVER);
+
+	if (lock_first) {
+		k_sched_lock();
+	}
+	key = irq_lock();
+	k_thread_start(&tthread[0]);
+	k_thread_start(&tthread[1]);
+	if (!lock_first) {
+		k_sched_lock();
+	}
+	k_thread_suspend(&tthread[1]);
+	irq_unlock(key);
+
+	if (block) {
+		k_sleep(K_TICKS(2));
+	} else {
+		k_yield();
+	}
+	gave_way = atomic_get(&ran) != 0;
+	k_sched_unlock();
+
+	k_thread_abort(&tthread[0]);
+	k_thread_abort(&tthread[1]);
+	k_thread_priority_set(k_current_get(), saved);
+	zassert_true(gave_way, "caller kept the CPU");
+	zassert_false(atomic_get(&meta_ran) != 0, "suspended MetaIRQ thread ran");
+}
+
+ZTEST(threads_scheduling_1cpu, test_cached_metairq_withdrawn_yield)
+{
+	check_metairq_withdrawn(false, false);
+}
+
+ZTEST(threads_scheduling_1cpu, test_cached_metairq_withdrawn_block)
+{
+	check_metairq_withdrawn(false, true);
+}
+
+ZTEST(threads_scheduling_1cpu, test_locked_metairq_withdrawn_yield)
+{
+	check_metairq_withdrawn(true, false);
+}
+
+ZTEST(threads_scheduling_1cpu, test_locked_metairq_withdrawn_block)
+{
+	check_metairq_withdrawn(true, true);
+}
+#endif
+
+#ifdef CONFIG_TIMESLICING
+ZTEST(threads_scheduling_1cpu, test_cached_global_slice)
+{
+	const int32_t slice_ms = 5;
+	atomic_t ran = ATOMIC_INIT(0);
+	atomic_t peer = ATOMIC_INIT(0);
+	int saved = k_thread_priority_get(k_current_get());
+
+	k_thread_priority_set(k_current_get(), K_PRIO_PREEMPT(5));
+	k_thread_create(&tthread[0], tstacks[0], STACK_SIZE, mark_ran, &ran, NULL, NULL,
+			K_PRIO_PREEMPT(4), 0, K_FOREVER);
+	k_thread_create(&tthread[1], tstacks[1], STACK_SIZE, mark_ran, &peer, NULL, NULL,
+			K_PRIO_PREEMPT(5), 0, K_FOREVER);
+	unsigned int key = irq_lock();
+
+	/* Only the caller and peer are sliceable. Selecting the more
+	 * urgent thread disarms the CPU timer. Withdraw it before unlock.
+	 */
+	k_sched_time_slice_set(slice_ms, K_PRIO_PREEMPT(5));
+	k_thread_start(&tthread[1]);
+	k_thread_start(&tthread[0]);
+	k_sched_lock();
+	k_thread_suspend(&tthread[0]);
+	k_sched_unlock();
+	irq_unlock(key);
+	/* The slice rounds up to whole ticks and starts at the next one. */
+	k_busy_wait(k_ticks_to_us_ceil32(k_ms_to_ticks_ceil32(slice_ms) + 3U));
+	bool rotated = atomic_get(&peer) != 0;
+
+	k_thread_abort(&tthread[0]);
+	k_thread_abort(&tthread[1]);
+	k_sched_time_slice_set(CONFIG_TIMESLICE_SIZE, CONFIG_TIMESLICE_PRIORITY);
+	k_thread_priority_set(k_current_get(), saved);
+	zassert_true(rotated, "global slice was left disarmed");
+	zassert_false(atomic_get(&ran) != 0);
+}
+#endif
+
+#ifdef CONFIG_TIMESLICE_PER_THREAD
+static void record_slice(struct k_thread *thread, void *data)
+{
+	ARG_UNUSED(thread);
+	atomic_set(data, 1);
+}
+
+ZTEST(threads_scheduling_1cpu, test_cached_thread_slice)
+{
+	atomic_t expired = ATOMIC_INIT(0);
+	atomic_t ran = ATOMIC_INIT(0);
+	int saved = k_thread_priority_get(k_current_get());
+
+	k_thread_priority_set(k_current_get(), K_PRIO_PREEMPT(5));
+	k_thread_create(&tthread[0], tstacks[0], STACK_SIZE, mark_ran, &ran, NULL, NULL,
+			K_PRIO_PREEMPT(4), 0, K_FOREVER);
+	unsigned int key = irq_lock();
+
+	k_sched_time_slice_set(0, 0);
+	k_thread_time_slice_set(k_current_get(), 3, record_slice, &expired);
+
+	k_thread_start(&tthread[0]);
+	k_sched_lock();
+	/* Remove the candidate before expiry so only the callback is observed. */
+	k_thread_suspend(&tthread[0]);
+	irq_unlock(key);
+	k_busy_wait(k_ticks_to_us_ceil32(8));
+	bool fired = atomic_get(&expired) != 0;
+
+	k_thread_time_slice_set(k_current_get(), 0, NULL, NULL);
+	k_sched_unlock();
+	k_sched_time_slice_set(CONFIG_TIMESLICE_SIZE, CONFIG_TIMESLICE_PRIORITY);
+	k_thread_abort(&tthread[0]);
+	k_thread_priority_set(k_current_get(), saved);
+	zassert_true(fired, "lost current thread's explicit slice");
+	zassert_false(atomic_get(&ran) != 0);
+}
+#endif
+#endif /* !CONFIG_SMP */
+
 /**
  * @brief validate k_wakeup() in some corner scenario
  * @details trigger a timer and after expiration of timer
