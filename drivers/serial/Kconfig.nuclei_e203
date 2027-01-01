@@ -1,0 +1,12 @@
+# Copyright 2026 Chingbin Li
+# SPDX-License-Identifier: Apache-2.0
+
+config UART_NUCLEI_E203
+	bool "E203 serial driver"
+	default y
+	depends on DT_HAS_NUCLEI_E203_UART_ENABLED
+	select SERIAL_HAS_DRIVER
+	select SERIAL_SUPPORT_INTERRUPT
+	select PINCTRL if SOC_E203
+	help
+	  Enable the GPIO driver for Nuclei E203.

@@ -1,0 +1,16 @@
+# Copyright (c) 2026 Chingbin Li <liqb365@163.com>
+# SPDX-License-Identifier: Apache-2.0
+
+description: Nuclei E203 UART controller
+
+compatible: "nuclei,e203-uart"
+
+include: [uart-controller.yaml, pinctrl-device.yaml]
+
+properties:
+  reg-shift:
+    type: int
+    required: true
+    description: |
+      Number of bits to shift the register offsets by. For example, a
+      value of 2 means register offset 0x1 is accessed as 0x4.
