@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # zephyr-keep-sorted-start
+add_subdirectory_ifdef(CONFIG_BAO1X_PKE bao1x_psa_crypto)
 add_subdirectory_ifdef(CONFIG_DEVMUX devmux)
 add_subdirectory_ifdef(CONFIG_ESP_HOSTED_MCU esp_hosted_mcu)
 add_subdirectory_ifdef(CONFIG_ETHOS_U ethos_u)

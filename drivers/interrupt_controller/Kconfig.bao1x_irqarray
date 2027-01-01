@@ -1,0 +1,13 @@
+# Copyright (c) 2026 Baochip contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config BAO1X_IRQARRAY
+	bool "Baochip bao1x interrupt bank"
+	default y
+	depends on DT_HAS_BAOCHIP_BAO1X_IRQARRAY_ENABLED
+	depends on VEXRISCV_INTC
+	select 3RD_LEVEL_INTERRUPTS
+	help
+	  Third level interrupt controller for a bank of sixteen interrupts
+	  of the bao1x, an input of the external interrupt array of its
+	  VexRiscv CPU.
