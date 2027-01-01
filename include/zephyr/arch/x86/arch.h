@@ -251,6 +251,21 @@ static ALWAYS_INLINE void sys_clear_bits(mem_addr_t addr, unsigned int mask)
 			 : "memory");
 }
 
+static ALWAYS_INLINE void sys_clear_and_set_bits(mem_addr_t addr, unsigned int clear,
+						 unsigned int set)
+{
+	uint32_t temp;
+
+	/* Single store, so the register never holds the cleared-but-not-set value */
+	__asm__ volatile("movl %0, %1\n\t"
+			 "andl %2, %1\n\t"
+			 "orl %3, %1\n\t"
+			 "movl %1, %0"
+			 : "+m" (*(volatile uint32_t *) (addr)), "=&r" (temp)
+			 : "ir" (~clear), "ir" (set)
+			 : "memory");
+}
+
 #define sys_bitfield_set_bit sys_set_bit
 #define sys_bitfield_clear_bit sys_clear_bit
 #define sys_bitfield_test_bit sys_test_bit
