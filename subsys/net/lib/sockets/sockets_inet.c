@@ -310,8 +310,12 @@ static void zsock_accepted_cb(struct net_context *new_ctx,
 			      int status, void *user_data)
 {
 	struct net_context *parent = user_data;
+	struct k_mutex *lock;
 
 	NET_DBG("parent=%p, ctx=%p, st=%d", parent, new_ctx, status);
+
+	/* accept() tests the queue and waits under this lock */
+	lock = zsock_recv_lock(parent);
 
 	if (status == 0) {
 		/* The callback uses these as soon as it is installed */
@@ -340,6 +344,8 @@ static void zsock_accepted_cb(struct net_context *new_ctx,
 		k_fifo_cancel_wait(&parent->recv_q);
 		(void)k_condvar_signal(&parent->cond.recv);
 	}
+
+	(void)k_mutex_unlock(lock);
 }
 
 /* Buffers a queued packet has to hold for the receive queue to use the RX
@@ -601,11 +607,15 @@ int zsock_bind_ctx(struct net_context *ctx, const struct net_sockaddr *addr,
 static void zsock_connected_cb(struct net_context *ctx, int status, void *user_data)
 {
 	if (status < 0) {
+		struct k_mutex *lock = zsock_recv_lock(ctx);
+
 		zsock_set_error(ctx, -status, true);
 
 		/* Wake pending threads, if any. */
 		k_fifo_cancel_wait(&ctx->recv_q);
 		(void)k_condvar_broadcast(&ctx->cond.recv);
+
+		(void)k_mutex_unlock(lock);
 	}
 }
 
