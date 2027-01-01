@@ -1,0 +1,9 @@
+# Copyright 2026 Chingbin Li
+# SPDX-License-Identifier: Apache-2.0
+
+config GPIO_NUCLEI_E203
+	bool "Nuclei E203 GPIO driver"
+	default y
+	depends on DT_HAS_NUCLEI_E203_GPIO_ENABLED
+	help
+	  Enable the GPIO driver for Nuclei E203.

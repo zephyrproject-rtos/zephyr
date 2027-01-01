@@ -1,0 +1,22 @@
+# Copyright (c) 2026 Chingbin Li
+# SPDX-License-Identifier: Apache-2.0
+
+description: Nuclei E203 GPIO Controller
+
+compatible: "nuclei,e203-gpio"
+
+include: [gpio-controller.yaml, base.yaml]
+
+properties:
+  reg:
+    required: true
+
+  interrupts:
+    required: true
+
+  "#gpio-cells":
+    const: 2
+
+gpio-cells:
+  - pin
+  - flags
