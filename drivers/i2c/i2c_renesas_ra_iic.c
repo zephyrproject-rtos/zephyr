@@ -21,11 +21,12 @@
 #if CONFIG_I2C_RENESAS_RA_IIC_BUS_RECOVERY
 #include <zephyr/drivers/gpio.h>
 #include "i2c_bitbang.h"
-#include "i2c-priv.h"
 #endif /* CONFIG_I2C_RENESAS_RA_IIC_BUS_RECOVERY */
 
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(renesas_ra_iic, CONFIG_I2C_LOG_LEVEL);
+
+#include "i2c-priv.h"
 
 #define OPERATION(msg) (((struct i2c_msg *)msg)->flags & I2C_MSG_RW_MASK)
 
@@ -130,37 +131,44 @@ static int i2c_ra_iic_configure(const struct device *dev, uint32_t dev_config)
 		return -EIO;
 	}
 
-	if (desire_bitrate <= config->max_bitrate_supported) {
-		data->ctrl_fconfig.rate = desire_bitrate;
-	} else {
+	if (desire_bitrate > config->max_bitrate_supported) {
 		LOG_ERR("%s: Requested bitrate %u exceeds max supported bitrate %u", __func__,
 			desire_bitrate, config->max_bitrate_supported);
 		return -EIO;
 	}
+
+	k_mutex_lock(&data->bus_mutex, K_FOREVER);
+
+	data->ctrl_fconfig.rate = desire_bitrate;
 
 	/* Recalc clock setting after updating config. */
 	err = calc_iic_ctrl_clock_setting(dev, data->ctrl_fconfig.rate,
 					  &data->iic_ctrl_ext_cfg.clock_settings);
 	if (err != 0) {
 		LOG_ERR("Failed to calculate I2C clock settings");
-		return err;
+		goto RELEASE_BUS;
 	}
 
 	fsp_err = R_IIC_MASTER_Close(&data->control_ctrl);
 	if (fsp_err != FSP_SUCCESS) {
 		LOG_ERR("Failed to close I2C controller instance. FSP_ERR=%d", fsp_err);
-		return -EIO;
+		err = -EIO;
+		goto RELEASE_BUS;
 	}
 	fsp_err = R_IIC_MASTER_Open(&data->control_ctrl, &data->ctrl_fconfig);
 	if (fsp_err != FSP_SUCCESS) {
 		LOG_ERR("Failed to open I2C controller instance. FSP_ERR=%d", fsp_err);
-		return -EIO;
+		err = -EIO;
+		goto RELEASE_BUS;
 	}
 
 	/* save current devconfig. */
 	data->dev_config = dev_config;
 
-	return 0;
+RELEASE_BUS:
+	k_mutex_unlock(&data->bus_mutex);
+
+	return err;
 }
 
 static int i2c_ra_iic_get_config(const struct device *dev, uint32_t *dev_config)
@@ -534,6 +542,8 @@ static int i2c_ra_iic_init(const struct device *dev)
 	fsp_err = R_IIC_MASTER_Open(&data->control_ctrl, &data->ctrl_fconfig);
 	__ASSERT(fsp_err == FSP_SUCCESS, "%s: Open iic controller failed. FSP_ERR=%d", __func__,
 		 fsp_err);
+
+	data->dev_config = I2C_MODE_CONTROLLER | i2c_map_dt_bitrate(data->ctrl_fconfig.rate);
 
 #ifdef CONFIG_I2C_TARGET
 	data->target_fconfig.p_extend = &data->iic_target_ext_cfg;
