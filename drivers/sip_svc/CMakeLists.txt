@@ -4,5 +4,5 @@
 zephyr_library()
 
 # zephyr-keep-sorted-start
-zephyr_library_sources_ifdef(CONFIG_ARM_SIP_SVC_HAS_INTEL_SDM_MAILBOX_FIFO sip_smc_intel_socfpga.c)
+zephyr_library_sources_ifdef(CONFIG_ARM_SIP_SVC_HAS_ALTERA_SDM_MAILBOX_FIFO sip_smc_altera_socfpga.c)
 # zephyr-keep-sorted-stop
