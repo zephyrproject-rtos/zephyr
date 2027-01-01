@@ -17,6 +17,7 @@ supported:
   - flash
   - gpio
   - i2c
+  - lin
   - netif:eth
   - ptp_clock
   - pwm

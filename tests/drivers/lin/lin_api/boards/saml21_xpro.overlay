@@ -1,0 +1,30 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * The two controllers are connected without transceivers:
+ *
+ *   PB08 (EXT1 pin 14, commander TXD) <-> PA19 (EXT2 pin 13, responder RXD)
+ *   PA18 (EXT2 pin 14, responder TXD) <-> PB09 (EXT1 pin 13, commander RXD)
+ */
+
+/ {
+	aliases {
+		commander = &sercom4;
+		responder = &sercom1;
+	};
+};
+
+&sercom4 {
+	compatible = "atmel,sam0-lin";
+	/delete-property/ current-speed;
+	commander;
+};
+
+&sercom1 {
+	compatible = "atmel,sam0-lin";
+	/delete-property/ current-speed;
+	txpo = <1>;
+};

@@ -1,0 +1,53 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * The two controllers are connected without transceivers:
+ *
+ *   PA04 (EXT1 pin 14, commander TXD) <-> PB17 (EXT2 pin 13, responder RXD)
+ *   PB16 (EXT2 pin 14, responder TXD) <-> PA05 (EXT1 pin 13, commander RXD)
+ */
+
+/ {
+	aliases {
+		commander = &sercom0;
+		responder = &sercom5;
+	};
+};
+
+&pinctrl {
+	sercom0_lin_default: sercom0_lin_default {
+		group1 {
+			pinmux = <PA4D_SERCOM0_PAD0>,
+				 <PA5D_SERCOM0_PAD1>;
+		};
+	};
+
+	sercom5_lin_default: sercom5_lin_default {
+		group1 {
+			pinmux = <PB16C_SERCOM5_PAD0>,
+				 <PB17C_SERCOM5_PAD1>;
+		};
+	};
+};
+
+&sercom0 {
+	compatible = "atmel,sam0-lin";
+	rxpo = <1>;
+	txpo = <0>;
+	pinctrl-0 = <&sercom0_lin_default>;
+	pinctrl-names = "default";
+	status = "okay";
+	commander;
+};
+
+&sercom5 {
+	compatible = "atmel,sam0-lin";
+	rxpo = <1>;
+	txpo = <0>;
+	pinctrl-0 = <&sercom5_lin_default>;
+	pinctrl-names = "default";
+	status = "okay";
+};
