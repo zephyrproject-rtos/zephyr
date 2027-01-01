@@ -157,6 +157,13 @@ Libraries / Subsystems
     (:kconfig:option:`CONFIG_BT_VOICE_OVER_HCI`), so a Classic application can process
     call audio in the host without a PCM connection to the controller. See :ref:`bt_sco`.
 
+* CRC
+
+  * The CRC subsystem can use the CRC instructions of the CPU without a CRC device. They are
+    used for CRC32 (IEEE) and CRC32C on Armv9-A SoCs and on Armv8-A SoCs that select
+    :kconfig:option:`CONFIG_ARMV8_A_CRC` or :kconfig:option:`CONFIG_AARCH32_ARMV8_A_CRC`, also
+    from user mode threads. See :ref:`crc_cpu_instructions`.
+
 * Display
 
   * Display timings can be read and set at runtime with
