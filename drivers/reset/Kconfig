@@ -28,11 +28,11 @@ config RESET_INIT_PRIORITY
 comment "Reset controller Drivers"
 
 # zephyr-keep-sorted-start
+rsource "Kconfig.altera_socfpga"
 rsource "Kconfig.arm_scmi"
 rsource "Kconfig.aspeed"
 rsource "Kconfig.focaltech"
 rsource "Kconfig.gd32"
-rsource "Kconfig.intel_socfpga"
 rsource "Kconfig.lpc_syscon"
 rsource "Kconfig.mchp"
 rsource "Kconfig.mchp_mss"

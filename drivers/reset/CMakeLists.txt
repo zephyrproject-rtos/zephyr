@@ -5,11 +5,11 @@ zephyr_syscall_header(${ZEPHYR_BASE}/include/zephyr/drivers/reset.h)
 zephyr_library()
 
 # zephyr-keep-sorted-start
+zephyr_library_sources_ifdef(CONFIG_RESET_ALTERA_SOCFPGA reset_altera_socfpga.c)
 zephyr_library_sources_ifdef(CONFIG_RESET_ARM_SCMI reset_arm_scmi.c)
 zephyr_library_sources_ifdef(CONFIG_RESET_AST10X0 reset_ast10x0.c)
 zephyr_library_sources_ifdef(CONFIG_RESET_FOCALTECH_FT9001 reset_ft9001.c)
 zephyr_library_sources_ifdef(CONFIG_RESET_GD32 reset_gd32.c)
-zephyr_library_sources_ifdef(CONFIG_RESET_INTEL_SOCFPGA reset_intel_socfpga.c)
 zephyr_library_sources_ifdef(CONFIG_RESET_MCHP_MSS reset_mchp_mss.c)
 zephyr_library_sources_ifdef(CONFIG_RESET_MCHP_RSTC_G1 reset_mchp_rstc_g1.c)
 zephyr_library_sources_ifdef(CONFIG_RESET_MMIO reset_mmio.c)
