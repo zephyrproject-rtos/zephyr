@@ -861,6 +861,7 @@ static int i2c_ra_iic_target_register(const struct device *dev, struct i2c_targe
 
 	struct i2c_ra_iic_data *data = dev->data;
 	fsp_err_t fsp_err;
+	unsigned int key;
 	int ret;
 
 	if (!cfg) {
@@ -910,7 +911,10 @@ static int i2c_ra_iic_target_register(const struct device *dev, struct i2c_targe
 
 	data->target_fconfig.p_callback = i2c_ra_iic_target_callback;
 
+	key = irq_lock();
 	fsp_err = R_IIC_SLAVE_Open(&data->target_ctrl, &data->target_fconfig);
+	irq_unlock(key);
+
 	if (fsp_err != FSP_SUCCESS) {
 		LOG_ERR("%s: Failed to enter I2C Target mode. Try to re-open Controller mode",
 			__func__);
@@ -934,6 +938,7 @@ static int i2c_ra_iic_target_unregister(const struct device *dev, struct i2c_tar
 
 	struct i2c_ra_iic_data *data = dev->data;
 	fsp_err_t fsp_err;
+	unsigned int key;
 	int ret = 0;
 
 	k_mutex_lock(&data->bus_mutex, K_FOREVER);
@@ -949,7 +954,10 @@ static int i2c_ra_iic_target_unregister(const struct device *dev, struct i2c_tar
 		goto RELEASE_BUS;
 	}
 
+	key = irq_lock();
 	fsp_err = R_IIC_SLAVE_Close(&data->target_ctrl);
+	irq_unlock(key);
+
 	if (fsp_err != FSP_SUCCESS) {
 		LOG_ERR("%s: Failed to close I2C Target instance. FSP_ERR=%d", __func__, fsp_err);
 		ret = -EIO;
