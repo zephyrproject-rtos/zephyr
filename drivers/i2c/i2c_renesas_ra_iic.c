@@ -91,6 +91,17 @@ void iic_slave_tei_isr(void);
 void iic_slave_eri_isr(void);
 #endif /* CONFIG_I2C_TARGET */
 
+static bool i2c_ra_iic_is_target(const struct i2c_ra_iic_data *data)
+{
+#ifdef CONFIG_I2C_TARGET
+	return data->target_ctrl.open != 0U;
+#else
+	ARG_UNUSED(data);
+
+	return false;
+#endif /* CONFIG_I2C_TARGET */
+}
+
 struct ra_iic_ctrl_bitrate {
 	uint32_t bitrate;
 	uint32_t duty;
@@ -138,6 +149,12 @@ static int i2c_ra_iic_configure(const struct device *dev, uint32_t dev_config)
 	}
 
 	k_mutex_lock(&data->bus_mutex, K_FOREVER);
+
+	if (i2c_ra_iic_is_target(data)) {
+		LOG_ERR("%s: A target is registered.", __func__);
+		err = -EBUSY;
+		goto RELEASE_BUS;
+	}
 
 	data->ctrl_fconfig.rate = desire_bitrate;
 
@@ -247,6 +264,12 @@ static int i2c_ra_iic_transfer(const struct device *dev, struct i2c_msg *msgs, u
 	}
 
 	k_mutex_lock(&data->bus_mutex, K_FOREVER);
+
+	if (i2c_ra_iic_is_target(data)) {
+		LOG_ERR("%s: A target is registered.", __func__);
+		ret = -EBUSY;
+		goto RELEASE_BUS;
+	}
 
 	/* Set destination address with configured address mode before sending msg. */
 
@@ -794,8 +817,24 @@ static int i2c_ra_iic_target_register(const struct device *dev, struct i2c_targe
 
 	k_mutex_lock(&data->bus_mutex, K_FOREVER);
 
+	if (i2c_ra_iic_is_target(data)) {
+		LOG_ERR("%s: A target is registered.", __func__);
+		ret = -EBUSY;
+		goto RELEASE_BUS;
+	}
+
 	if (data->control_ctrl.open == 0) {
 		LOG_ERR("%s: I2C Controller instance is not opened.", __func__);
+		ret = -EIO;
+		goto RELEASE_BUS;
+	}
+
+	data->target_fconfig.rate = data->ctrl_fconfig.rate;
+
+	ret = calc_iic_target_clock_setting(dev, data->target_fconfig.rate,
+					    &data->iic_target_ext_cfg.clock_settings);
+	if (ret != 0) {
+		LOG_ERR("Failed to calculate I2C Target clock settings");
 		ret = -EIO;
 		goto RELEASE_BUS;
 	}
@@ -815,15 +854,6 @@ static int i2c_ra_iic_target_register(const struct device *dev, struct i2c_targe
 	}
 	data->target_cfg = cfg;
 	data->target_fconfig.slave = cfg->address;
-	data->target_fconfig.rate = data->ctrl_fconfig.rate;
-
-	ret = calc_iic_target_clock_setting(dev, data->target_fconfig.rate,
-					    &data->iic_target_ext_cfg.clock_settings);
-	if (ret != 0) {
-		LOG_ERR("Failed to calculate I2C Target clock settings");
-		ret = -EIO;
-		goto RELEASE_BUS;
-	}
 
 	data->target_fconfig.p_callback = i2c_ra_iic_target_callback;
 
@@ -831,6 +861,7 @@ static int i2c_ra_iic_target_register(const struct device *dev, struct i2c_targe
 	if (fsp_err != FSP_SUCCESS) {
 		LOG_ERR("%s: Failed to enter I2C Target mode. Try to re-open Controller mode",
 			__func__);
+		data->target_cfg = NULL;
 		fsp_err = R_IIC_MASTER_Open(&data->control_ctrl, &data->ctrl_fconfig);
 		if (fsp_err != FSP_SUCCESS) {
 			LOG_ERR("Failed to re-open I2C Controller instance: %s", dev->name);
@@ -852,11 +883,12 @@ static int i2c_ra_iic_target_unregister(const struct device *dev, struct i2c_tar
 	fsp_err_t fsp_err;
 	int ret = 0;
 
-	if (data->target_cfg != cfg) {
-		return -EINVAL;
-	}
-
 	k_mutex_lock(&data->bus_mutex, K_FOREVER);
+
+	if (data->target_cfg != cfg) {
+		ret = -EINVAL;
+		goto RELEASE_BUS;
+	}
 
 	if (data->target_ctrl.open == 0) {
 		LOG_ERR("%s: I2C Target instance is not opened.", __func__);
@@ -876,7 +908,7 @@ static int i2c_ra_iic_target_unregister(const struct device *dev, struct i2c_tar
 	fsp_err = R_IIC_MASTER_Open(&data->control_ctrl, &data->ctrl_fconfig);
 	if (fsp_err != FSP_SUCCESS) {
 		LOG_ERR("Failed to re-open I2C Controller instance: %s", dev->name);
-		return -EIO;
+		ret = -EIO;
 	}
 RELEASE_BUS:
 	k_mutex_unlock(&data->bus_mutex);
@@ -936,6 +968,12 @@ static int i2c_ra_iic_recover(const struct device *dev)
 	}
 
 	k_mutex_lock(&data->bus_mutex, K_FOREVER);
+
+	if (i2c_ra_iic_is_target(data)) {
+		LOG_ERR("%s: A target is registered.", __func__);
+		k_mutex_unlock(&data->bus_mutex);
+		return -EBUSY;
+	}
 
 	/* Stop the IIC peripheral: disables its interrupts so that the
 	 * bit-banged clocks/STOP cannot raise spurious IIC events.
