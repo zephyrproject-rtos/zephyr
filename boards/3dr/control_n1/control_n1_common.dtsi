@@ -40,6 +40,8 @@
 		accel0 = &imu1;
 		accel1 = &imu2;
 		magn0 = &ak09940a;
+		pressure-sensor = &baro;
+		ambient-temp0 = &baro;
 		buzzer0 = &buzzer;
 		die-temp0 = &die_temp;
 		volt-sensor0 = &vref;
@@ -232,6 +234,12 @@
 	cs-gpios = <&gpioe 3 GPIO_ACTIVE_LOW>, <&gpioc 13 GPIO_ACTIVE_LOW>;
 	st,gpio-control;
 	status = "okay";
+
+	baro: pressure-sensor@0 {
+		compatible = "infineon,dps310";
+		reg = <0>;
+		spi-max-frequency = <DT_FREQ_M(5)>;
+	};
 
 	/* M95P08 page EEPROM, which has the SPI NOR command set and SFDP tables */
 	m95p08: flash@1 {
