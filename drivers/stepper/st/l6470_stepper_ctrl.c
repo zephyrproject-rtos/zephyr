@@ -94,6 +94,10 @@ static int l6470_stepper_ctrl_micro_step_res(const struct device *dev, uint32_t 
 	enum stepper_micro_step_resolution micro_step_res;
 	int ret;
 
+	if (!device_is_ready(config->stepper_driver)) {
+		return -ENODEV;
+	}
+
 	ret = stepper_get_micro_step_res(config->stepper_driver, &micro_step_res);
 	if (ret == 0) {
 		*res = micro_step_res;
@@ -592,8 +596,12 @@ static int l6470_stepper_ctrl_init(const struct device *dev)
 
 	k_mutex_init(&data->lock);
 
-	if (!device_is_ready(config->controller) || !device_is_ready(config->stepper_driver)) {
-		LOG_ERR("%s: L6470 parent or stepper driver not ready", dev->name);
+	/*
+	 * The sibling stepper driver may be initialised after this device: it is
+	 * checked when it is used.
+	 */
+	if (!device_is_ready(config->controller)) {
+		LOG_ERR("%s: parent L6470 not ready", dev->name);
 		return -ENODEV;
 	}
 
