@@ -62,6 +62,7 @@ struct i2c_ra_iic_data {
 	uint8_t target_buf;
 #endif /* CONFIG_I2C_TARGET_BUFFER_MODE */
 #endif /* CONFIG_I2C_TARGET */
+	struct i2c_msg *ctrl_msg;
 	struct k_mutex bus_mutex;
 	struct k_sem complete_sem;
 	uint32_t dev_config;
@@ -177,7 +178,7 @@ static int i2c_ra_iic_transfer(const struct device *dev, struct i2c_msg *msgs, u
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
 	struct i2c_ra_iic_data *data = (struct i2c_ra_iic_data *const)dev->data;
-	struct i2c_msg *current, *next;
+	struct i2c_msg *current, *next, *first;
 	fsp_err_t fsp_err = FSP_SUCCESS;
 	int ret = 0;
 
@@ -191,6 +192,13 @@ static int i2c_ra_iic_transfer(const struct device *dev, struct i2c_msg *msgs, u
 	current->flags |= I2C_MSG_RESTART;
 
 	for (int i = 1; i <= num_msgs; i++) {
+		if (((current->flags & I2C_MSG_READ) != 0U) && (current->len == 0U)) {
+			LOG_ERR("%s: Zero-length read is not supported. Current/Total: [%d/%d]",
+				__func__, i, num_msgs);
+			ret = -EINVAL;
+			break;
+		}
+
 		if (i < num_msgs) {
 			next = current + 1;
 
@@ -248,20 +256,24 @@ static int i2c_ra_iic_transfer(const struct device *dev, struct i2c_msg *msgs, u
 	current = msgs;
 
 	while (num_msgs > 0) {
-		if (num_msgs > 1) {
-			next = current + 1;
-		} else {
-			next = NULL;
-		}
+		uint32_t len = 0U;
 
-		if (current->flags & I2C_MSG_READ) {
-			fsp_err =
-				R_IIC_MASTER_Read(&data->control_ctrl, current->buf, current->len,
-						  next != NULL && (next->flags & I2C_MSG_RESTART));
+		/* Messages without a restart condition between them are a single transfer */
+		first = current;
+		do {
+			len += current->len;
+			current++;
+			num_msgs--;
+		} while ((num_msgs > 0) && ((current->flags & I2C_MSG_RESTART) == 0U));
+
+		data->ctrl_msg = first;
+
+		if (first->flags & I2C_MSG_READ) {
+			fsp_err = R_IIC_MASTER_Read(&data->control_ctrl, first->buf, len,
+						    num_msgs > 0);
 		} else {
-			fsp_err =
-				R_IIC_MASTER_Write(&data->control_ctrl, current->buf, current->len,
-						   next != NULL && (next->flags & I2C_MSG_RESTART));
+			fsp_err = R_IIC_MASTER_Write(&data->control_ctrl, first->buf, len,
+						     num_msgs > 0);
 		}
 
 		if (fsp_err != FSP_SUCCESS) {
@@ -292,7 +304,7 @@ static int i2c_ra_iic_transfer(const struct device *dev, struct i2c_msg *msgs, u
 		switch (data->ctrl_event) {
 		case I2C_MASTER_EVENT_ABORTED:
 			LOG_ERR("%s: %s failed.", __func__,
-				(current->flags & I2C_MSG_READ) ? "Read" : "Write");
+				(first->flags & I2C_MSG_READ) ? "Read" : "Write");
 			ret = -EIO;
 			goto RELEASE_BUS;
 		case I2C_MASTER_EVENT_RX_COMPLETE:
@@ -302,9 +314,6 @@ static int i2c_ra_iic_transfer(const struct device *dev, struct i2c_msg *msgs, u
 		default:
 			break;
 		}
-
-		current++;
-		num_msgs--;
 	}
 
 RELEASE_BUS:
@@ -969,9 +978,48 @@ static DEVICE_API(i2c, i2c_ra_iic_driver_api) = {
 #endif /* CONFIG_I2C_RENESAS_RA_IIC_BUS_RECOVERY */
 };
 
+static void i2c_ra_iic_ctrl_next_msg(struct i2c_ra_iic_data *data)
+{
+	iic_master_instance_ctrl_t *ctrl = &data->control_ctrl;
+
+	while ((ctrl->remain > 0U) && (ctrl->loaded == data->ctrl_msg->len)) {
+		data->ctrl_msg++;
+		ctrl->p_buff = data->ctrl_msg->buf;
+		ctrl->loaded = 0U;
+	}
+}
+
+static void iic_rxi_isr(const struct device *dev)
+{
+	struct i2c_ra_iic_data *data = dev->data;
+
 #ifdef CONFIG_I2C_TARGET
-#define IIC_RXI_ISR iic_rxi_isr
-#define IIC_TXI_ISR iic_txi_isr
+	if (data->target_ctrl.open) {
+		iic_slave_rxi_isr();
+		return;
+	}
+#endif /* CONFIG_I2C_TARGET */
+
+	i2c_ra_iic_ctrl_next_msg(data);
+	iic_master_rxi_isr();
+}
+
+static void iic_txi_isr(const struct device *dev)
+{
+	struct i2c_ra_iic_data *data = dev->data;
+
+#ifdef CONFIG_I2C_TARGET
+	if (data->target_ctrl.open) {
+		iic_slave_txi_isr();
+		return;
+	}
+#endif /* CONFIG_I2C_TARGET */
+
+	i2c_ra_iic_ctrl_next_msg(data);
+	iic_master_txi_isr();
+}
+
+#ifdef CONFIG_I2C_TARGET
 #define IIC_TEI_ISR iic_tei_isr
 #define IIC_ERI_ISR iic_eri_isr
 #define TARGET_FCONFIG_DEFAULT(index)                                                              \
@@ -1000,28 +1048,6 @@ static DEVICE_API(i2c, i2c_ra_iic_driver_api) = {
 			},                                                                         \
 	},
 
-void iic_rxi_isr(const struct device *dev)
-{
-	struct i2c_ra_iic_data *data = dev->data;
-
-	if (data->target_ctrl.open) {
-		iic_slave_rxi_isr();
-	} else {
-		iic_master_rxi_isr();
-	}
-}
-
-void iic_txi_isr(const struct device *dev)
-{
-	struct i2c_ra_iic_data *data = dev->data;
-
-	if (data->target_ctrl.open) {
-		iic_slave_txi_isr();
-	} else {
-		iic_master_txi_isr();
-	}
-}
-
 void iic_tei_isr(const struct device *dev)
 {
 	struct i2c_ra_iic_data *data = dev->data;
@@ -1048,8 +1074,6 @@ void iic_eri_isr(const struct device *dev)
 }
 
 #else /* !CONFIG_I2C_TARGET */
-#define IIC_RXI_ISR iic_master_rxi_isr
-#define IIC_TXI_ISR iic_master_txi_isr
 #define IIC_TEI_ISR iic_master_tei_isr
 #define IIC_ERI_ISR iic_master_eri_isr
 #define TARGET_FCONFIG_DEFAULT(index)
@@ -1077,10 +1101,10 @@ void iic_eri_isr(const struct device *dev)
 		BSP_ASSIGN_EVENT_TO_CURRENT_CORE(EVENT_IIC_ERI(DT_INST_PROP(index, channel)));     \
                                                                                                    \
 		IRQ_CONNECT(DT_INST_IRQ_BY_NAME(index, rxi, irq),                                  \
-			    DT_INST_IRQ_BY_NAME(index, rxi, priority), IIC_RXI_ISR,                \
+			    DT_INST_IRQ_BY_NAME(index, rxi, priority), iic_rxi_isr,                \
 			    DEVICE_DT_INST_GET(index), 0);                                         \
 		IRQ_CONNECT(DT_INST_IRQ_BY_NAME(index, txi, irq),                                  \
-			    DT_INST_IRQ_BY_NAME(index, txi, priority), IIC_TXI_ISR,                \
+			    DT_INST_IRQ_BY_NAME(index, txi, priority), iic_txi_isr,                \
 			    DEVICE_DT_INST_GET(index), 0);                                         \
 		IRQ_CONNECT(DT_INST_IRQ_BY_NAME(index, tei, irq),                                  \
 			    DT_INST_IRQ_BY_NAME(index, tei, priority), IIC_TEI_ISR,                \
