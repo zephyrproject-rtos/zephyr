@@ -10,6 +10,7 @@
 #include <zephyr/drivers/i2c.h>
 #include <zephyr/drivers/pinctrl.h>
 #include <zephyr/irq.h>
+#include <zephyr/sys/minmax.h>
 #include <zephyr/sys/util.h>
 #include <zephyr/drivers/clock_control/renesas_ra_cgc.h>
 
@@ -772,7 +773,7 @@ static int calc_iic_target_clock_setting(const struct device *dev, const uint32_
 	uint32_t requested_delay_ns;
 	uint32_t peripheral_clock;
 	uint32_t min_brl, brl;
-	uint64_t brl_ns;
+	uint8_t cks;
 	int ret;
 
 	ret = clock_control_get_rate(config->clock_dev,
@@ -783,22 +784,24 @@ static int calc_iic_target_clock_setting(const struct device *dev, const uint32_
 	}
 
 	if (target_rate == I2C_SLAVE_RATE_FASTPLUS) {
-		requested_delay_ns = 50;
+		requested_delay_ns = 120 + 50;
 	} else if (target_rate == I2C_SLAVE_RATE_FAST) {
-		requested_delay_ns = 100;
+		requested_delay_ns = 300 + 100;
 	} else {
-		requested_delay_ns = 250;
+		requested_delay_ns = 1000 + 250;
+	}
+
+	for (cks = 0U;; cks++) {
+		brl = (uint32_t)(((uint64_t)(peripheral_clock >> cks) * requested_delay_ns) /
+				 NSEC_PER_SEC);
+		if (brl <= R_IIC0_ICBRL_BRL_Msk) {
+			break;
+		}
 	}
 
 	min_brl = data->iic_target_ext_cfg.clock_settings.digital_filter_stages + 1;
-	brl_ns = (uint64_t)(peripheral_clock * requested_delay_ns);
-	brl = (uint32_t)DIV_ROUND_UP(brl_ns, 1000000000);
-
-	if (brl < min_brl) {
-		brl = min_brl;
-	}
-
-	clk_cfg->brl_value = brl;
+	clk_cfg->cks_value = cks;
+	clk_cfg->brl_value = max(brl, min_brl);
 
 	return 0;
 }
