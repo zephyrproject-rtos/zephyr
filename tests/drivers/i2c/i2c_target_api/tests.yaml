@@ -56,6 +56,7 @@ tests:
       - CONFIG_APP_DUAL_ROLE_I2C=y
   drivers.i2c.target_api.single_role:
     platform_allow:
+      - ek_ra4m2
       - frdm_ke17z512
       - frdm_mcxa156
       - frdm_mcxa266
@@ -111,6 +112,13 @@ tests:
     integration_platforms:
       - max32690evkit/max32690/m4
       - nrf54l15dk/nrf54l15/cpuapp
+  drivers.i2c.target_api.single_role.buffer_mode:
+    platform_allow:
+      - ek_ra4m2
+    integration_platforms:
+      - ek_ra4m2
+    extra_configs:
+      - CONFIG_I2C_TARGET_BUFFER_MODE=y
   drivers.i2c.target_api.dual_role.rtio:
     integration_platforms:
       - nucleo_h753zi

@@ -1,0 +1,17 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2027 Free SAS
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Author: Vincent Jardin <vjardin@free.fr>
+ */
+
+/* SCL is P400 and SDA is P401. Each line needs a pull-up resistor to 3.3 V. */
+
+&iic0 {
+	eeprom0: eeprom@54 {
+		compatible = "zephyr,i2c-target-eeprom";
+		reg = <0x54>;
+		size = <256>;
+		status = "okay";
+	};
+};

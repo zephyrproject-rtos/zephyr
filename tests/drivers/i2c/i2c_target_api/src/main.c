@@ -343,4 +343,35 @@ ZTEST(i2c_eeprom_target, test_eeprom_target)
 	}
 }
 
+ZTEST(i2c_eeprom_target, test_burst_write)
+{
+	const struct device *const eeprom_0 = DEVICE_DT_GET(NODE_EP0);
+	const struct device *const i2c_1 = DEVICE_DT_GET(DT_BUS(NODE_EP1));
+	const size_t addr_size = DT_PROP_OR(NODE_EP0, address_width, 8) / 8;
+	uint8_t start_addr[2] = {0};
+	uint8_t data[] = {0xA5, 0x5A, 0xC3};
+	/* As in i2c_burst_write(): there is no restart condition between the two messages */
+	struct i2c_msg msgs[] = {
+		{.buf = start_addr, .len = addr_size, .flags = I2C_MSG_WRITE},
+		{.buf = data, .len = sizeof(data), .flags = I2C_MSG_WRITE | I2C_MSG_STOP},
+	};
+	int write_ret, read_ret;
+
+	zassert_ok(i2c_target_driver_register(eeprom_0));
+
+	write_ret = i2c_transfer(i2c_1, msgs, ARRAY_SIZE(msgs), DT_REG_ADDR(NODE_EP0));
+	read_ret = i2c_write_read(i2c_1, DT_REG_ADDR(NODE_EP0), start_addr, addr_size, i2c_buffer,
+				  sizeof(data));
+
+	zassert_ok(i2c_target_driver_unregister(eeprom_0));
+
+	if (write_ret == -ENOTSUP) {
+		ztest_test_skip();
+	}
+
+	zassert_ok(write_ret, "Failed to write EEPROM");
+	zassert_ok(read_ret, "Failed to read EEPROM");
+	zassert_mem_equal(i2c_buffer, data, sizeof(data));
+}
+
 ZTEST_SUITE(i2c_eeprom_target, NULL, NULL, NULL, NULL, NULL);

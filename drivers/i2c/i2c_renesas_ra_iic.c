@@ -10,6 +10,7 @@
 #include <zephyr/drivers/i2c.h>
 #include <zephyr/drivers/pinctrl.h>
 #include <zephyr/irq.h>
+#include <zephyr/sys/minmax.h>
 #include <zephyr/sys/util.h>
 #include <zephyr/drivers/clock_control/renesas_ra_cgc.h>
 
@@ -21,13 +22,18 @@
 #if CONFIG_I2C_RENESAS_RA_IIC_BUS_RECOVERY
 #include <zephyr/drivers/gpio.h>
 #include "i2c_bitbang.h"
-#include "i2c-priv.h"
 #endif /* CONFIG_I2C_RENESAS_RA_IIC_BUS_RECOVERY */
 
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(renesas_ra_iic, CONFIG_I2C_LOG_LEVEL);
 
+#include "i2c-priv.h"
+
 #define OPERATION(msg) (((struct i2c_msg *)msg)->flags & I2C_MSG_RW_MASK)
+
+#define TARGET_TIMEOUT_MS 25U
+
+#define BUS_IDLE_US 100U
 
 struct i2c_ra_iic_config {
 	const struct pinctrl_dev_config *pcfg;
@@ -38,6 +44,7 @@ struct i2c_ra_iic_config {
 	uint32_t ctrl_noise_filter_stage;
 	uint32_t ctrl_duty_cycle_percent;
 	uint32_t max_bitrate_supported;
+	k_timeout_t transfer_timeout;
 
 #if CONFIG_I2C_RENESAS_RA_IIC_BUS_RECOVERY
 	struct gpio_dt_spec scl;
@@ -56,12 +63,19 @@ struct i2c_ra_iic_data {
 	iic_slave_extended_cfg_t iic_target_ext_cfg;
 	struct i2c_target_config *target_cfg;
 	bool transaction_completed;
+	bool target_no_data;
+	bool target_nack;
+	uint8_t target_timeouts;
+	uint8_t target_max_timeouts;
+	uint8_t target_scl_position;
+	enum i2c_error_reason target_error;
 #ifdef CONFIG_I2C_TARGET_BUFFER_MODE
 	uint8_t target_buf[CONFIG_I2C_TARGET_RENESAS_RA_IIC_BUFFER_SIZE];
 #else
 	uint8_t target_buf;
 #endif /* CONFIG_I2C_TARGET_BUFFER_MODE */
 #endif /* CONFIG_I2C_TARGET */
+	struct i2c_msg *ctrl_msg;
 	struct k_mutex bus_mutex;
 	struct k_sem complete_sem;
 	uint32_t dev_config;
@@ -87,6 +101,17 @@ void iic_slave_txi_isr(void);
 void iic_slave_tei_isr(void);
 void iic_slave_eri_isr(void);
 #endif /* CONFIG_I2C_TARGET */
+
+static bool i2c_ra_iic_is_target(const struct i2c_ra_iic_data *data)
+{
+#ifdef CONFIG_I2C_TARGET
+	return data->target_ctrl.open != 0U;
+#else
+	ARG_UNUSED(data);
+
+	return false;
+#endif /* CONFIG_I2C_TARGET */
+}
 
 struct ra_iic_ctrl_bitrate {
 	uint32_t bitrate;
@@ -128,37 +153,50 @@ static int i2c_ra_iic_configure(const struct device *dev, uint32_t dev_config)
 		return -EIO;
 	}
 
-	if (desire_bitrate <= config->max_bitrate_supported) {
-		data->ctrl_fconfig.rate = desire_bitrate;
-	} else {
+	if (desire_bitrate > config->max_bitrate_supported) {
 		LOG_ERR("%s: Requested bitrate %u exceeds max supported bitrate %u", __func__,
 			desire_bitrate, config->max_bitrate_supported);
 		return -EIO;
 	}
+
+	k_mutex_lock(&data->bus_mutex, K_FOREVER);
+
+	if (i2c_ra_iic_is_target(data)) {
+		LOG_ERR("%s: A target is registered.", __func__);
+		err = -EBUSY;
+		goto RELEASE_BUS;
+	}
+
+	data->ctrl_fconfig.rate = desire_bitrate;
 
 	/* Recalc clock setting after updating config. */
 	err = calc_iic_ctrl_clock_setting(dev, data->ctrl_fconfig.rate,
 					  &data->iic_ctrl_ext_cfg.clock_settings);
 	if (err != 0) {
 		LOG_ERR("Failed to calculate I2C clock settings");
-		return err;
+		goto RELEASE_BUS;
 	}
 
 	fsp_err = R_IIC_MASTER_Close(&data->control_ctrl);
 	if (fsp_err != FSP_SUCCESS) {
 		LOG_ERR("Failed to close I2C controller instance. FSP_ERR=%d", fsp_err);
-		return -EIO;
+		err = -EIO;
+		goto RELEASE_BUS;
 	}
 	fsp_err = R_IIC_MASTER_Open(&data->control_ctrl, &data->ctrl_fconfig);
 	if (fsp_err != FSP_SUCCESS) {
 		LOG_ERR("Failed to open I2C controller instance. FSP_ERR=%d", fsp_err);
-		return -EIO;
+		err = -EIO;
+		goto RELEASE_BUS;
 	}
 
 	/* save current devconfig. */
 	data->dev_config = dev_config;
 
-	return 0;
+RELEASE_BUS:
+	k_mutex_unlock(&data->bus_mutex);
+
+	return err;
 }
 
 static int i2c_ra_iic_get_config(const struct device *dev, uint32_t *dev_config)
@@ -171,13 +209,42 @@ static int i2c_ra_iic_get_config(const struct device *dev, uint32_t *dev_config)
 	return 0;
 }
 
+static void i2c_ra_iic_ctrl_check_bus(struct i2c_ra_iic_data *data)
+{
+	const uint8_t outputs = R_IIC0_ICCR1_SCLO_Msk | R_IIC0_ICCR1_SDAO_Msk;
+	const uint8_t inputs = R_IIC0_ICCR1_SCLI_Msk | R_IIC0_ICCR1_SDAI_Msk;
+	R_IIC0_Type *reg = data->control_ctrl.p_reg;
+
+	for (uint32_t us = 0U; us < BUS_IDLE_US; us++) {
+		uint8_t lines = reg->ICCR1;
+
+		if (reg->ICCR2_b.BBSY == 0U) {
+			return;
+		}
+
+		if ((lines & outputs) != outputs) {
+			break;
+		}
+
+		if ((lines & inputs) != inputs) {
+			/* Another device uses the bus */
+			return;
+		}
+
+		k_busy_wait(1U);
+	}
+
+	(void)R_IIC_MASTER_Abort(&data->control_ctrl);
+}
+
 static int i2c_ra_iic_transfer(const struct device *dev, struct i2c_msg *msgs, uint8_t num_msgs,
 			       uint16_t addr)
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
+	const struct i2c_ra_iic_config *config = dev->config;
 	struct i2c_ra_iic_data *data = (struct i2c_ra_iic_data *const)dev->data;
-	struct i2c_msg *current, *next;
+	struct i2c_msg *current, *next, *first;
 	fsp_err_t fsp_err = FSP_SUCCESS;
 	int ret = 0;
 
@@ -191,6 +258,13 @@ static int i2c_ra_iic_transfer(const struct device *dev, struct i2c_msg *msgs, u
 	current->flags |= I2C_MSG_RESTART;
 
 	for (int i = 1; i <= num_msgs; i++) {
+		if (((current->flags & I2C_MSG_READ) != 0U) && (current->len == 0U)) {
+			LOG_ERR("%s: Zero-length read is not supported. Current/Total: [%d/%d]",
+				__func__, i, num_msgs);
+			ret = -EINVAL;
+			break;
+		}
+
 		if (i < num_msgs) {
 			next = current + 1;
 
@@ -230,11 +304,18 @@ static int i2c_ra_iic_transfer(const struct device *dev, struct i2c_msg *msgs, u
 
 	k_mutex_lock(&data->bus_mutex, K_FOREVER);
 
+	if (i2c_ra_iic_is_target(data)) {
+		LOG_ERR("%s: A target is registered.", __func__);
+		ret = -EBUSY;
+		goto RELEASE_BUS;
+	}
+
 	/* Set destination address with configured address mode before sending msg. */
 
 	i2c_master_addr_mode_t addr_mode = 0;
 
-	if (I2C_MSG_ADDR_10_BITS & data->dev_config) {
+	if (((msgs[0].flags & I2C_MSG_ADDR_10_BITS) != 0U) ||
+	    ((data->dev_config & I2C_ADDR_10_BITS) != 0U)) {
 		addr_mode = I2C_MASTER_ADDR_MODE_10BIT;
 	} else {
 		addr_mode = I2C_MASTER_ADDR_MODE_7BIT;
@@ -242,25 +323,41 @@ static int i2c_ra_iic_transfer(const struct device *dev, struct i2c_msg *msgs, u
 
 	R_IIC_MASTER_SlaveAddressSet(&data->control_ctrl, addr, addr_mode);
 
+	i2c_ra_iic_ctrl_check_bus(data);
+
 	/* Process input `msgs`. */
 
 	current = msgs;
 
 	while (num_msgs > 0) {
-		if (num_msgs > 1) {
-			next = current + 1;
-		} else {
-			next = NULL;
+		const bool restarted = data->control_ctrl.restarted;
+		unsigned int key = 0U;
+		uint32_t len = 0U;
+
+		/* Messages without a restart condition between them are a single transfer */
+		first = current;
+		do {
+			len += current->len;
+			current++;
+			num_msgs--;
+		} while ((num_msgs > 0) && ((current->flags & I2C_MSG_RESTART) == 0U));
+
+		data->ctrl_msg = first;
+
+		if (restarted) {
+			key = irq_lock();
 		}
 
-		if (current->flags & I2C_MSG_READ) {
-			fsp_err =
-				R_IIC_MASTER_Read(&data->control_ctrl, current->buf, current->len,
-						  next != NULL && (next->flags & I2C_MSG_RESTART));
+		if (first->flags & I2C_MSG_READ) {
+			fsp_err = R_IIC_MASTER_Read(&data->control_ctrl, first->buf, len,
+						    num_msgs > 0);
 		} else {
-			fsp_err =
-				R_IIC_MASTER_Write(&data->control_ctrl, current->buf, current->len,
-						   next != NULL && (next->flags & I2C_MSG_RESTART));
+			fsp_err = R_IIC_MASTER_Write(&data->control_ctrl, first->buf, len,
+						     num_msgs > 0);
+		}
+
+		if (restarted) {
+			irq_unlock(key);
 		}
 
 		if (fsp_err != FSP_SUCCESS) {
@@ -285,13 +382,21 @@ static int i2c_ra_iic_transfer(const struct device *dev, struct i2c_msg *msgs, u
 		}
 
 		/* Wait for callback to return. */
-		k_sem_take(&data->complete_sem, K_FOREVER);
+		if (k_sem_take(&data->complete_sem, config->transfer_timeout) != 0) {
+			LOG_ERR("%s: %s timed out.", __func__,
+				(first->flags & I2C_MSG_READ) ? "Read" : "Write");
+			(void)R_IIC_MASTER_Abort(&data->control_ctrl);
+			k_sem_reset(&data->complete_sem);
+			ret = -ETIMEDOUT;
+			goto RELEASE_BUS;
+		}
 
 		/* Handle event msg from callback. */
 		switch (data->ctrl_event) {
 		case I2C_MASTER_EVENT_ABORTED:
 			LOG_ERR("%s: %s failed.", __func__,
-				(current->flags & I2C_MSG_READ) ? "Read" : "Write");
+				(first->flags & I2C_MSG_READ) ? "Read" : "Write");
+			i2c_ra_iic_ctrl_check_bus(data);
 			ret = -EIO;
 			goto RELEASE_BUS;
 		case I2C_MASTER_EVENT_RX_COMPLETE:
@@ -301,9 +406,6 @@ static int i2c_ra_iic_transfer(const struct device *dev, struct i2c_msg *msgs, u
 		default:
 			break;
 		}
-
-		current++;
-		num_msgs--;
 	}
 
 RELEASE_BUS:
@@ -324,140 +426,178 @@ static void i2c_ra_iic_ctrl_callback(i2c_master_callback_args_t *p_args)
 
 #ifdef CONFIG_I2C_TARGET
 
+static void i2c_ra_iic_target_send(struct i2c_ra_iic_data *data, uint8_t *buf, uint32_t len)
+{
+	static uint8_t released = 0xFFU;
+	fsp_err_t fsp_err;
+
+	data->target_no_data = (buf == NULL) || (len == 0U);
+	if (data->target_no_data) {
+		buf = &released;
+		len = 1U;
+	}
+
+	fsp_err = R_IIC_SLAVE_Write(&data->target_ctrl, buf, len);
+	__ASSERT_NO_MSG(fsp_err == FSP_SUCCESS);
+}
+
+static void i2c_ra_iic_target_stop(struct i2c_ra_iic_data *data)
+{
+	if (data->target_cfg->callbacks->stop != NULL) {
+		data->target_cfg->callbacks->stop(data->target_cfg);
+	}
+}
+
+static void i2c_ra_iic_target_set_nack(struct i2c_ra_iic_data *data, bool nack)
+{
+	R_IIC0_Type *reg = data->target_ctrl.p_reg;
+
+	data->target_nack = nack;
+	reg->ICMR3_b.ACKWP = 1U;
+	reg->ICMR3_b.ACKBT = nack ? 1U : 0U;
+	reg->ICMR3_b.ACKWP = 0U;
+}
+
+static void i2c_ra_iic_target_write_requested(struct i2c_ra_iic_data *data)
+{
+	const struct i2c_target_callbacks *target_cb = data->target_cfg->callbacks;
+
+	if ((target_cb->write_requested != NULL) &&
+	    (target_cb->write_requested(data->target_cfg) != 0)) {
+		LOG_DBG("I2C target refuses the write");
+		i2c_ra_iic_target_set_nack(data, true);
+	}
+}
+
+static void i2c_ra_iic_target_receive(struct i2c_ra_iic_data *data)
+{
+	fsp_err_t fsp_err;
+
+	fsp_err = R_IIC_SLAVE_Read(&data->target_ctrl, (uint8_t *)&data->target_buf,
+				   data->target_nack ? 0U : sizeof(data->target_buf));
+	__ASSERT_NO_MSG(fsp_err == FSP_SUCCESS);
+
+	if (data->target_nack) {
+		/* FSP has cleared the acknowledge bit, and sets it again after releasing SCL */
+		i2c_ra_iic_target_set_nack(data, true);
+	}
+}
+
+static void i2c_ra_iic_target_byte_received(struct i2c_ra_iic_data *data)
+{
+	bool more;
+
+	if (data->target_nack) {
+		return;
+	}
+
+#ifdef CONFIG_I2C_TARGET_BUFFER_MODE
+	more = data->target_ctrl.loaded < data->target_ctrl.total;
+#else
+	const struct i2c_target_callbacks *target_cb = data->target_cfg->callbacks;
+
+	more = (target_cb->write_received == NULL) ||
+	       (target_cb->write_received(data->target_cfg, data->target_buf) == 0);
+#endif /* CONFIG_I2C_TARGET_BUFFER_MODE */
+
+	if (!more) {
+		LOG_DBG("I2C target does not want to receive more data");
+		i2c_ra_iic_target_set_nack(data, true);
+	}
+}
+
 static void i2c_ra_iic_target_callback(i2c_slave_callback_args_t *p_args)
 {
 	const struct device *dev = p_args->p_context;
 	struct i2c_ra_iic_data *data = dev->data;
 	const struct i2c_target_callbacks *target_cb = data->target_cfg->callbacks;
-	fsp_err_t fsp_err;
 	int err;
 #ifdef CONFIG_I2C_TARGET_BUFFER_MODE
 	uint8_t *buf = NULL;
-	uint32_t len;
+	uint32_t len = 0U;
 #endif /* CONFIG_I2C_TARGET_BUFFER_MODE */
 
 	switch (p_args->event) {
-
-#ifdef CONFIG_I2C_TARGET_BUFFER_MODE
+	case I2C_SLAVE_EVENT_RX_REQUEST:
+		if (data->target_fconfig.addr_mode == I2C_SLAVE_ADDR_MODE_10BIT) {
+			/* A read also starts with a write of zero bytes: this is the first byte */
+			i2c_ra_iic_target_write_requested(data);
+		}
+		i2c_ra_iic_target_receive(data);
+		break;
 	case I2C_SLAVE_EVENT_RX_COMPLETE:
-		if (p_args->bytes > 0) {
+#ifdef CONFIG_I2C_TARGET_BUFFER_MODE
+		if ((p_args->bytes > 0) && (target_cb->buf_write_received != NULL)) {
 			target_cb->buf_write_received(data->target_cfg, data->target_buf,
 						      p_args->bytes);
 		}
+#endif /* CONFIG_I2C_TARGET_BUFFER_MODE */
 		__fallthrough;
 	case I2C_SLAVE_EVENT_TX_COMPLETE:
 		if (data->transaction_completed) {
-			target_cb->stop(data->target_cfg);
+			i2c_ra_iic_target_stop(data);
 		}
 		break;
-	case I2C_SLAVE_EVENT_RX_REQUEST:
-		err = target_cb->write_requested(data->target_cfg);
-		if (err == 0) {
-			fsp_err = R_IIC_SLAVE_Read(&data->target_ctrl, data->target_buf,
-						   sizeof(data->target_buf));
-			__ASSERT_NO_MSG(fsp_err == FSP_SUCCESS);
-		} else {
-			fsp_err = R_IIC_SLAVE_Read(&data->target_ctrl, data->target_buf, 0);
-			__ASSERT_NO_MSG(fsp_err == FSP_SUCCESS);
-			LOG_DBG("I2C target does not want to receive data."
-				"Send a NACK to Controller device to terminate the transaction.");
-		}
-		data->transaction_completed = false;
-		break;
-	case I2C_SLAVE_EVENT_TX_REQUEST:
-		err = target_cb->buf_read_requested(data->target_cfg, &buf, &len);
-		if (err == 0) {
-			if (buf != NULL && len != 0) {
-				fsp_err = R_IIC_SLAVE_Write(&data->target_ctrl, buf, len);
-				__ASSERT_NO_MSG(fsp_err == FSP_SUCCESS);
-			} else {
-				LOG_ERR("buf is NULL or len is 0, Controller device will read 0xFF "
-					"for the remaining bytes");
-			}
-		} else {
-			LOG_DBG("I2C target doesn't provide new data. The I2C bus will be left "
-				"floating, Controller device will read the value 0xFF for the "
-				"remaining bytes.");
-		}
-		data->transaction_completed = false;
-		break;
+
+#ifdef CONFIG_I2C_TARGET_BUFFER_MODE
 	case I2C_SLAVE_EVENT_RX_MORE_REQUEST:
-		fsp_err = R_IIC_SLAVE_Read(&data->target_ctrl, data->target_buf, 0);
-		__ASSERT_NO_MSG(fsp_err == FSP_SUCCESS);
 		LOG_ERR("The buffer is full, target device cannot receive more data. Please "
 			"increase I2C_TARGET_RENESAS_RA_IIC_BUFFER_SIZE");
-		target_cb->stop(data->target_cfg);
+		i2c_ra_iic_target_receive(data);
+		break;
+	case I2C_SLAVE_EVENT_TX_REQUEST:
+		err = (target_cb->buf_read_requested != NULL)
+			      ? target_cb->buf_read_requested(data->target_cfg, &buf, &len)
+			      : -ENOSYS;
+		if (err != 0) {
+			LOG_DBG("I2C target doesn't provide data. Controller device will read "
+				"0xFF.");
+			buf = NULL;
+		} else if ((buf == NULL) || (len == 0U)) {
+			LOG_ERR("buf is NULL or len is 0, Controller device will read 0xFF");
+		}
+		i2c_ra_iic_target_send(data, buf, len);
 		break;
 	case I2C_SLAVE_EVENT_TX_MORE_REQUEST:
-		LOG_ERR("Out of data to send to the controller device, Controller device will read "
-			"0xFF for the remaining bytes");
+		if (!data->target_no_data) {
+			LOG_ERR("Out of data to send to the controller device, Controller device "
+				"will read 0xFF for the remaining bytes");
+		}
+		i2c_ra_iic_target_send(data, NULL, 0U);
 		break;
 #else  /* !CONFIG_I2C_TARGET_BUFFER_MODE */
 
-	case I2C_SLAVE_EVENT_RX_COMPLETE:
-		if (p_args->bytes > 0) {
-			target_cb->write_received(data->target_cfg, data->target_buf);
-		}
-		__fallthrough;
-	case I2C_SLAVE_EVENT_TX_COMPLETE:
-		if (data->transaction_completed) {
-			target_cb->stop(data->target_cfg);
-		}
-		break;
-	case I2C_SLAVE_EVENT_RX_REQUEST:
-		err = target_cb->write_requested(data->target_cfg);
-		if (err == 0) {
-			/* Continue to receive data */
-			fsp_err = R_IIC_SLAVE_Read(&data->target_ctrl, &data->target_buf, 1);
-			__ASSERT_NO_MSG(fsp_err == FSP_SUCCESS);
-		} else {
-			/* NACK the received data */
-			fsp_err = R_IIC_SLAVE_Read(&data->target_ctrl, &data->target_buf, 0);
-			__ASSERT_NO_MSG(fsp_err == FSP_SUCCESS);
-			LOG_DBG("I2C target does not want to receive data."
-				"Send a NACK to Controller device to terminate the transaction.");
-		}
-		data->transaction_completed = false;
+	case I2C_SLAVE_EVENT_RX_MORE_REQUEST:
+		i2c_ra_iic_target_receive(data);
 		break;
 	case I2C_SLAVE_EVENT_TX_REQUEST:
-		err = target_cb->read_requested(data->target_cfg, &data->target_buf);
-		if (err == 0) {
-			fsp_err = R_IIC_SLAVE_Write(&data->target_ctrl, &data->target_buf, 1);
-			__ASSERT_NO_MSG(fsp_err == FSP_SUCCESS);
-		} else {
-			LOG_DBG("I2C target doesn't provide new data. The I2C bus will be left "
-				"floating, Controller device will read the value 0xFF for the "
-				"remaining bytes.");
+		err = (target_cb->read_requested != NULL)
+			      ? target_cb->read_requested(data->target_cfg, &data->target_buf)
+			      : -ENOSYS;
+		if (err != 0) {
+			LOG_DBG("I2C target doesn't provide data. Controller device will read "
+				"0xFF.");
 		}
-		data->transaction_completed = false;
-		break;
-	case I2C_SLAVE_EVENT_RX_MORE_REQUEST:
-		err = target_cb->write_received(data->target_cfg, data->target_buf);
-		if (err == 0) {
-			/* Continue to receive data */
-			fsp_err = R_IIC_SLAVE_Read(&data->target_ctrl, &data->target_buf, 1);
-			__ASSERT_NO_MSG(fsp_err == FSP_SUCCESS);
-		} else {
-			/* NACK the received data */
-			fsp_err = R_IIC_SLAVE_Read(&data->target_ctrl, &data->target_buf, 0);
-			__ASSERT_NO_MSG(fsp_err == FSP_SUCCESS);
-			LOG_DBG("I2C target does not want to receive data."
-				"Send a NACK to Controller device to terminate the transaction.");
-		}
+		i2c_ra_iic_target_send(data, (err == 0) ? &data->target_buf : NULL, 1U);
 		break;
 	case I2C_SLAVE_EVENT_TX_MORE_REQUEST:
-		err = target_cb->read_processed(data->target_cfg, &data->target_buf);
-		if (err == 0) {
-			fsp_err = R_IIC_SLAVE_Write(&data->target_ctrl, &data->target_buf, 1);
-			__ASSERT_NO_MSG(fsp_err == FSP_SUCCESS);
+		if (data->target_no_data || (target_cb->read_processed == NULL)) {
+			err = -ENODATA;
 		} else {
-			LOG_DBG("I2C target doesn't provide new data. The I2C bus will be left "
-				"floating, Controller device will read the value 0xFF for the "
-				"remaining bytes.");
+			err = target_cb->read_processed(data->target_cfg, &data->target_buf);
+			if (err != 0) {
+				LOG_DBG("I2C target doesn't provide new data. Controller device "
+					"will read 0xFF for the remaining bytes.");
+			}
 		}
+		i2c_ra_iic_target_send(data, (err == 0) ? &data->target_buf : NULL, 1U);
 		break;
 #endif /* CONFIG_I2C_TARGET_BUFFER_MODE */
 	case I2C_SLAVE_EVENT_ABORTED:
+		if (target_cb->error != NULL) {
+			target_cb->error(data->target_cfg, data->target_error);
+		}
+		break;
 	case I2C_SLAVE_EVENT_GENERAL_CALL:
 	default:
 		break;
@@ -499,7 +639,7 @@ static int i2c_ra_iic_init(const struct device *dev)
 			break;
 		}
 		data->iic_ctrl_ext_cfg.timeout_mode = IIC_MASTER_TIMEOUT_MODE_SHORT;
-		data->iic_ctrl_ext_cfg.timeout_scl_low = IIC_MASTER_TIMEOUT_SCL_LOW_ENABLED;
+		data->iic_ctrl_ext_cfg.timeout_scl_low = IIC_MASTER_TIMEOUT_SCL_LOW_DISABLED;
 
 		data->ctrl_fconfig.p_extend = &data->iic_ctrl_ext_cfg;
 		break;
@@ -515,6 +655,8 @@ static int i2c_ra_iic_init(const struct device *dev)
 	fsp_err = R_IIC_MASTER_Open(&data->control_ctrl, &data->ctrl_fconfig);
 	__ASSERT(fsp_err == FSP_SUCCESS, "%s: Open iic controller failed. FSP_ERR=%d", __func__,
 		 fsp_err);
+
+	data->dev_config = I2C_MODE_CONTROLLER | i2c_map_dt_bitrate(data->ctrl_fconfig.rate);
 
 #ifdef CONFIG_I2C_TARGET
 	data->target_fconfig.p_extend = &data->iic_target_ext_cfg;
@@ -710,7 +852,7 @@ static int calc_iic_target_clock_setting(const struct device *dev, const uint32_
 	uint32_t requested_delay_ns;
 	uint32_t peripheral_clock;
 	uint32_t min_brl, brl;
-	uint64_t brl_ns;
+	uint8_t cks;
 	int ret;
 
 	ret = clock_control_get_rate(config->clock_dev,
@@ -721,22 +863,27 @@ static int calc_iic_target_clock_setting(const struct device *dev, const uint32_
 	}
 
 	if (target_rate == I2C_SLAVE_RATE_FASTPLUS) {
-		requested_delay_ns = 50;
+		requested_delay_ns = 120 + 50;
 	} else if (target_rate == I2C_SLAVE_RATE_FAST) {
-		requested_delay_ns = 100;
+		requested_delay_ns = 300 + 100;
 	} else {
-		requested_delay_ns = 250;
+		requested_delay_ns = 1000 + 250;
+	}
+
+	for (cks = 0U;; cks++) {
+		brl = (uint32_t)(((uint64_t)(peripheral_clock >> cks) * requested_delay_ns) /
+				 NSEC_PER_SEC);
+		if (brl <= R_IIC0_ICBRL_BRL_Msk) {
+			break;
+		}
 	}
 
 	min_brl = data->iic_target_ext_cfg.clock_settings.digital_filter_stages + 1;
-	brl_ns = (uint64_t)(peripheral_clock * requested_delay_ns);
-	brl = (uint32_t)DIV_ROUND_UP(brl_ns, 1000000000);
+	clk_cfg->cks_value = cks;
+	clk_cfg->brl_value = max(brl, min_brl);
 
-	if (brl < min_brl) {
-		brl = min_brl;
-	}
-
-	clk_cfg->brl_value = brl;
+	data->target_max_timeouts =
+		DIV_ROUND_UP((peripheral_clock >> cks) / MSEC_PER_SEC * TARGET_TIMEOUT_MS, BIT(16));
 
 	return 0;
 }
@@ -747,6 +894,7 @@ static int i2c_ra_iic_target_register(const struct device *dev, struct i2c_targe
 
 	struct i2c_ra_iic_data *data = dev->data;
 	fsp_err_t fsp_err;
+	unsigned int key;
 	int ret;
 
 	if (!cfg) {
@@ -755,8 +903,24 @@ static int i2c_ra_iic_target_register(const struct device *dev, struct i2c_targe
 
 	k_mutex_lock(&data->bus_mutex, K_FOREVER);
 
+	if (i2c_ra_iic_is_target(data)) {
+		LOG_ERR("%s: A target is registered.", __func__);
+		ret = -EBUSY;
+		goto RELEASE_BUS;
+	}
+
 	if (data->control_ctrl.open == 0) {
 		LOG_ERR("%s: I2C Controller instance is not opened.", __func__);
+		ret = -EIO;
+		goto RELEASE_BUS;
+	}
+
+	data->target_fconfig.rate = data->ctrl_fconfig.rate;
+
+	ret = calc_iic_target_clock_setting(dev, data->target_fconfig.rate,
+					    &data->iic_target_ext_cfg.clock_settings);
+	if (ret != 0) {
+		LOG_ERR("Failed to calculate I2C Target clock settings");
 		ret = -EIO;
 		goto RELEASE_BUS;
 	}
@@ -775,23 +939,19 @@ static int i2c_ra_iic_target_register(const struct device *dev, struct i2c_targe
 		data->target_fconfig.addr_mode = I2C_SLAVE_ADDR_MODE_7BIT;
 	}
 	data->target_cfg = cfg;
+	data->target_nack = false;
 	data->target_fconfig.slave = cfg->address;
-	data->target_fconfig.rate = data->ctrl_fconfig.rate;
-
-	ret = calc_iic_target_clock_setting(dev, data->target_fconfig.rate,
-					    &data->iic_target_ext_cfg.clock_settings);
-	if (ret != 0) {
-		LOG_ERR("Failed to calculate I2C Target clock settings");
-		ret = -EIO;
-		goto RELEASE_BUS;
-	}
 
 	data->target_fconfig.p_callback = i2c_ra_iic_target_callback;
 
+	key = irq_lock();
 	fsp_err = R_IIC_SLAVE_Open(&data->target_ctrl, &data->target_fconfig);
+	irq_unlock(key);
+
 	if (fsp_err != FSP_SUCCESS) {
 		LOG_ERR("%s: Failed to enter I2C Target mode. Try to re-open Controller mode",
 			__func__);
+		data->target_cfg = NULL;
 		fsp_err = R_IIC_MASTER_Open(&data->control_ctrl, &data->ctrl_fconfig);
 		if (fsp_err != FSP_SUCCESS) {
 			LOG_ERR("Failed to re-open I2C Controller instance: %s", dev->name);
@@ -811,13 +971,15 @@ static int i2c_ra_iic_target_unregister(const struct device *dev, struct i2c_tar
 
 	struct i2c_ra_iic_data *data = dev->data;
 	fsp_err_t fsp_err;
+	unsigned int key;
 	int ret = 0;
 
-	if (data->target_cfg != cfg) {
-		return -EINVAL;
-	}
-
 	k_mutex_lock(&data->bus_mutex, K_FOREVER);
+
+	if (data->target_cfg != cfg) {
+		ret = -EINVAL;
+		goto RELEASE_BUS;
+	}
 
 	if (data->target_ctrl.open == 0) {
 		LOG_ERR("%s: I2C Target instance is not opened.", __func__);
@@ -825,7 +987,10 @@ static int i2c_ra_iic_target_unregister(const struct device *dev, struct i2c_tar
 		goto RELEASE_BUS;
 	}
 
+	key = irq_lock();
 	fsp_err = R_IIC_SLAVE_Close(&data->target_ctrl);
+	irq_unlock(key);
+
 	if (fsp_err != FSP_SUCCESS) {
 		LOG_ERR("%s: Failed to close I2C Target instance. FSP_ERR=%d", __func__, fsp_err);
 		ret = -EIO;
@@ -837,7 +1002,7 @@ static int i2c_ra_iic_target_unregister(const struct device *dev, struct i2c_tar
 	fsp_err = R_IIC_MASTER_Open(&data->control_ctrl, &data->ctrl_fconfig);
 	if (fsp_err != FSP_SUCCESS) {
 		LOG_ERR("Failed to re-open I2C Controller instance: %s", dev->name);
-		return -EIO;
+		ret = -EIO;
 	}
 RELEASE_BUS:
 	k_mutex_unlock(&data->bus_mutex);
@@ -897,6 +1062,12 @@ static int i2c_ra_iic_recover(const struct device *dev)
 	}
 
 	k_mutex_lock(&data->bus_mutex, K_FOREVER);
+
+	if (i2c_ra_iic_is_target(data)) {
+		LOG_ERR("%s: A target is registered.", __func__);
+		k_mutex_unlock(&data->bus_mutex);
+		return -EBUSY;
+	}
 
 	/* Stop the IIC peripheral: disables its interrupts so that the
 	 * bit-banged clocks/STOP cannot raise spurious IIC events.
@@ -959,6 +1130,9 @@ static DEVICE_API(i2c, i2c_ra_iic_driver_api) = {
 	.configure = i2c_ra_iic_configure,
 	.get_config = i2c_ra_iic_get_config,
 	.transfer = i2c_ra_iic_transfer,
+#ifdef CONFIG_I2C_RTIO
+	.iodev_submit = i2c_iodev_submit_fallback,
+#endif /* CONFIG_I2C_RTIO */
 #ifdef CONFIG_I2C_TARGET
 	.target_register = i2c_ra_iic_target_register,
 	.target_unregister = i2c_ra_iic_target_unregister,
@@ -968,11 +1142,245 @@ static DEVICE_API(i2c, i2c_ra_iic_driver_api) = {
 #endif /* CONFIG_I2C_RENESAS_RA_IIC_BUS_RECOVERY */
 };
 
+static void i2c_ra_iic_ctrl_next_msg(struct i2c_ra_iic_data *data)
+{
+	iic_master_instance_ctrl_t *ctrl = &data->control_ctrl;
+
+	while ((ctrl->remain > 0U) && (ctrl->loaded == data->ctrl_msg->len)) {
+		data->ctrl_msg++;
+		ctrl->p_buff = data->ctrl_msg->buf;
+		ctrl->loaded = 0U;
+	}
+}
+
 #ifdef CONFIG_I2C_TARGET
-#define IIC_RXI_ISR iic_rxi_isr
-#define IIC_TXI_ISR iic_txi_isr
-#define IIC_TEI_ISR iic_tei_isr
-#define IIC_ERI_ISR iic_eri_isr
+
+static void i2c_ra_iic_target_end_transfer(struct i2c_ra_iic_data *data, uint8_t conditions)
+{
+	iic_slave_instance_ctrl_t *ctrl = &data->target_ctrl;
+	R_IIC0_Type *reg = ctrl->p_reg;
+	i2c_slave_callback_args_t args = {
+		.p_context = ctrl->p_context,
+		.bytes = ctrl->transaction_count,
+		.event = (ctrl->direction == IIC_SLAVE_TRANSFER_DIR_MASTER_WRITE_SLAVE_READ)
+				 ? I2C_SLAVE_EVENT_RX_COMPLETE
+				 : I2C_SLAVE_EVENT_TX_COMPLETE,
+	};
+
+	data->transaction_completed = (conditions & R_IIC0_ICSR2_STOP_Msk) != 0U;
+	i2c_ra_iic_target_set_nack(data, false);
+
+	reg->ICIER = R_IIC0_ICIER_RIE_Msk | R_IIC0_ICIER_TIE_Msk;
+	reg->ICFER_b.TMOE = 0U;
+	reg->ICSR2 = (uint8_t)~(conditions | R_IIC0_ICSR2_NACKF_Msk | R_IIC0_ICSR2_TEND_Msk |
+				R_IIC0_ICSR2_TMOF_Msk);
+
+	ctrl->notify_request = false;
+	ctrl->do_dummy_read = false;
+	ctrl->transaction_count = 0U;
+	ctrl->direction = IIC_SLAVE_TRANSFER_DIR_NOT_ESTABLISHED;
+
+	i2c_ra_iic_target_callback(&args);
+	R_BSP_IrqStatusClear(R_FSP_CurrentIrqGet());
+
+	if (!data->transaction_completed) {
+		/* This was a restart condition, and the stop condition is still to be reported */
+		reg->ICIER |= R_IIC0_ICIER_SPIE_Msk;
+	}
+}
+
+static bool i2c_ra_iic_target_timed_out(struct i2c_ra_iic_data *data)
+{
+	R_IIC0_Type *reg = data->target_ctrl.p_reg;
+	uint8_t position = (uint8_t)((reg->ICMR1_b.BC << 1U) | reg->ICCR1_b.SCLI);
+
+	if (position != data->target_scl_position) {
+		data->target_scl_position = position;
+		data->target_timeouts = 0U;
+	}
+
+	data->target_timeouts++;
+
+	return data->target_timeouts >= data->target_max_timeouts;
+}
+
+static void i2c_ra_iic_target_eri(struct i2c_ra_iic_data *data)
+{
+	R_IIC0_Type *reg = data->target_ctrl.p_reg;
+	/* The enable bits have the same positions. A request can remain from a disabled source. */
+	uint8_t status = reg->ICSR2 & reg->ICIER;
+	uint8_t conditions = status & (R_IIC0_ICSR2_START_Msk | R_IIC0_ICSR2_STOP_Msk);
+
+	if (((status & R_IIC0_ICSR2_TMOF_Msk) != 0U) &&
+	    ((conditions != 0U) || !i2c_ra_iic_target_timed_out(data))) {
+		/* The transfer has ended or can still go on: only restart the counter */
+		reg->ICFER_b.TMOE = 0U;
+		reg->ICSR2 = (uint8_t)~R_IIC0_ICSR2_TMOF_Msk;
+		reg->ICFER_b.TMOE = 1U;
+		status &= (uint8_t)~R_IIC0_ICSR2_TMOF_Msk;
+	}
+
+	if ((status & (R_IIC0_ICSR2_TMOF_Msk | R_IIC0_ICSR2_AL_Msk)) != 0U) {
+		data->target_error = ((status & R_IIC0_ICSR2_TMOF_Msk) != 0U)
+					     ? I2C_ERROR_TIMEOUT
+					     : I2C_ERROR_ARBITRATION;
+		i2c_ra_iic_target_set_nack(data, false);
+		iic_slave_eri_isr();
+		return;
+	}
+
+	if (conditions != 0U) {
+		i2c_ra_iic_target_end_transfer(data, conditions);
+		return;
+	}
+
+	if ((status & R_IIC0_ICSR2_NACKF_Msk) != 0U) {
+		/* Release SCL after a NACK from the controller */
+		(void)reg->ICDRR;
+		reg->ICIER &= (uint8_t)~R_IIC0_ICIER_NAKIE_Msk;
+		data->target_timeouts = 0U;
+	}
+
+	R_BSP_IrqStatusClear(R_FSP_CurrentIrqGet());
+}
+
+static void i2c_ra_iic_target_end_previous(struct i2c_ra_iic_data *data)
+{
+	R_IIC0_Type *reg = data->target_ctrl.p_reg;
+
+	if ((reg->ICSR2 & reg->ICIER & (R_IIC0_ICSR2_START_Msk | R_IIC0_ICSR2_STOP_Msk)) != 0U) {
+		i2c_ra_iic_target_eri(data);
+	}
+}
+
+static void i2c_ra_iic_target_rxi(struct i2c_ra_iic_data *data)
+{
+	iic_slave_instance_ctrl_t *ctrl = &data->target_ctrl;
+	R_IIC0_Type *reg = ctrl->p_reg;
+
+	data->target_timeouts = 0U;
+	i2c_ra_iic_target_end_previous(data);
+
+	if (ctrl->do_dummy_read) {
+		iic_slave_rxi_isr();
+		i2c_ra_iic_target_byte_received(data);
+		return;
+	}
+
+	/*
+	 * This is the address. Reading ICDRR releases SCL, and FSP clears the old flags only after
+	 * that. It can lose a stop condition that follows at once, after a write of zero bytes.
+	 */
+	R_BSP_IrqStatusClear(R_FSP_CurrentIrqGet());
+	reg->ICSR2 = (uint8_t)~(R_IIC0_ICSR2_START_Msk | R_IIC0_ICSR2_STOP_Msk);
+	reg->ICIER = R_IIC0_ICIER_RIE_Msk | R_IIC0_ICIER_TIE_Msk | R_IIC0_ICIER_STIE_Msk |
+		     R_IIC0_ICIER_SPIE_Msk | R_IIC0_ICIER_TMOIE_Msk;
+	ctrl->do_dummy_read = true;
+
+	if (data->target_fconfig.addr_mode == I2C_SLAVE_ADDR_MODE_7BIT) {
+		i2c_ra_iic_target_write_requested(data);
+	}
+
+	/* FSP does this only when the first byte arrives */
+	reg->ICFER_b.TMOE = 1U;
+
+	(void)reg->ICDRR;
+}
+
+static void i2c_ra_iic_target_txi(struct i2c_ra_iic_data *data)
+{
+	data->target_timeouts = 0U;
+	i2c_ra_iic_target_end_previous(data);
+
+	R_BSP_IrqStatusClear(R_FSP_CurrentIrqGet());
+	if (data->target_ctrl.p_reg->ICSR2_b.TDRE == 0U) {
+		/* Left over from a read that has ended */
+		return;
+	}
+
+	iic_slave_txi_isr();
+}
+#endif /* CONFIG_I2C_TARGET */
+
+static void iic_rxi_isr(const struct device *dev)
+{
+	struct i2c_ra_iic_data *data = dev->data;
+
+#ifdef CONFIG_I2C_TARGET
+	if (data->target_ctrl.open) {
+		i2c_ra_iic_target_rxi(data);
+		return;
+	}
+#endif /* CONFIG_I2C_TARGET */
+
+	i2c_ra_iic_ctrl_next_msg(data);
+	iic_master_rxi_isr();
+}
+
+static void iic_txi_isr(const struct device *dev)
+{
+	struct i2c_ra_iic_data *data = dev->data;
+
+#ifdef CONFIG_I2C_TARGET
+	if (data->target_ctrl.open) {
+		i2c_ra_iic_target_txi(data);
+		return;
+	}
+#endif /* CONFIG_I2C_TARGET */
+
+	i2c_ra_iic_ctrl_next_msg(data);
+	iic_master_txi_isr();
+}
+
+static void iic_tei_isr(const struct device *dev)
+{
+	struct i2c_ra_iic_data *data = dev->data;
+	iic_master_instance_ctrl_t *ctrl = &data->control_ctrl;
+
+#ifdef CONFIG_I2C_TARGET
+	if (data->target_ctrl.open) {
+		data->target_timeouts = 0U;
+		iic_slave_tei_isr();
+		return;
+	}
+#endif /* CONFIG_I2C_TARGET */
+
+	if (ctrl->err || (ctrl->p_reg->ICSR2_b.NACKF == 1U)) {
+		ctrl->p_reg->ICIER_b.TEIE = 0U;
+		FSP_REGISTER_READ(ctrl->p_reg->ICIER);
+		R_BSP_IrqStatusClear(R_FSP_CurrentIrqGet());
+		return;
+	}
+
+	iic_master_tei_isr();
+}
+
+static void iic_eri_isr(const struct device *dev)
+{
+	const uint8_t events = R_IIC0_ICSR2_TMOF_Msk | R_IIC0_ICSR2_AL_Msk |
+			       R_IIC0_ICSR2_START_Msk | R_IIC0_ICSR2_STOP_Msk |
+			       R_IIC0_ICSR2_NACKF_Msk;
+	struct i2c_ra_iic_data *data = dev->data;
+	iic_master_instance_ctrl_t *ctrl = &data->control_ctrl;
+
+#ifdef CONFIG_I2C_TARGET
+	if (data->target_ctrl.open) {
+		i2c_ra_iic_target_eri(data);
+		return;
+	}
+#endif /* CONFIG_I2C_TARGET */
+
+	if (!ctrl->restarted && ((ctrl->p_reg->ICSR2 & events) == R_IIC0_ICSR2_START_Msk)) {
+		ctrl->p_reg->ICSR2 = (uint8_t)~R_IIC0_ICSR2_START_Msk;
+		FSP_REGISTER_READ(ctrl->p_reg->ICSR2);
+		R_BSP_IrqStatusClear(R_FSP_CurrentIrqGet());
+		return;
+	}
+
+	iic_master_eri_isr();
+}
+
+#ifdef CONFIG_I2C_TARGET
 #define TARGET_FCONFIG_DEFAULT(index)                                                              \
 	.target_fconfig =                                                                          \
 		{                                                                                  \
@@ -987,7 +1395,7 @@ static DEVICE_API(i2c, i2c_ra_iic_driver_api) = {
 			.ipl = DT_INST_IRQ_BY_NAME(index, rxi, priority),                          \
 			.p_callback = i2c_ra_iic_target_callback,                                  \
 			.p_context = (void *)DEVICE_DT_INST_GET(index),                            \
-			.clock_stretching_enable = false,                                          \
+			.clock_stretching_enable = true,                                           \
 			.general_call_enable = false,                                              \
 	},                                                                                         \
 	.iic_target_ext_cfg = {                                                                    \
@@ -999,58 +1407,7 @@ static DEVICE_API(i2c, i2c_ra_iic_driver_api) = {
 			},                                                                         \
 	},
 
-void iic_rxi_isr(const struct device *dev)
-{
-	struct i2c_ra_iic_data *data = dev->data;
-
-	if (data->target_ctrl.open) {
-		iic_slave_rxi_isr();
-	} else {
-		iic_master_rxi_isr();
-	}
-}
-
-void iic_txi_isr(const struct device *dev)
-{
-	struct i2c_ra_iic_data *data = dev->data;
-
-	if (data->target_ctrl.open) {
-		iic_slave_txi_isr();
-	} else {
-		iic_master_txi_isr();
-	}
-}
-
-void iic_tei_isr(const struct device *dev)
-{
-	struct i2c_ra_iic_data *data = dev->data;
-
-	if (data->target_ctrl.open) {
-		iic_slave_tei_isr();
-	} else {
-		iic_master_tei_isr();
-	}
-}
-
-void iic_eri_isr(const struct device *dev)
-{
-	struct i2c_ra_iic_data *data = dev->data;
-
-	if (data->target_ctrl.open) {
-		if (data->target_ctrl.p_reg->ICSR2_b.STOP == 1) {
-			data->transaction_completed = true;
-		}
-		iic_slave_eri_isr();
-	} else {
-		iic_master_eri_isr();
-	}
-}
-
 #else /* !CONFIG_I2C_TARGET */
-#define IIC_RXI_ISR iic_master_rxi_isr
-#define IIC_TXI_ISR iic_master_txi_isr
-#define IIC_TEI_ISR iic_master_tei_isr
-#define IIC_ERI_ISR iic_master_eri_isr
 #define TARGET_FCONFIG_DEFAULT(index)
 #endif /* CONFIG_I2C_TARGET */
 
@@ -1076,16 +1433,16 @@ void iic_eri_isr(const struct device *dev)
 		BSP_ASSIGN_EVENT_TO_CURRENT_CORE(EVENT_IIC_ERI(DT_INST_PROP(index, channel)));     \
                                                                                                    \
 		IRQ_CONNECT(DT_INST_IRQ_BY_NAME(index, rxi, irq),                                  \
-			    DT_INST_IRQ_BY_NAME(index, rxi, priority), IIC_RXI_ISR,                \
+			    DT_INST_IRQ_BY_NAME(index, rxi, priority), iic_rxi_isr,                \
 			    DEVICE_DT_INST_GET(index), 0);                                         \
 		IRQ_CONNECT(DT_INST_IRQ_BY_NAME(index, txi, irq),                                  \
-			    DT_INST_IRQ_BY_NAME(index, txi, priority), IIC_TXI_ISR,                \
+			    DT_INST_IRQ_BY_NAME(index, txi, priority), iic_txi_isr,                \
 			    DEVICE_DT_INST_GET(index), 0);                                         \
 		IRQ_CONNECT(DT_INST_IRQ_BY_NAME(index, tei, irq),                                  \
-			    DT_INST_IRQ_BY_NAME(index, tei, priority), IIC_TEI_ISR,                \
+			    DT_INST_IRQ_BY_NAME(index, tei, priority), iic_tei_isr,                \
 			    DEVICE_DT_INST_GET(index), 0);                                         \
 		IRQ_CONNECT(DT_INST_IRQ_BY_NAME(index, eri, irq),                                  \
-			    DT_INST_IRQ_BY_NAME(index, eri, priority), IIC_ERI_ISR,                \
+			    DT_INST_IRQ_BY_NAME(index, eri, priority), iic_eri_isr,                \
 			    DEVICE_DT_INST_GET(index), 0);                                         \
                                                                                                    \
 		irq_enable(DT_INST_IRQ_BY_NAME(index, rxi, irq));                                  \
@@ -1115,6 +1472,7 @@ void iic_eri_isr(const struct device *dev)
 		.ctrl_fall_time_ns = DT_INST_PROP(index, fall_time_ns),                            \
 		.ctrl_duty_cycle_percent = DT_INST_PROP(index, duty_cycle_percent),                \
 		.max_bitrate_supported = DT_INST_PROP(index, max_bitrate_supported),               \
+		.transfer_timeout = I2C_DT_INST_TRANSFER_TIMEOUT(index),                           \
 		IF_ENABLED(CONFIG_I2C_RENESAS_RA_IIC_BUS_RECOVERY,                                 \
 		(                                                                                  \
 			.scl = GPIO_DT_SPEC_INST_GET_OR(index, scl_gpios, { 0 }),                  \

@@ -9,6 +9,7 @@ toolchain:
   - gnuarmemb
 supported:
   - gpio
+  - i2c
   - uart
   - usbd
   - watchdog
