@@ -418,6 +418,15 @@ void k_thread_foreach_unlocked_filter_by_cpu(unsigned int cpu,
  */
 #define K_SSE_REGS (BIT(15))
 
+/**
+ * @brief Detached thread
+ *
+ * This option indicates that the thread is detached. Detached threads
+ * are not joinable. This option has no effect if @kconfig{CONFIG_THREAD_DETACH}
+ * is not enabled.
+ */
+#define K_DETACHED (BIT(8))
+
 /* end - thread options */
 
 #if !defined(_ASMLANGUAGE)
@@ -445,7 +454,7 @@ void k_thread_foreach_unlocked_filter_by_cpu(unsigned int cpu,
  *
  * @see @kconfig{CONFIG_DYNAMIC_THREAD}
  */
-__syscall k_thread_stack_t *k_thread_stack_alloc(size_t size, int flags);
+__syscall k_thread_stack_t *k_thread_stack_alloc(size_t size, uint32_t flags);
 
 /**
  * @brief Free a dynamically allocated thread stack.
@@ -518,6 +527,48 @@ __syscall k_tid_t k_thread_create(struct k_thread *new_thread,
 				  k_thread_entry_t entry,
 				  void *p1, void *p2, void *p3,
 				  int prio, uint32_t options, k_timeout_t delay);
+
+#if defined(CONFIG_THREAD_RESULT) || defined(__DOXYGEN__)
+/**
+ * @brief Set the result of the currently running thread.
+ *
+ * Zephyr threads do not natively support a result ("return value") since the
+ * @ref k_thread_entry_t is a void function. Until that function signature is changed, this API
+ * allows a thread to manually set the result of the currently running thread to @p result.
+ *
+ * The result can then be retrieved by other threads using @ref k_thread_rejoin.
+ *
+ * @param[in] result Pointer value to set as the thread's result.
+ *
+ * @see @kconfig{CONFIG_THREAD_RESULT}
+ */
+__syscall void k_thread_result_set(void *result);
+
+static inline void z_impl_k_thread_result_set(void *result)
+{
+	atomic_set(&_current->base.result, (atomic_val_t)result);
+}
+
+/**
+ * @cond INTERNAL_HIDDEN
+ */
+/*
+ * This function should not be used directly. It is only temporarily required until
+ * `k_thread_entry_t` can be updated to return `void *` so that
+ * `k_thread_exit(entry(p1, p2, p3))` can be used for graceful thread termination in
+ * thread_entry.c. Production code should use always `k_thread_rejoin()` to obtain
+ * the result of a thread.
+ */
+__syscall void *k_thread_result_get(void);
+
+static inline void *z_impl_k_thread_result_get(void)
+{
+	return (void *)atomic_get(&_current->base.result);
+}
+/**
+ * INTERNAL_HIDDEN @endcond
+ */
+#endif
 
 /**
  * @brief Drop a thread's privileges permanently to user mode
@@ -744,6 +795,60 @@ void k_thread_system_pool_assign(struct k_thread *thread);
  *                  is the caller
  */
 __syscall int k_thread_join(struct k_thread *thread, k_timeout_t timeout);
+
+/**
+ * @brief Sleep until a thread exits, saving the thread's result
+ *
+ * The caller will be put to sleep until the target thread exits, either due
+ * to being aborted, self-exiting, or taking a fatal error. This API returns
+ * immediately if the thread isn't running.
+ *
+ * This API may only be called from ISRs with a K_NO_WAIT timeout,
+ * where it can be useful as a predicate to detect when a thread has
+ * aborted.
+ *
+ * This API is slightly different than @ref k_thread_join in that it also
+ * saves the target thread's result (return value) in @p result if
+ * @kconfig{CONFIG_THREAD_RESULT} is enabled.
+ *
+ * @note If @kconfig{CONFIG_THREAD_RESULT} is not enabled, the @p result
+ * parameter is ignored, and this function behaves identically to
+ * @ref k_thread_join.
+ *
+ * @param thread Thread to wait to exit
+ * @param result Pointer to location to store the thread's result.
+ * @param timeout upper bound time to wait for the thread to exit.
+ * @retval 0 success, target thread has exited or wasn't running
+ * @retval -EBUSY returned without waiting
+ * @retval -EAGAIN waiting period timed out
+ * @retval -EDEADLK target thread is joining on the caller, or target thread
+ *                  is the caller
+ */
+__syscall int k_thread_rejoin(struct k_thread *thread, void **result, k_timeout_t timeout);
+
+#if defined(CONFIG_THREAD_DETACH) || defined(__DOXYGEN__)
+/**
+ * @brief Detach a thread.
+ *
+ * A detached thread cannot be joined.
+ *
+ * @param thread Thread to detach.
+ * @retval 0 success
+ * @retval -EINVAL thread is already detached
+ */
+__syscall int k_thread_detach(struct k_thread *thread);
+
+/**
+ * @brief Check whether a thread is detached.
+ *
+ * @param thread Thread to check.
+ * @retval true thread is detached
+ * @retval false thread is joinable
+ */
+__syscall bool k_thread_is_detached(struct k_thread *thread);
+#endif /* defined(CONFIG_THREAD_DETACH) || defined(__DOXYGEN__) */
+
+
 
 /**
  * @brief Cause the current thread to busy wait.
@@ -7705,6 +7810,243 @@ void k_sys_runtime_stats_enable(void);
  * threads.
  */
 void k_sys_runtime_stats_disable(void);
+
+#if defined(CONFIG_SIGNAL) || defined(__DOXYGEN__)
+
+/**
+ * @addtogroup k_sig_apis
+ * @{
+ */
+
+/**
+ * @brief Examine or change the signal action for the calling thread.
+ *
+ * @param sig the signal for which the action should be examined or changed.
+ * @param act the new action for the signal (may be NULL).
+ * @param oact the old action for the signal (may be NULL).
+ *
+ * @retval 0 on success.
+ * @return -EINVAL if @a sig is invalid.
+ */
+__syscall int k_sig_action(int sig, const struct k_sig_action *act, struct k_sig_action *oact);
+
+/**
+ * @brief Add the signal @a sig to the signal set @a set.
+ *
+ * @param set the set to which @a sig should be added.
+ * @param sig the signal which should be added to @a set.
+ *
+ * @retval 0 on success.
+ * @return -EINVAL if @a sig is invalid.
+ */
+int k_sig_addset(struct k_sig_set *set, int sig);
+
+/**
+ * @brief Remove the signal @a sig from signal set @a set.
+ *
+ * @param set the set from which @a sig should be removed.
+ * @param sig the signal which should be removed from @a set.
+ *
+ * @retval 0 on success.
+ * @return -EINVAL if @a sig is invalid.
+ */
+int k_sig_delset(struct k_sig_set *set, int sig);
+
+/**
+ * @brief Check if signal @a sig is part of signal set @a set.
+ *
+ * @param set the set to check.
+ * @param sig the signal which should be checked.
+ *
+ * @retval 0 if @a sig is not part of @a set.
+ * @retval 1 if @a sig is part of @a set.
+ * @return -EINVAL if @a sig is invalid.
+ */
+int k_sig_ismember(const struct k_sig_set *set, int sig);
+
+/**
+ * @brief Initialize a signal set with the set of all signals.
+ *
+ * @param set signal set to initialize.
+ *
+ * @retval 0 on success.
+ * @return -EINVAL if @a set is invalid.
+ */
+int k_sig_fillset(struct k_sig_set *set);
+
+/**
+ * @brief Initialize a signal set as empty.
+ *
+ * @param set signal set to initialize.
+ *
+ * @retval 0 on success.
+ * @return -EINVAL if @a set is invalid.
+ */
+int k_sig_emptyset(struct k_sig_set *set);
+
+/**
+ * @brief Test if a signal set is empty.
+ *
+ * @param set signal set to test.
+ *
+ * @return true when @p set is empty, otherwise false. on success.
+ */
+static inline bool k_sig_setisempty(const struct k_sig_set *set)
+{
+	ARRAY_FOR_EACH(set->sig, i) {
+		if (set->sig[i] == 0) {
+			continue;
+		}
+
+		return false;
+	}
+
+	return true;
+}
+
+/**
+ * @brief Manipulate the signal mask of the calling thread.
+ *
+ * The parameter @a how may be specified as @ref K_SIG_BLOCK, @ref K_SIG_UNBLOCK, or
+ * @ref K_SIG_SETMASK. If @a how is @ref K_SIG_BLOCK, then the signals in @a set are added to the
+ * signal mask of the calling thread. If @a how is @ref K_SIG_UNBLOCK, then the signals in @a set
+ * are removed from the signal mask of the calling thread. If @a how is @ref K_SIG_SETMASK, then
+ * the signals in @a set replace the current signal mask of the calling thread.
+ *
+ * @param how how to manipulate the set
+ * @param set the set to manipulate
+ * @param[out] oset the resulting set
+ * @retval 0 on success
+ * @retval -EINVAL for invalid values of @a how
+ */
+__syscall int k_sig_mask(int how, const struct k_sig_set *set, struct k_sig_set *oset);
+
+/**
+ * @brief Abandon the signal handler in progress
+ *
+ * Signal handlers run one at a time: the kernel keeps the interrupted context of the handler in
+ * progress and delivers no further signal to the thread until that handler returns. A handler
+ * that leaves by a non-local jump instead of returning calls this to end its delivery, so that
+ * later signals are delivered. When @a mask is not NULL it also becomes the calling thread's
+ * signal mask, as ``siglongjmp()`` requires; otherwise the mask is left as it is.
+ *
+ * @param mask the signal mask to install, or NULL to leave the mask alone
+ * @retval 0 on success
+ */
+__syscall int k_sig_abandon(const struct k_sig_set *mask);
+
+/**
+ * @brief Get the set of pending signals for the calling thread.
+ *
+ * @param[out] set the set of pending signals for the calling thread.
+ * @retval 0 on success
+ * @retval -EINVAL for invalid values of @a set
+ * @retval -EFAULT if called from ISR context
+ */
+__syscall int k_sig_pending(struct k_sig_set *set);
+
+/**
+ * @brief Get the number of signals delivered to the calling thread.
+ *
+ * The count includes every signal whose action was to invoke a handler in the calling thread,
+ * over the lifetime of the thread. Signals that were ignored or discarded are not counted.
+ *
+ * Sampling the count before and after a blocking operation reveals whether a signal handler ran
+ * in the interim, without any additional bookkeeping shared between the handler and the waiter.
+ *
+ * @return the number of signals delivered to the calling thread.
+ */
+__syscall unsigned long k_sig_delivered(void);
+
+/**
+ * @brief Arm or disarm the alarm signal.
+ *
+ * Arms a single system-wide alarm that queues @ref K_SIG_ALRM to the calling thread after
+ * @a timeout has elapsed. A previously armed alarm is cancelled, whether it targeted the
+ * calling thread or another. Passing @ref K_FOREVER disarms without re-arming.
+ *
+ * @param timeout time until the alarm signal is generated, or @ref K_FOREVER to disarm.
+ * @return the number of ticks that remained on the previously armed alarm, or 0 if none.
+ */
+__syscall k_ticks_t k_sig_alarm(k_timeout_t timeout);
+
+/**
+ * @brief Queue a signal for process ID @a pid.
+ *
+ * Queue the signal @a signo for process ID @a pid with value @a value.
+ *
+ * This function is safe to call in ISR context.
+ *
+ * @param pid the process ID for which to queue the signal.
+ * @param signo the signal number to queue.
+ * @param value the value associated with the signal.
+ *
+ * @retval 0 on success.
+ * @retval -EAGAIN if there were insufficient resources available.
+ * @retval -EINVAL if @a signo is invalid.
+ * @return -EPERM if the calling thread lacks permissions to signal the process with id @a pid.
+ * @return -ESRCH if a process with id @a pid does not exist.
+ * @return -EWOULDBLOCK if called from ISR context and the operation would block.
+ */
+__syscall int k_sig_queue(k_pid_t pid, int signo, union k_sig_val value);
+
+/**
+ * @brief Wait for any signal in @a set for a maximum duration specified by @a timeout.
+ *
+ * Wait for any signal in @a set to be delivered to the calling thread.
+ *
+ * If the @a timeout parameter is specified as @ref K_NO_WAIT, this call does not block. If it is
+ * specified as @ref K_FOREVER, this call blocks indefinitely. At this time, absolute
+ * timeouts are not supported and are treated as invalid.
+ *
+ * If a signal is received and the @a info parameter is non-NULL, then it will be populated with
+ * additional information about the received signal.
+ *
+ * @param set set of signals to wait for.
+ * @param[out] info pointer to a location in which to store signal-related information. May be
+ * `NULL`.
+ * @param timeout maximum time to wait for a signal in @a set to be delivered.
+ *
+ * @retval >0 the number of the accepted signal.
+ * @retval -EINVAL if an invalid argument was provided.
+ * @retval -EAGAIN if no signal in @a set was received within the specified @a timeout.
+ * @retval -EINTR if a caught signal outside @a set interrupted the wait. After a handler
+ *         installed with @ref K_SIG_SA_RESTART the wait goes on to its original timeout instead,
+ *         unless @kconfig{CONFIG_SIGNAL_TIMEDWAIT_RESTART} is disabled or @a set is empty.
+ */
+__syscall int k_sig_timedwait(const struct k_sig_set *set, struct k_sig_info *info,
+			      k_timeout_t timeout);
+
+/**
+ * @}
+ */
+
+#endif /* CONFIG_SIGNAL */
+
+#if defined(CONFIG_SYSCALL_RETURN_HOOK) && defined(CONFIG_USERSPACE)
+/** @cond INTERNAL_HIDDEN */
+/*
+ * The signal handler trampoline's own, z_sig_trampoline(): the signal being handled, its action
+ * and the context the handler is entered with. Not for application code.
+ */
+__syscall void k_sig_current(struct k_sig_info *info, struct k_sig_action *action,
+			     struct k_sig_ucontext *uc);
+
+/*
+ * The signal handler trampoline's own: the handler returned, and the mask of the context it was
+ * entered with, as the handler left it, is the thread's again. Not for application code.
+ */
+__syscall void k_sig_return(const struct k_sig_ucontext *uc);
+
+#ifdef CONFIG_USERSPACE
+/*
+ * Used exclusively by z_sig_fault_entry(), where a user thread that faulted or was killed
+ * resumes: delivers the signal the fault generated, or ends the process with it or the kill.
+ */
+__syscall void k_sig_fault(void);
+#endif /* CONFIG_USERSPACE */
+/** @endcond */
+#endif
 
 #ifdef __cplusplus
 }

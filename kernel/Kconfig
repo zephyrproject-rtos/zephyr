@@ -208,6 +208,25 @@ config THREAD_ABORT_NEED_CLEANUP
 	  k_thread_abort(_current) is called, as the cleanup cannot be
 	  running in the current thread stack.
 
+config THREAD_RESULT
+	bool "Thread result"
+	help
+	  Say 'Y' here to support a thread result or "return value".
+config SYSCALL_RETURN_HOOK
+	bool
+	help
+	  Run deferred work for a thread when it returns from a system call. A user
+	  thread is redirected through a trampoline that runs in its own mode and
+	  comes back through k_sig_return(); a kernel-mode caller runs the work after
+	  the call. Selected by the features that need it: signals.
+
+config THREAD_DETACH
+	bool "Detached threads"
+	help
+	  Say 'Y' here to support detached threads. Detached threads are not joinable and
+	  terminate only by running to completion, being aborted, receiving a terminal signal,
+	  or exiting.
+
 config THREAD_CUSTOM_DATA
 	bool "Thread custom data"
 	help
@@ -658,6 +677,93 @@ config MEM_SLAB_POINTER_VALIDATE
 	  This enables additional runtime checks to validate the memory slab
 	  pointer during when allocating or freeing a memory slab.
 
+config SIGNAL
+	bool "Signal support"
+	depends on !USERSPACE || (USERSPACE && ARCH_SUPPORTS_USERSPACE_SIGNALS)
+	select EXPERIMENTAL
+	select POLL
+	select SYSCALL_RETURN_HOOK
+	# arm64 saves and restores x29 across a signal handler only with a frame pointer
+	select FRAME_POINTER if USERSPACE && ARM64
+	help
+	  Select 'y' here to support signals.
+
+config SIGNAL_TARGET
+	bool
+	help
+	  Stored references to the threads that notifications signal. A
+	  reference ends with its thread, or passes to another thread of the
+	  thread's process, so that a notification never reaches through a
+	  thread object that is gone.
+
+if SIGNAL
+
+config SIGNAL_SET_SIZE_MIN_ISOC
+	def_int 15
+	help
+	  This option represents the signal set size required by ISO C. Those signals are,
+	  specifically, SIGABRT, SIGFPE, SIGILL, SIGINT, SIGSEGV, and SIGTERM. A signal set is
+	  indexed by signal number, and SIGTERM (15) is the highest of them.
+
+	  When enabled, this option ensures the value of SIGNAL_SET_SIZE is at least 15.
+
+config SIGNAL_ACTION_DB_SIZE
+	int "Signal action database size"
+	range 0 4096
+	default MP_MAX_NUM_CPUS if SMP
+	default 0
+	help
+	  This is the maximum number of custom signal handlers that can be installed by all
+	  threads combined.
+	  If subsystems specify SIGNAL_ACTION_DB_SIZE_MIN_* options, the maximum of all
+	  individual options will be evaluated and compared to the SIGNAL_ACTION_DB_SIZE option. If
+	  the value is greater than the SIGNAL_ACTION_DB_SIZE option, then the signal action
+	  database size will be assigned the new value.
+
+config SIGNAL_FAULT
+	bool "Faults of user threads generate signals"
+	depends on USERSPACE && ARCH_HAS_SIGNAL_FAULT
+	default y
+	help
+	  A memory, instruction or arithmetic fault taken by a user-mode thread generates
+	  K_SIG_SEGV, K_SIG_BUS, K_SIG_ILL, K_SIG_FPE or K_SIG_TRAP for that thread instead of
+	  a fatal error. A handler the thread can take runs on it; otherwise the default action
+	  terminates the thread's process, which its parent sees as killed by that signal. A
+	  thread of a kernel-reserved process without a handler keeps the fatal-error path.
+
+config SIGNAL_TIMEDWAIT_RESTART
+	bool "Restart k_sig_timedwait() after a handler"
+	default y
+	help
+	  A k_sig_timedwait() a caught signal interrupts restarts when its handler,
+	  installed with K_SIG_SA_RESTART, returns, and keeps its original deadline.
+	  Disabled, it fails with -EINTR after any handler. A wait for an empty set,
+	  which only waits for a handler to run, always fails with -EINTR.
+
+config SIGNAL_QUEUE_SIZE
+	int "Signal queue size"
+	range 1 256
+	default MP_MAX_NUM_CPUS if SMP
+	default 1
+	help
+	  Size of kernel signal queue.
+
+module := SIGNAL
+module-str = k_sig
+source "subsys/logging/Kconfig.template.log_config"
+
+endif # SIGNAL
+
+# defined outside of the SIGNAL block to ensure struct k_sig_set is always well-defined
+config SIGNAL_SET_SIZE
+	int "Maximum number of signals"
+	default 0
+	help
+	  Maximum number of signals that can be represented in a struct k_sigset.
+	  If subsystems specify SIGNAL_SET_SIZE_MIN_* options, the maximum of all individual options
+	  will be evaluated and compared to the SIGNAL_SET_SIZE option. If the value is greater than
+	  the SIGNAL_SET_SIZE option, then the signal set size will be assigned the new value.
+
 config MEM_SLAB_TRACE_MAX_UTILIZATION
 	bool "Getting maximum slab utilization"
 	help
@@ -745,6 +851,12 @@ config ARCH_HAS_THREAD_NAME_HOOK
 	help
 	  The architecture provides a hook to handle thread name changes beyond
 	  just storing it in the kernel structure.
+
+config ARCH_HAS_SIGNAL_TRAMPOLINE
+	bool
+	help
+	  The architecture provides its own signal trampoline implementation
+	  via arch_sig_trampoline().
 
 config SYS_CLOCK_TICKS_PER_SEC
 	int "System tick frequency (in ticks/second)"

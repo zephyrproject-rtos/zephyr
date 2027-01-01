@@ -41,4 +41,21 @@
 
 #endif /* defined(_POSIX_C_SOURCE) || defined(__DOXYGEN__) */
 
+#if defined(_XOPEN_SOURCE) || defined(__DOXYGEN__)
+/*
+ * The context a three-argument handler receives. The interrupted thread's registers are kept
+ * by the kernel, so the machine context is opaque.
+ */
+typedef struct {
+	const void *__context;
+} mcontext_t;
+
+typedef struct ucontext {
+	struct ucontext *uc_link;
+	sigset_t uc_sigmask;
+	stack_t uc_stack;
+	mcontext_t uc_mcontext;
+} ucontext_t;
+#endif /* defined(_XOPEN_SOURCE) || defined(__DOXYGEN__) */
+
 #endif /* ZEPHYR_LIB_LIBC_NEWLIB_INCLUDE_SIGNAL_H_ */

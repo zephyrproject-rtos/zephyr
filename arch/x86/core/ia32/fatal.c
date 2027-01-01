@@ -64,7 +64,7 @@ NANO_CPU_INT_REGISTER(_kernel_oops_handler, NANO_SOFT_IRQ,
 		      Z_X86_OOPS_VECTOR / 16, Z_X86_OOPS_VECTOR, 3);
 
 #if CONFIG_EXCEPTION_DEBUG
-FUNC_NORETURN static void generic_exc_handle(unsigned int vector,
+static void generic_exc_handle(unsigned int vector,
 					     const struct arch_esf *pEsf)
 {
 #ifdef CONFIG_DEBUG_COREDUMP
@@ -76,7 +76,7 @@ FUNC_NORETURN static void generic_exc_handle(unsigned int vector,
 
 #define _EXC_FUNC(vector) \
 \
-FUNC_NORETURN __used static void handle_exc_##vector(const struct arch_esf *pEsf) \
+__used static void handle_exc_##vector(const struct arch_esf *pEsf) \
 { \
 	generic_exc_handle(vector, pEsf); \
 }
@@ -99,8 +99,12 @@ FUNC_NORETURN __used static void handle_exc_##vector(const struct arch_esf *pEsf
 	Z_EXC_FUNC_CODE(vector, dpl)
 
 EXC_FUNC_NOCODE(IV_DIVIDE_ERROR, 0);
+#ifndef CONFIG_GDBSTUB
+EXC_FUNC_NOCODE(IV_DEBUG, 0);
+EXC_FUNC_NOCODE(IV_BREAKPOINT, 3);
+#endif
 EXC_FUNC_NOCODE(IV_NON_MASKABLE_INTERRUPT, 0);
-EXC_FUNC_NOCODE(IV_OVERFLOW, 0);
+EXC_FUNC_NOCODE(IV_OVERFLOW, 3);
 EXC_FUNC_NOCODE(IV_BOUND_RANGE, 0);
 EXC_FUNC_NOCODE(IV_INVALID_OPCODE, 0);
 EXC_FUNC_NOCODE(IV_DEVICE_NOT_AVAILABLE, 0);
@@ -114,6 +118,7 @@ EXC_FUNC_CODE(IV_GENERAL_PROTECTION, 0);
 EXC_FUNC_NOCODE(IV_X87_FPU_FP_ERROR, 0);
 EXC_FUNC_CODE(IV_ALIGNMENT_CHECK, 0);
 EXC_FUNC_NOCODE(IV_MACHINE_CHECK, 0);
+EXC_FUNC_NOCODE(IV_SIMD_FP, 0);
 EXC_FUNC_CODE(IV_CTRL_PROTECTION_EXCEPTION, 0);
 #endif
 

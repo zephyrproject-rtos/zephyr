@@ -4,7 +4,7 @@ zephyr_syscall_header(
   ${ZEPHYR_BASE}/include/zephyr/net/socket.h
 )
 
-zephyr_library_include_directories(.)
+zephyr_library_include_directories(. ${ZEPHYR_BASE}/kernel/include ${ARCH_DIR}/${ARCH}/include)
 
 zephyr_library_sources(
   getaddrinfo.c

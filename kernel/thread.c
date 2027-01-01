@@ -922,6 +922,47 @@ char *z_setup_new_thread(struct k_thread *new_thread,
 	z_smp_halt_queue_init(new_thread);
 	init_thread_usage(new_thread);
 
+#ifdef CONFIG_SIGNAL_TARGET
+	sys_dlist_init(&new_thread->base.sig.targets);
+#endif /* CONFIG_SIGNAL_TARGET */
+#ifdef CONFIG_SIGNAL
+	atomic_clear(&new_thread->base.sig.pins);
+	/*
+	 * a reused thread object: signals its previous occupant never claimed are not this thread's
+	 */
+	z_sig_thread_drop(new_thread);
+	new_thread->base.sig.wait_sig = NULL;
+	new_thread->base.sig.pend_interruptible = false;
+	new_thread->base.sig.pend_interrupted = false;
+#ifdef CONFIG_USERSPACE
+	if ((options & K_USER) == 0U) {
+		/*
+		 * Kernel threads mask all signals, whoever creates them: a worker
+		 * started on a user thread's behalf, inside its system call, must
+		 * not become a delivery target for the process's signals.
+		 */
+		k_sig_fillset(&new_thread->base.sig.mask);
+	} else if (k_is_in_user_syscall()) {
+		/* Child user threads inherit the parent signal mask when the parent is
+		 * also a user thread.
+		 */
+		new_thread->base.sig.mask = _current->base.sig.mask;
+	} else {
+		/* User threads created by the kernel have an empty signal mask by
+		 * default.
+		 */
+		k_sig_emptyset(&new_thread->base.sig.mask);
+	}
+#else
+	/* Kernel threads mask all signals by default. */
+	k_sig_fillset(&new_thread->base.sig.mask);
+#endif
+#endif
+
+#ifdef CONFIG_THREAD_RESULT
+	new_thread->base.result = (atomic_t)NULL;
+#endif
+
 	SYS_PORT_TRACING_OBJ_FUNC(k_thread, create, new_thread);
 
 	return stack_ptr;
@@ -986,6 +1027,9 @@ void z_thread_release(struct k_thread *thread)
 {
 	z_thread_monitor_exit(thread);
 	exit_thread_abort_hook(thread);
+#ifdef CONFIG_SIGNAL
+	z_sig_thread_exit(thread);
+#endif /* CONFIG_SIGNAL */
 	exit_thread_obj_core(thread);
 	exit_thread_userspace(thread);
 	exit_thread_abort_cleanup(thread);
@@ -1142,11 +1186,22 @@ void z_init_thread_base(struct _thread_base *thread_base, int priority,
 	/* k_q_node is initialized upon first insertion in a list */
 	thread_base->pended_on = NULL;
 	thread_base->user_options = (uint16_t)options;
+#ifdef CONFIG_THREAD_DETACH
+	thread_base->detached = (options & K_DETACHED) != 0U;
+#endif /* CONFIG_THREAD_DETACH */
 	thread_base->thread_state = (uint8_t)initial_state;
 
 	thread_base->prio = priority;
 
 	thread_base->sched_locked = 0U;
+
+#ifdef CONFIG_SYSCALL_RETURN_HOOK
+	thread_base->sig.handling = false;
+	atomic_set(&thread_base->sig.work, 0);
+#endif
+#ifdef CONFIG_SIGNAL_FAULT
+	thread_base->sig.fault = K_SIG_FAULT_NONE;
+#endif
 
 	z_smp_thread_base_init(thread_base);
 
@@ -1168,6 +1223,12 @@ FUNC_NORETURN void k_thread_user_mode_enter(k_thread_entry_t entry,
 {
 	SYS_PORT_TRACING_FUNC(k_thread, user_mode_enter);
 
+#ifdef CONFIG_SIGNAL
+	/* a kernel thread dropping to user mode takes the user default: unmasked */
+	if ((_current->base.user_options & K_USER) == 0U) {
+		k_sig_emptyset(&_current->base.sig.mask);
+	}
+#endif /* CONFIG_SIGNAL */
 	_current->base.user_options |= K_USER;
 	z_thread_essential_clear(_current);
 #ifdef CONFIG_THREAD_MONITOR
@@ -1810,14 +1871,35 @@ void z_impl_k_thread_abort(k_tid_t thread)
 }
 #endif /* !CONFIG_ARCH_HAS_THREAD_ABORT */
 
-int z_impl_k_thread_join(struct k_thread *thread, k_timeout_t timeout)
+static void z_thread_epilogue(struct k_thread *thread, void **result, bool now)
+{
+	ARG_UNUSED(thread);
+	ARG_UNUSED(result);
+	ARG_UNUSED(now);
+
+#ifdef CONFIG_THREAD_RESULT
+	if (result != NULL) {
+		*result = (void *)atomic_get(&thread->base.result);
+	}
+#endif
+}
+
+int z_impl_k_thread_rejoin(struct k_thread *thread, void **result, k_timeout_t timeout)
 {
 	k_spinlock_key_t key = z_sched_spinlock_lock();
 	int ret;
+	bool detached = false;
+	bool do_epilogue = false;
 
 	SYS_PORT_TRACING_OBJ_FUNC_ENTER(k_thread, join, thread, timeout);
 
-	if (z_is_thread_dead(thread) && !z_is_thread_halting(thread)) {
+#ifdef CONFIG_THREAD_DETACH
+	detached = k_thread_is_detached(thread);
+#endif
+
+	if (detached) {
+		ret = -EINVAL;
+	} else if (z_is_thread_dead(thread) && !z_is_thread_halting(thread)) {
 		z_sched_switch_spin(thread);
 		ret = 0;
 	} else if (K_TIMEOUT_EQ(timeout, K_NO_WAIT)) {
@@ -1832,15 +1914,29 @@ int z_impl_k_thread_join(struct k_thread *thread, k_timeout_t timeout)
 
 		SYS_PORT_TRACING_OBJ_FUNC_BLOCKING(k_thread, join, thread, timeout);
 		ret = z_swap_locked(key);
+		if (ret == 0) {
+			z_thread_epilogue(thread, result, true);
+		}
 		SYS_PORT_TRACING_OBJ_FUNC_EXIT(k_thread, join, thread, timeout, ret);
 
 		return ret;
 	}
 
+	do_epilogue = (ret == 0);
 	SYS_PORT_TRACING_OBJ_FUNC_EXIT(k_thread, join, thread, timeout, ret);
 
 	z_sched_spinlock_unlock(key);
+
+	if (do_epilogue) {
+		z_thread_epilogue(thread, result, true);
+	}
+
 	return ret;
+}
+
+int z_impl_k_thread_join(struct k_thread *thread, k_timeout_t timeout)
+{
+	return z_impl_k_thread_rejoin(thread, NULL, timeout);
 }
 
 #ifdef CONFIG_USERSPACE
@@ -1881,12 +1977,29 @@ static inline int z_vrfy_k_thread_join(struct k_thread *thread,
 				       k_timeout_t timeout)
 {
 	if (thread_obj_validate(thread)) {
+		z_thread_epilogue(thread, NULL, true);
 		return 0;
 	}
 
 	return z_impl_k_thread_join(thread, timeout);
 }
 #include <zephyr/syscalls/k_thread_join_mrsh.c>
+
+static inline int z_vrfy_k_thread_rejoin(struct k_thread *thread, void **result,
+					 k_timeout_t timeout)
+{
+	if (result != NULL) {
+		K_OOPS(K_SYSCALL_MEMORY_WRITE(result, sizeof(*result)));
+	}
+
+	if (thread_obj_validate(thread)) {
+		z_thread_epilogue(thread, result, true);
+		return 0;
+	}
+
+	return z_impl_k_thread_rejoin(thread, result, timeout);
+}
+#include <zephyr/syscalls/k_thread_rejoin_mrsh.c>
 
 static inline void z_vrfy_k_thread_abort(k_tid_t thread)
 {
@@ -1924,3 +2037,75 @@ static inline void z_vrfy_k_yield(void)
 }
 #include <zephyr/syscalls/k_yield_mrsh.c>
 #endif /* CONFIG_USERSPACE */
+
+
+#if defined(CONFIG_USERSPACE) && defined(CONFIG_THREAD_RESULT)
+void z_vrfy_k_thread_result_set(void *result)
+{
+	return z_impl_k_thread_result_set(result);
+}
+#include <zephyr/syscalls/k_thread_result_set_mrsh.c>
+
+void *z_vrfy_k_thread_result_get(void)
+{
+	return z_impl_k_thread_result_get();
+}
+#include <zephyr/syscalls/k_thread_result_get_mrsh.c>
+#endif
+
+#ifdef CONFIG_THREAD_DETACH
+int z_impl_k_thread_detach(struct k_thread *th)
+{
+	int ret = 0;
+
+	if (th == NULL) {
+		return -EINVAL;
+	}
+
+	K_SPINLOCK(&_sched_spinlock) {
+		if (th->base.detached) {
+			ret = -EINVAL;
+			K_SPINLOCK_BREAK;
+		}
+
+		th->base.detached = true;
+	}
+
+	return ret;
+}
+
+#ifdef CONFIG_USERSPACE
+int z_vrfy_k_thread_detach(struct k_thread *th)
+{
+	if (thread_obj_validate(th)) {
+#ifdef CONFIG_SYS_THREAD
+		return sys_thread_destroy(th);
+#else
+		return -EINVAL;
+#endif
+	}
+
+	return z_impl_k_thread_detach(th);
+}
+#include <zephyr/syscalls/k_thread_detach_mrsh.c>
+#endif /* CONFIG_USERSPACE */
+
+bool z_impl_k_thread_is_detached(struct k_thread *thread)
+{
+	if (thread == NULL) {
+		return false;
+	}
+
+	return thread->base.detached;
+}
+
+#ifdef CONFIG_USERSPACE
+bool z_vrfy_k_thread_is_detached(struct k_thread *thread)
+{
+	K_OOPS(K_SYSCALL_OBJ(thread, K_OBJ_THREAD));
+	return z_impl_k_thread_is_detached(thread);
+}
+#include <zephyr/syscalls/k_thread_is_detached_mrsh.c>
+#endif /* CONFIG_USERSPACE */
+
+#endif /* CONFIG_THREAD_DETACH */
