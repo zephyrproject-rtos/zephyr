@@ -165,7 +165,7 @@ static int settings_retention_load(struct settings_store *cs, const struct setti
 
 		/* Read values */
 		pos += sizeof(lengths);
-		rc = retention_read(cf->cf_retention, pos, name, lengths.length_name);
+		rc = retention_read(cf->cf_retention, pos, (uint8_t *)name, lengths.length_name);
 
 		if (rc != 0) {
 			return rc;
@@ -215,14 +215,14 @@ static int settings_retention_save(struct settings_store *cs, const char *name, 
 	 * case if it was partially written
 	 */
 	off += sizeof(lengths);
-	rc = retention_write(cf->cf_retention, off, name, lengths.length_name);
+	rc = retention_write(cf->cf_retention, off, (const uint8_t *)name, lengths.length_name);
 
 	if (rc != 0) {
 		return rc;
 	}
 
 	off += lengths.length_name;
-	rc = retention_write(cf->cf_retention, off, value, val_len);
+	rc = retention_write(cf->cf_retention, off, (const uint8_t *)value, val_len);
 
 	if (rc != 0) {
 		goto tidy;
