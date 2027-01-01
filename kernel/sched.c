@@ -42,7 +42,7 @@ struct k_spinlock _sched_spinlock;  /* The scheduler's spinlock */
  */
 __incoherent struct k_thread _thread_dummy;
 
-static ALWAYS_INLINE void update_cache(int preempt_ok);
+static ALWAYS_INLINE void update_cache_internal(bool preempt_ok);
 static void halt_thread(struct k_thread *thread, uint8_t new_state, k_spinlock_key_t *key);
 static void add_to_waitq_locked(struct k_thread *thread, _wait_q_t *wait_q);
 
@@ -67,14 +67,34 @@ static ALWAYS_INLINE struct k_thread *next_up(void)
 }
 #endif /* !CONFIG_SMP */
 
+/* Reordering the run queue never grants permission to preempt a
+ * cooperative or scheduler-locked thread, even on a priority change.
+ */
+static ALWAYS_INLINE void update_cache(void)
+{
+	update_cache_internal(false);
+}
+
+/* Explicit yield or time-slice rotation. */
+static ALWAYS_INLINE void update_cache_yield(void)
+{
+	update_cache_internal(true);
+}
+
+/* Removal may precede marking the thread pending. */
+static ALWAYS_INLINE void update_cache_unready(struct k_thread *thread)
+{
+	update_cache_internal(thread == _current);
+}
+
 void move_current_to_end_of_prio_q(void)
 {
 	runq_yield();
 
-	update_cache(1);
+	update_cache_yield();
 }
 
-static ALWAYS_INLINE void update_cache(int preempt_ok)
+static ALWAYS_INLINE void update_cache_internal(bool preempt_ok)
 {
 #ifdef CONFIG_SMP
 	/* There is no ready queue cache on SMP: the next thread is selected
@@ -112,7 +132,7 @@ static inline void ready_thread(struct k_thread *thread)
 		SYS_PORT_TRACING_OBJ_FUNC(k_thread, sched_ready, thread);
 
 		queue_thread(thread);
-		update_cache(0);
+		update_cache();
 
 		flag_ipi(ipi_mask_create(thread));
 	}
@@ -136,7 +156,7 @@ static void unready_thread(struct k_thread *thread)
 		ipi_idle_thread_unreserve(thread);
 		dequeue_thread(thread);
 	}
-	update_cache(thread == _current);
+	update_cache_unready(thread);
 }
 
 /* This routine exists for benchmarking purposes. It is not used in
@@ -247,7 +267,7 @@ static void reschedule_locked(k_spinlock_key_t key)
 
 void z_sched_lock_reschedule(k_spinlock_key_t key)
 {
-	update_cache(0);
+	update_cache();
 	reschedule_locked(key);
 }
 
@@ -256,7 +276,7 @@ void z_sched_yield(void)
 	k_spinlock_key_t key = z_sched_spinlock_lock();
 
 	runq_yield();
-	update_cache(1);
+	update_cache_yield();
 	(void)z_swap_locked(key);
 }
 
@@ -463,7 +483,7 @@ bool z_thread_prio_set(struct k_thread *thread, int prio)
 				}
 			}
 
-			update_cache(1);
+			update_cache();
 		} else if (z_is_thread_pending(thread)) {
 			/* Thread is pending, remove it from the waitq
 			 * and reinsert it with the new priority to avoid
@@ -700,7 +720,7 @@ static void halt_thread(struct k_thread *thread, uint8_t new_state, k_spinlock_k
 			}
 		}
 		z_smp_halt_queue_wake(thread);
-		update_cache(thread == _current);
+		update_cache_unready(thread);
 
 		if (new_state == _THREAD_SUSPENDED) {
 			z_smp_clear_halting(thread);
@@ -760,6 +780,6 @@ void z_thread_suspend_current(struct k_thread *thread)
 	z_mark_thread_as_suspended(thread);
 	z_metairq_preempted_clear(thread);
 	dequeue_thread(thread);
-	update_cache(1);
+	update_cache_unready(thread);
 	(void)z_swap_locked(key);
 }
