@@ -1072,7 +1072,7 @@ void bt_hci_le_adv_ext_report(struct net_buf *buf)
 		if (more_to_come) {
 			/* The controller will send additional reports to be reassembled */
 			reassembly_timeout_work_reschedule();
-			continue;
+			goto cont;
 		}
 
 		/* No more data coming from the controller.
