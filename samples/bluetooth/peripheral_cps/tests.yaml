@@ -1,0 +1,12 @@
+sample:
+  name: Bluetooth Peripheral CPS
+  description: Demonstrates the CPS (Cycling Power Service) GATT Service
+tests:
+  sample.bluetooth.peripheral_cps:
+    harness: bluetooth
+    platform_allow:
+      - qemu_cortex_m3
+      - qemu_x86
+    tags: bluetooth
+    integration_platforms:
+      - qemu_cortex_m3
