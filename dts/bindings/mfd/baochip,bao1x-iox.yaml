@@ -1,0 +1,27 @@
+# Copyright (c) 2026 Baochip contributors
+# SPDX-License-Identifier: Apache-2.0
+
+title: Baochip bao1x IOX
+
+description: |
+  The IOX of the Baochip bao1x, which holds the registers of the pins of
+  ports A to F: their functions, their GPIO, and eight interrupts, each of
+  which watches any one pin. Its children are the pin controller and one
+  GPIO port for each of ports A to F, numbered from 0.
+
+compatible: "baochip,bao1x-iox"
+
+include: base.yaml
+
+properties:
+  reg:
+    required: true
+
+  interrupts:
+    required: true
+
+  "#address-cells":
+    const: 1
+
+  "#size-cells":
+    const: 0

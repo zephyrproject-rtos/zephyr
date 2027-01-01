@@ -1,0 +1,11 @@
+# Copyright (c) 2026 Baochip contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config PWM_BAO1X
+	bool "Baochip bao1x PWM driver"
+	default y
+	depends on DT_HAS_BAOCHIP_BAO1X_PWM_ENABLED
+	select PINCTRL
+	help
+	  Driver for the PWM of the Baochip bao1x: four 16-bit timers with
+	  four outputs each. The four channels of a timer have one period.
