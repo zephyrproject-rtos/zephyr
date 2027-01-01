@@ -37,7 +37,7 @@ Supported Features
 The M95P08 page EEPROM uses the SPI NOR flash driver, with a ``storage_partition`` covering it.
 Writing the partition overwrites the parameters ArduPilot keeps in the M95P08.
 
-The magnetometer, the barometer, the RGB LED and USB are not supported yet.
+The barometer, the RGB LED and USB are not supported yet.
 
 Connections and IOs
 ===================
