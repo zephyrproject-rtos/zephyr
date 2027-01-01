@@ -10,6 +10,7 @@
 #include <kernel_internal.h>
 #include <kernel_arch_func.h>
 #include <ipi.h>
+#include <ksmp.h>
 #include <hexagon_vm.h>
 #include <irq.h>
 
@@ -61,7 +62,7 @@ void arch_sched_directed_ipi(uint32_t cpu_bitmap)
 
 void arch_sched_broadcast_ipi(void)
 {
-	arch_sched_directed_ipi(IPI_ALL_CPUS_MASK & ~BIT(arch_proc_id()));
+	arch_sched_directed_ipi(CPU_MASK_ALL & ~BIT(arch_proc_id()));
 }
 
 /*
