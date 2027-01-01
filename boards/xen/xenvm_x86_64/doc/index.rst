@@ -28,19 +28,8 @@ Build the ELF image with the Xen PVH entry point:
    :board: xenvm_x86_64
    :goals: build
 
-Copy ``build/zephyr/zephyr.elf`` to an x86 Xen Dom0. In the same directory, create
-``zephyr.conf`` with the following guest settings:
-
-.. code-block:: text
-
-   type = "pvh"
-   name = "zephyr"
-   kernel = "zephyr.elf"
-   vcpus = 1
-   memory = 16
-
-Run ``xl create -c zephyr.conf`` from that directory to start the guest and attach to
-its paravirtual console.
+The guest image is ``build/zephyr/zephyr.elf``. Continue with :ref:`xen_guest_config`
+to create the PVH domain and start the guest.
 
 References
 **********

@@ -1,8 +1,5 @@
 .. zephyr:board:: xenvm_arm64
 
-Arm64 Xen Virtual Machine
-#########################
-
 Overview
 ********
 
@@ -17,6 +14,7 @@ It provides minimal set of devices:
 
 Hardware
 ********
+
 Supported Features
 ==================
 
@@ -24,18 +22,12 @@ Supported Features
 
 Devices
 ========
+
 System Clock
 ------------
 
-This board configuration uses a system clock frequency of 8.32 MHz. This is the
-default value, which should be corrected for user's actual hardware.
-
-You can determine clock frequency of your ARM Generic Timer by inspecting Xen
-boot log:
-
-::
-
-  (XEN) [    0.147541] Generic Timer IRQ: phys=30 hyp=26 virt=27 Freq: 8320 KHz
+Zephyr reads the Arm Generic Timer frequency from the ``CNTFRQ_EL0`` register at boot,
+so you do not need to configure it for your hardware.
 
 Interrupt Controller
 --------------------
@@ -52,38 +44,6 @@ CPU Core type
 Default core in this configuration is Cortex A72. Depending on yours actual
 hardware you might want to change this option in the same way as Interrupt
 Controller configuration.
-
-Known Problems or Limitations
-==============================
-
-Xen configures guests in runtime by providing device tree that describes guest
-environment. On other hand, Zephyr uses static configuration that should be know
-at build time. So there are chances, that Zephyr image created with default
-configuration would not boot on your hardware. In this case you need to update
-configuration by altering device tree and Kconfig options. This will be covered
-in detail in next section.
-
-Most of Xen-specific features are not supported at the moment. This includes:
-
-* XenBus (under development)
-* Xen PV drivers
-
-Now only following features are supported:
-
-* Xen Enlighten memory page
-* Xen event channels
-* Xen PV console (2 versions: regular ring buffer based for DomU and consoleio for Dom0)
-* Xen early console_io interface (mainly for debug purposes - requires debug version of Xen)
-* Xen grant tables (granting access for own grants and map/unmap foreign grants)
-* Xen domain watchdog
-
-Watchdog
---------
-
-The board device tree describes the Xen domain watchdog as a Zephyr watchdog
-device. The watchdog timer is owned by Xen and expires the whole guest domain
-according to the domain's Xen ``on_watchdog`` policy. Zephyr applications can
-use the standard watchdog API to install, set up, and feed watchdog channels.
 
 Building and Running
 ********************
@@ -105,64 +65,18 @@ guest, for example, with the :zephyr:code-sample:`synchronization` sample:
    :board: xenvm_arm64//gicv3
    :goals: build
 
-This will build an image with the synchronization sample app. Next, you need to
-create guest configuration file :code:`zephyr.conf`. There is example:
-
-.. code-block::
-
-   kernel="zephyr.bin"
-   name="zephyr"
-   vcpus=1
-   memory=16
-   gic_version="v2"
-   on_crash="preserve"
-
-When using ``xenvm_arm64//gicv3`` configuration, you need to remove the ``gic_version``
-parameter or set it to ``"v3"``.
-
-You need to upload both :code:`zephyr.bin` and :code:`zephyr.conf` to your Dom0
-and then you can run Zephyr by issuing
-
-.. code-block::
-
-   $ xl create zephyr.conf
-
-Next you need to attach to PV console:
-
-.. code-block::
-
-   $ xl console zephyr
-
-Also this can be performed via single command:
-
-.. code-block::
-
-   $ xl create -c zephyr.conf
-
-You will see Zephyr output:
-
-.. code-block:: console
-
-   *** Booting Zephyr OS build v4.5.0-8096-gdcc5e3915d42 ***
-   thread_a: Hello World from cpu 0 on xenvm_arm64!
-   thread_b: Hello World from cpu 0 on xenvm_arm64!
-   thread_a: Hello World from cpu 0 on xenvm_arm64!
-   thread_b: Hello World from cpu 0 on xenvm_arm64!
-   thread_a: Hello World from cpu 0 on xenvm_arm64!
-
-Exit xen virtual console by pressing :kbd:`CTRL+]`
+This will build an image with the synchronization sample app. Next, follow
+:ref:`xen_guest_config` to create guest configuration file and run
+:code:`build/zephyr/zephyr.bin`.
 
 Updating configuration
 **********************
 
-As was said earlier, Xen describes hardware using device tree and expects that
+Xen describes hardware using device tree and expects that
 guest will parse device tree in runtime. On other hand, Zephyr supports only
 static, build time configuration. While provided configuration should work on
 almost any ARMv8 host running in aarch64 mode, there is no guarantee, that Xen
 will not change some values (like RAM base address) in the future.
-
-Also, frequency of system timer is board specific and should be updated when running
-Zephyr xenvm image on new hardware.
 
 One can make Xen to dump generated DTB by using :code:`LIBXL_DEBUG_DUMP_DTB`
 environment variable, like so:
@@ -174,8 +88,8 @@ environment variable, like so:
 Then, generated "domu-libxl.dtb" file can be de-compiled using "dtc" tool.
 
 Use information from de-compiled DTB file to update all related entries in
-provided ``xenvm_arm64.dts`` file. If memory layout is also changed, you may need to
-update :code:`CONFIG_SRAM_BASE_ADDRESS` as well.
+provided ``xenvm_arm64.dts`` file. If memory layout is also changed, update
+the memory node selected by the ``zephyr,sram`` chosen property as well.
 
 References
 **********
