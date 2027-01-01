@@ -33,9 +33,9 @@ LOG_MODULE_REGISTER(tbs_crsf, CONFIG_INPUT_LOG_LEVEL);
 #endif
 
 struct crsf_input_channel {
-	uint32_t crsf_channel;
-	uint32_t type;
-	uint32_t zephyr_code;
+	uint8_t crsf_channel;
+	uint8_t type;
+	uint16_t zephyr_code;
 };
 
 #define CRSF_BAUDRATE 420000
@@ -50,6 +50,11 @@ struct input_crsf_config {
 	uint8_t num_channels;
 	const struct crsf_input_channel *channel_info;
 	const struct device *uart_dev;
+	/* Async RX DMA Buffers (Double buffering) */
+	uint8_t *rx_buf_a;
+	uint8_t *rx_buf_b;
+	/* Async TX DMA buffer, owned by the UART while tx_busy */
+	uint8_t *tx_buf;
 };
 
 /* CRSF Protocol Constants */
@@ -101,15 +106,9 @@ struct input_crsf_data {
 	uint16_t xfer_bytes;                     /* Bytes read so far into rd_data */
 	uint8_t rd_data[CRSF_MAX_FRAME_LEN + 4]; /* Reassembly buffer */
 
-	/* Async RX DMA Buffers (Double buffering) */
-	uint8_t *rx_buf_a;
-	uint8_t *rx_buf_b;
 	uint8_t *rx_buf_next; /* Buffer to provide on the next UART_RX_BUF_REQUEST */
 
-	uint8_t crsf_frame[CRSF_MAX_FRAME_LEN];
-
 	/* TX State */
-	uint8_t *tx_buf;  /* Async TX DMA buffer, owned by the UART while tx_busy */
 	atomic_t tx_busy; /* Flag to prevent concurrent uart_tx calls */
 
 	uint16_t last_reported_value[CRSF_CHANNEL_COUNT];
@@ -147,7 +146,7 @@ int input_crsf_send_telemetry(const struct device *dev, uint8_t type, uint8_t *p
 {
 	const struct input_crsf_config *const config = dev->config;
 	struct input_crsf_data *data = dev->data;
-	uint8_t *frame = data->tx_buf;
+	uint8_t *frame = config->tx_buf;
 	uint8_t offset = 0;
 	int ret;
 
@@ -456,6 +455,7 @@ static void crsf_uart_callback(const struct device *uart_dev, struct uart_event 
 			       void *user_data)
 {
 	const struct device *dev = user_data;
+	const struct input_crsf_config *config = dev->config;
 	struct input_crsf_data *data = dev->data;
 
 	switch (evt->type) {
@@ -479,7 +479,7 @@ static void crsf_uart_callback(const struct device *uart_dev, struct uart_event 
 		 * The window must name one of our two RX buffers and stay inside
 		 * it, or the async event is corrupt and gets dropped.
 		 */
-		if ((rx_buf != data->rx_buf_a && rx_buf != data->rx_buf_b) || rx_len == 0 ||
+		if ((rx_buf != config->rx_buf_a && rx_buf != config->rx_buf_b) || rx_len == 0 ||
 		    rx_off > CRSF_RX_BUF_SIZE || rx_len > (size_t)CRSF_RX_BUF_SIZE - rx_off) {
 			LOG_DBG("Dropping out-of-range CRSF RX window");
 			break;
@@ -493,8 +493,9 @@ static void crsf_uart_callback(const struct device *uart_dev, struct uart_event 
 	case UART_RX_BUF_REQUEST:
 		/* Provide the idle buffer to keep reception continuous */
 		if (uart_rx_buf_rsp(uart_dev, data->rx_buf_next, CRSF_RX_BUF_SIZE) == 0) {
-			data->rx_buf_next = (data->rx_buf_next == data->rx_buf_a) ? data->rx_buf_b
-										  : data->rx_buf_a;
+			data->rx_buf_next = (data->rx_buf_next == config->rx_buf_a)
+						    ? config->rx_buf_b
+						    : config->rx_buf_a;
 		}
 		break;
 
@@ -504,8 +505,8 @@ static void crsf_uart_callback(const struct device *uart_dev, struct uart_event 
 
 	case UART_RX_DISABLED:
 		/* Restart RX if disabled (error recovery) */
-		data->rx_buf_next = data->rx_buf_b;
-		uart_rx_enable(uart_dev, data->rx_buf_a, CRSF_RX_BUF_SIZE, CRSF_RX_TIMEOUT_US);
+		data->rx_buf_next = config->rx_buf_b;
+		uart_rx_enable(uart_dev, config->rx_buf_a, CRSF_RX_BUF_SIZE, CRSF_RX_TIMEOUT_US);
 		break;
 
 	default:
@@ -551,8 +552,8 @@ static int input_crsf_init(const struct device *dev)
 	k_msgq_init(&data->rx_queue, data->rx_queue_slab, CRSF_MAX_FRAME_LEN, CRSF_QUEUE_SIZE);
 
 	/* Start Async RX */
-	data->rx_buf_next = data->rx_buf_b;
-	ret = uart_rx_enable(config->uart_dev, data->rx_buf_a, CRSF_RX_BUF_SIZE,
+	data->rx_buf_next = config->rx_buf_b;
+	ret = uart_rx_enable(config->uart_dev, config->rx_buf_a, CRSF_RX_BUF_SIZE,
 			     CRSF_RX_TIMEOUT_US);
 	if (ret < 0) {
 		LOG_ERR("Failed to enable UART RX: %d", ret);
@@ -592,16 +593,15 @@ static int input_crsf_init(const struct device *dev)
 	static uint8_t __aligned(4) _dma_buffer_section crsf_##n##_rx_buf_a[CRSF_RX_BUF_SIZE];     \
 	static uint8_t __aligned(4) _dma_buffer_section crsf_##n##_rx_buf_b[CRSF_RX_BUF_SIZE];     \
 	static uint8_t __aligned(4) _dma_buffer_section crsf_##n##_tx_buf[CRSF_TX_BUF_SIZE];       \
-	static struct input_crsf_data crsf_data_##n = {                                            \
-		.rx_buf_a = crsf_##n##_rx_buf_a,                                                   \
-		.rx_buf_b = crsf_##n##_rx_buf_b,                                                   \
-		.tx_buf = crsf_##n##_tx_buf,                                                       \
-	};                                                                                         \
+	static struct input_crsf_data crsf_data_##n;                                               \
                                                                                                    \
 	static const struct input_crsf_config crsf_cfg_##n = {                                     \
 		.channel_info = input_##n,                                                         \
 		.uart_dev = DEVICE_DT_GET(DT_INST_BUS(n)),                                         \
 		.num_channels = ARRAY_SIZE(input_##n),                                             \
+		.rx_buf_a = crsf_##n##_rx_buf_a,                                                   \
+		.rx_buf_b = crsf_##n##_rx_buf_b,                                                   \
+		.tx_buf = crsf_##n##_tx_buf,                                                       \
 	};                                                                                         \
                                                                                                    \
 	DEVICE_DT_INST_DEFINE(n, input_crsf_init, NULL, &crsf_data_##n, &crsf_cfg_##n,             \
