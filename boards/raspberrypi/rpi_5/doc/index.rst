@@ -126,6 +126,41 @@ When you power on the Raspberry Pi 5, you will see the following output in the s
    *** Booting Zephyr OS build XXXXXXXXXXXX  ***
    Hello World! rpi_5/bcm2712
 
+Symmetric multiprocessing
+=========================
+
+The ``rpi_5/bcm2712/smp`` target uses all four Cortex-A76 cores. The default
+``rpi_5`` and ``rpi_5/bcm2712/swd`` targets remain single-core. The BCM2712 SoC
+devicetree describes every core; :kconfig:option:`CONFIG_MP_MAX_NUM_CPUS` and
+:kconfig:option:`CONFIG_PM_CPU_OPS` default from the SoC when SMP is enabled.
+Use the standard Raspberry Pi 5 boot firmware with PSCI over SMC, not a
+Raspberry Pi 4 spin table.
+
+.. zephyr-app-commands::
+   :zephyr-app: samples/hello_world
+   :board: rpi_5/bcm2712/smp
+   :goals: build
+
+Use the microSD and serial setup above. Set ``kernel_address=0x200000`` in
+:file:`config.txt` to match the image's load address. On the serial console,
+check that the kernel reports secondary CPUs 1, 2 and 3 with MPIDs ``0x100``,
+``0x200`` and ``0x300`` before the application starts.
+
+To use only two cores while keeping all four CPU nodes in the devicetree,
+set :kconfig:option:`CONFIG_MP_MAX_NUM_CPUS` to ``2`` and enable
+:kconfig:option:`CONFIG_ARM64_FALLBACK_ON_RESERVED_CORES`. Check the reported
+MPIDs before comparing results, since this option permits skipping a core
+that fails to start.
+
+To verify that directed interrupts reach only the requested CPU, boot the
+following test image using the same procedure and check that
+``test_ipi_directed_reaches_target_cpu`` passes:
+
+.. zephyr-app-commands::
+   :zephyr-app: tests/kernel/multiprocessing/ipi_optimize
+   :board: rpi_5/bcm2712/smp
+   :goals: build
+
 
 .. _Raspberry Pi 5 product-brief:
    https://datasheets.raspberrypi.com/rpi5/raspberry-pi-5-product-brief.pdf

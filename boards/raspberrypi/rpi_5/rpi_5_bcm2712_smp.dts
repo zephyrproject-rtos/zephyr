@@ -1,0 +1,6 @@
+/*
+ * SPDX-FileCopyrightText: Copyright Felipe Neves <ryukokki.felipe@gmail.com>
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include "rpi_5_bcm2712.dts"

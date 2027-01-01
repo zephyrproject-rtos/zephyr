@@ -35,6 +35,8 @@ static const uint64_t cpu_mpid_list[] = {
 BUILD_ASSERT(ARRAY_SIZE(cpu_mpid_list) >= CONFIG_MP_MAX_NUM_CPUS,
 		"The count of CPU Cores nodes in dts is less than CONFIG_MP_MAX_NUM_CPUS\n");
 
+static uint8_t gic_cpu_if_mask[ARRAY_SIZE(cpu_mpid_list)];
+
 /*
  * Read the current CPU's target mask from hardware.
  * GICD_ITARGETSR bytes 0-3 (SGIs, IRQs 0-3) are banked per-CPU
@@ -45,6 +47,89 @@ static uint8_t gic_get_cpu_mask(void)
 {
 	return sys_read8(GICD_ITARGETSRn);
 }
+
+static int gic_cpu_index(uint64_t mpidr)
+{
+	uint64_t core = MPIDR_TO_CORE(mpidr);
+	unsigned int i;
+
+	for (i = 0; i < ARRAY_SIZE(cpu_mpid_list); i++) {
+		if (MPIDR_TO_CORE(cpu_mpid_list[i]) == core) {
+			return (int)i;
+		}
+	}
+
+	return -1;
+}
+
+static uint8_t gic_cpu_mask_for_mpidr(uint64_t mpidr)
+{
+	int idx = gic_cpu_index(mpidr);
+
+	if (idx < 0) {
+		return 0U;
+	}
+
+	return gic_cpu_if_mask[idx];
+}
+
+static void gic_record_cpu_mask(void)
+{
+	int idx = gic_cpu_index(GET_MPIDR());
+	uint8_t mask = gic_get_cpu_mask();
+
+	if (idx < 0) {
+		return;
+	}
+
+	gic_cpu_if_mask[idx] = mask;
+}
+
+#ifndef CONFIG_GIC_SAFE_CONFIG
+static uint8_t gic_known_cpu_mask(void)
+{
+	uint8_t cpu_mask = 0U;
+	unsigned int i;
+
+	for (i = 0; i < ARRAY_SIZE(gic_cpu_if_mask); i++) {
+		cpu_mask |= gic_cpu_if_mask[i];
+	}
+
+	return cpu_mask;
+}
+
+static uint32_t gic_cpu_mask_word(uint8_t cpu_mask)
+{
+	return cpu_mask | ((uint32_t)cpu_mask << 8) |
+	       ((uint32_t)cpu_mask << 16) | ((uint32_t)cpu_mask << 24);
+}
+
+static unsigned int gic_spi_count(void)
+{
+	unsigned int gic_irqs;
+
+	gic_irqs = sys_read32(GICD_TYPER) & 0x1f;
+	gic_irqs = (gic_irqs + 1) * 32;
+	if (gic_irqs > 1020) {
+		gic_irqs = 1020;
+	}
+
+	return gic_irqs;
+}
+
+static void gic_or_spi_cpu_mask(uint8_t cpu_mask)
+{
+	unsigned int gic_irqs = gic_spi_count();
+	unsigned int i;
+	uint32_t bits = gic_cpu_mask_word(cpu_mask);
+
+	for (i = GIC_SPI_INT_BASE; i < gic_irqs; i += 4) {
+		uint32_t val = sys_read32(GICD_ITARGETSRn + i);
+
+		sys_write32(val | bits, GICD_ITARGETSRn + i);
+	}
+}
+#endif
 
 void arm_gic_irq_enable(unsigned int irq)
 {
@@ -212,11 +297,22 @@ void gic_raise_sgi(unsigned int sgi_id, uint64_t target_aff,
 		uint16_t target_list)
 {
 	uint32_t sgi_val;
+	uint8_t aff0 = MPIDR_AFFLVL(target_aff, 0);
+	uint8_t cpu_list = 0U;
 
-	ARG_UNUSED(target_aff);
+	/*
+	 * GICD_SGIR.CPUTargetList is a GICv2 CPU interface mask, not
+	 * BIT(MPIDR). Zephyr passes the target MPIDR in target_aff and
+	 * BIT(Aff0) in target_list. Use the interface recorded from the
+	 * target CPU's banked GICD_ITARGETSR so Aff1-only topologies
+	 * work the same as Aff0 == interface.
+	 */
+	if ((target_list & BIT(aff0)) != 0U) {
+		cpu_list = gic_cpu_mask_for_mpidr(target_aff);
+	}
 
 	sgi_val = GICD_SGIR_TGTFILT_CPULIST |
-		GICD_SGIR_CPULIST(target_list & GICD_SGIR_CPULIST_MASK) |
+		GICD_SGIR_CPULIST(cpu_list & GICD_SGIR_CPULIST_MASK) |
 		sgi_id;
 
 	barrier_dsync_fence_full();
@@ -266,20 +362,12 @@ static void gic_dist_init(void)
 	reg_val = 0;
 #else
 	/*
-	 * In SMP mode, target SPIs to all CPUs.
-	 * Get the current CPU's hardware target mask from the GIC
-	 * and combine it with all CPUs from the device tree.
+	 * Target SPIs at every CPU interface already recorded from
+	 * GICD_ITARGETSR. BIT(mpidr) is not a GICv2 target mask, and
+	 * secondary cores add themselves from gic_cpu_init().
 	 */
-	{
-		uint8_t cpu_mask = gic_get_cpu_mask();
-		unsigned int num_cpus = arch_num_cpus();
-
-		for (i = 0; i < num_cpus; i++) {
-			cpu_mask |= BIT(cpu_mpid_list[i]);
-		}
-
-		reg_val = cpu_mask | (cpu_mask << 8) | (cpu_mask << 16) | (cpu_mask << 24);
-	}
+	gic_record_cpu_mask();
+	reg_val = gic_cpu_mask_word(gic_known_cpu_mask());
 #endif
 
 	for (i = GIC_SPI_INT_BASE; i < gic_irqs; i += 4) {
@@ -325,6 +413,11 @@ static void gic_cpu_init(void)
 {
 	int i;
 	uint32_t val;
+
+	gic_record_cpu_mask();
+#ifndef CONFIG_GIC_SAFE_CONFIG
+	gic_or_spi_cpu_mask(gic_get_cpu_mask());
+#endif
 
 	/*
 	 * Deal with the banked PPI and SGI interrupts - disable all

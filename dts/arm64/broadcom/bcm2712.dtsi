@@ -11,12 +11,33 @@
 	interrupt-parent = <&gic>;
 
 	cpus {
+		enable-method = "psci";
+		i-cache-line-size = <64>;
+		d-cache-line-size = <64>;
 		#address-cells = <1>;
 		#size-cells = <0>;
 
-		cpu@0 {
+		cpu0: cpu@0 {
 			compatible = "arm,cortex-a76";
 			reg = <0>;
+			device_type = "cpu";
+		};
+
+		cpu1: cpu@100 {
+			compatible = "arm,cortex-a76";
+			reg = <0x100>;
+			device_type = "cpu";
+		};
+
+		cpu2: cpu@200 {
+			compatible = "arm,cortex-a76";
+			reg = <0x200>;
+			device_type = "cpu";
+		};
+
+		cpu3: cpu@300 {
+			compatible = "arm,cortex-a76";
+			reg = <0x300>;
 			device_type = "cpu";
 		};
 	};
