@@ -38,6 +38,9 @@ bool z_sched_slice_keeps_current(struct k_thread *curr)
 
 static ALWAYS_INLINE struct k_thread *next_up(void)
 {
+#if defined(CONFIG_SMP_CPU_OWNED_RUNQ) && defined(CONFIG_ASSERT)
+	z_owned_check_dispatch();
+#endif
 	bool ipi_idle_target_rebound = false;
 	struct k_thread *ipi_idle_target = ipi_idle_reserved_take();
 
@@ -78,7 +81,13 @@ static ALWAYS_INLINE struct k_thread *next_up(void)
 
 		/* Ties only switch if state says we yielded */
 		if ((cmp > 0) || ((cmp == 0) && !_current_cpu->swap_ok)) {
+#ifdef CONFIG_SMP_CPU_OWNED_RUNQ_LOAD_BALANCE
+			if (!z_owned_displace(thread)) {
+				thread = _current;
+			}
+#else
 			thread = _current;
+#endif
 		}
 
 		if (!should_preempt(thread, _current_cpu->swap_ok)) {
@@ -131,7 +140,7 @@ struct k_thread *z_swap_next_thread(void)
 {
 	struct k_thread *ret = next_up();
 
-	if (ret == _current) {
+	if (!IS_ENABLED(CONFIG_SMP_CPU_OWNED_RUNQ) && ret == _current) {
 		/* When not swapping, have to signal IPIs here.  In
 		 * the context switch case it must happen later, after
 		 * _current gets requeued.
@@ -147,7 +156,8 @@ void *z_get_next_switch_handle(void *interrupted)
 
 	z_check_stack_sentinel();
 
-	Z_SCHED_SPINLOCK {
+	Z_DISPATCH_LOCK
+	{
 		struct k_thread *old_thread = _current, *new_thread;
 
 		__ASSERT(old_thread->switch_handle == NULL || is_thread_dummy(old_thread),
@@ -186,13 +196,13 @@ void *z_get_next_switch_handle(void *interrupted)
 			 * will not return into it.
 			 */
 			if (z_is_thread_queued(old_thread)) {
-#ifdef CONFIG_SCHED_IPI_CASCADE
+#if defined(CONFIG_SCHED_IPI_CASCADE) && !defined(CONFIG_SMP_CPU_OWNED_RUNQ_LOAD_BALANCE)
 				if ((new_thread->base.cpu_mask != CPU_MASK_ALL) &&
 				    (old_thread->base.cpu_mask != cpu_mask_bit(cpu_id))) {
 					flag_ipi(ipi_mask_create(old_thread));
 				}
 #endif
-				runq_add(old_thread);
+				runq_requeue(old_thread);
 			}
 		} else {
 			if (IS_ENABLED(CONFIG_SCHED_THREAD_USAGE)) {
@@ -207,7 +217,9 @@ void *z_get_next_switch_handle(void *interrupted)
 		/* Check for IPIs under the lock to avoid silently consuming a
 		 * rescheduling IPI flagged by another CPU for ourselves.
 		 */
-		signal_pending_ipi();
+		if (!IS_ENABLED(CONFIG_SMP_CPU_OWNED_RUNQ)) {
+			signal_pending_ipi();
+		}
 	}
 	return ret;
 }
@@ -223,9 +235,11 @@ void z_smp_switch_requeue(struct k_thread *old_thread)
 	 * all to context switch forever.
 	 */
 	if (z_is_thread_queued(old_thread)) {
-		runq_add(old_thread);
+		runq_requeue(old_thread);
 	}
-	signal_pending_ipi();
+	if (!IS_ENABLED(CONFIG_SMP_CPU_OWNED_RUNQ)) {
+		signal_pending_ipi();
+	}
 }
 
 /* Spins in ISR context, waiting for a thread known to be running on
@@ -246,6 +260,9 @@ static void thread_halt_spin(struct k_thread *thread, k_spinlock_key_t key)
 	while (z_is_thread_halting(thread)) {
 		unsigned int k = arch_irq_lock();
 
+#ifdef CONFIG_SMP_CPU_OWNED_RUNQ
+		z_owned_service_halts();
+#endif
 		arch_spin_relax(); /* Requires interrupts be masked */
 		arch_irq_unlock(k);
 	}
@@ -296,6 +313,10 @@ void z_smp_halt_remote(struct k_thread *thread, struct _cpu *cpu,
 		while (z_try_abort_thread_timeout(thread) == -EAGAIN) {
 			z_wait_thread_timeout_inflight(thread);
 		}
+#ifdef CONFIG_SMP_CPU_OWNED_RUNQ
+		/* A join-queue wakeup can precede the final context save. */
+		z_smp_wait_for_exit(thread);
+#endif
 	}
 }
 

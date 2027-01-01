@@ -25,6 +25,89 @@ this to a smaller (but obviously not larger) number for special
 purposes (e.g. for testing, or to reserve a physical CPU for running
 non-Zephyr code).
 
+.. _smp_cpu_owned_runq:
+
+CPU-owned run queues
+********************
+
+With :kconfig:option:`CONFIG_SMP_CPU_OWNED_RUNQ`, only the owning CPU changes
+the priority index of its run queue. Inspired by DragonFly BSD's approach
+to CPU-local scheduling, this experimental implementation uses Zephyr's
+own scheduling and interprocessor communication primitives.
+
+The option requires scheduling IPIs and two to eight CPUs.
+It is incompatible with :kconfig:option:`CONFIG_IPI_OPTIMIZE_IDLE`.
+The default scheduler is unchanged.
+
+* For fixed placement, enable :kconfig:option:`CONFIG_SCHED_CPU_MASK` and
+  :kconfig:option:`CONFIG_SCHED_CPU_MASK_PIN_ONLY` and pin workers before
+  starting them.
+* Otherwise, :kconfig:option:`CONFIG_SMP_CPU_OWNED_RUNQ_LOAD_BALANCE`
+  is enabled automatically. Without CPU masks, all CPUs are eligible.
+  With masks, the scheduler chooses among the allowed CPUs without
+  modifying the mask. An empty mask prevents execution.
+
+Remote wakeups use a FIFO for each ordered pair of CPUs. Each FIFO holds
+four pointers and spills into a list embedded in the waiting threads.
+An IPI notifies the destination, which processes up to 16 notifications
+per dispatch and requests another interrupt if work remains. A stop request
+does not wait for FIFO space. The owner acknowledges it before a remote
+abort or suspend returns.
+
+Local selection and switch-out use a per-CPU guard with interrupts masked.
+The scheduler lock still protects wait queues, timeout cancellation and
+wake results. Blocking the current thread normally needs only its own
+CPU guard. Waking one waiter with a single allowed CPU needs only that
+guard if it matches the last CPU to run the waiter. A changed destination,
+remote priority changes and pending stop or handoff processing use all
+guards in ascending CPU order.
+
+Placement checks affinity before insertion, so selection does not scan
+for an eligible thread. The simple scheduler uses its priority list
+directly and reinserts only threads whose priorities changed remotely.
+The tree and multi-queue schedulers rebuild a stale index from a separate
+membership list before dispatch. Independent dispatch does not guarantee
+lower latency.
+
+Load balancing
+==============
+
+Wakeups favor available CPUs and account for work already in transit.
+For a waiter with multiple eligible CPUs, the scheduler can reuse its last
+CPU under just that CPU's guard if it is idle and has no queued or incoming
+work. If that CPU is busy, it may try another idle eligible CPU once the
+waiter's previous switch has completed. Otherwise placement requires all
+guards. With
+:kconfig:option:`CONFIG_IPI_OPTIMIZE`, an inbox notification to an idle CPU
+does not require additional wakeup IPIs to other CPUs.
+Once a secondary CPU acknowledges startup, it can receive work for its
+first dispatch. CPUs with deferred startup are not reserved at boot.
+A burst of workers can use a busy peer with an empty queue so that the
+first worker need not service an IPI before the second one starts.
+A local MetaIRQ can preempt the interrupted thread without waiting for
+another CPU. A CPU that becomes idle or runs a less urgent thread notifies
+peers with eligible work. Each donor can offer one ready thread per peer
+at dispatch. Equal priority alone does not trigger migration between busy
+CPUs. There is no periodic balancing timer.
+
+The donor tries the destination guard without waiting. It leaves a refused
+offer on its own queue. A transfer is published only after the outgoing
+context has been saved. The destination accepts the thread when draining
+the inbox. Suspension or cancellation can unlink the message before then.
+If a pinned waiter needs the CPU of a running thread, that thread can move
+only at a permitted scheduling point. A cooperative thread must yield or
+block, and a scheduler lock must be released first.
+
+Single-CPU masks bypass placement scans. At dispatch, the owner advertises
+eligible destinations before checking their capacity. A queue and running
+thread pinned to the same CPU need no remote offers. A change in capacity
+can still notify donors. The owner rechecks offers after changes to
+migratable work, scheduling IPIs or refused transfers. With broader masks,
+placement may scan runnable threads and dispatch may scan the local
+queue once per eligible peer.
+Include these costs and the quadratic number of FIFOs when evaluating a
+workload.
+
 Synchronization
 ***************
 

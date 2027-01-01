@@ -77,6 +77,11 @@ static inline void z_smp_thread_base_init(struct _thread_base *base)
 	 * out-of-bounds memory accesses to the _kernel.cpus[] array.
 	 */
 	base->cpu = 0;
+#ifdef CONFIG_SMP_CPU_OWNED_RUNQ
+	sys_dnode_init(&base->owned_node);
+	base->runq_state = 0U;
+	base->runq_cpu = 0U;
+#endif
 }
 
 static inline void z_smp_thread_mark_idle(struct k_thread *thread)
@@ -194,6 +199,19 @@ static inline void z_sched_switch_spin(struct k_thread *thread)
 	 */
 	barrier_dmem_fence_full();
 }
+
+#ifdef CONFIG_SMP_CPU_OWNED_RUNQ
+/* A joiner can resume with interrupts enabled. arch_spin_relax() needs
+ * them masked even when no scheduler lock is required.
+ */
+static inline void z_smp_wait_for_exit(struct k_thread *thread)
+{
+	unsigned int key = arch_irq_lock();
+
+	z_sched_switch_spin(thread);
+	arch_irq_unlock(key);
+}
+#endif
 
 /* Active threads must have a NULL switch handle, and it must be seen
  * before the scheduler lock is released.

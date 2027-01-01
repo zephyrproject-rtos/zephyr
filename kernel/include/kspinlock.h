@@ -9,6 +9,10 @@
 #include <zephyr/spinlock.h>
 #include <stdbool.h>
 
+#ifdef CONFIG_SMP_CPU_OWNED_RUNQ
+#include <owned_runq.h>
+#endif
+
 extern struct k_spinlock _sched_spinlock;
 
 /**
@@ -22,7 +26,7 @@ extern struct k_spinlock _sched_spinlock;
 #if (CONFIG_MP_MAX_NUM_CPUS == 1)
 #define LOCK_SCHED_SPINLOCK
 #else
-#define LOCK_SCHED_SPINLOCK   K_SPINLOCK(&_sched_spinlock)
+#define LOCK_SCHED_SPINLOCK Z_SCHED_SPINLOCK
 #endif
 
 /**
@@ -31,8 +35,20 @@ extern struct k_spinlock _sched_spinlock;
  * Unlike LOCK_SCHED_SPINLOCK, this macro will always lock the scheduler's
  * spinlock--even on single core systems.
  */
+#ifdef CONFIG_SMP_CPU_OWNED_RUNQ
+#define Z_SCHED_SPINLOCK                                                                           \
+	for (k_spinlock_key_t __i K_SPINLOCK_ONEXIT = {}, __key = z_sched_spinlock_lock();         \
+	     !__i.key; z_sched_spinlock_unlock(__key), __i.key = 1)
+#define Z_DISPATCH_LOCK                                                                            \
+	for (bool __once = (z_owned_dispatch_begin(false), true); __once;                          \
+	     z_owned_dispatch_end(), __once = false)
+/* Select the waiter under the scheduler lock before taking its CPU guard. */
+#define Z_WAKE_SPINLOCK K_SPINLOCK(&_sched_spinlock)
+#else
 #define Z_SCHED_SPINLOCK K_SPINLOCK(&_sched_spinlock)
-
+#define Z_DISPATCH_LOCK  Z_SCHED_SPINLOCK
+#define Z_WAKE_SPINLOCK  LOCK_SCHED_SPINLOCK
+#endif
 
 /**
  * @brief Check if a spinlock is the scheduler's spinlock
@@ -49,7 +65,7 @@ static ALWAYS_INLINE bool z_is_sched_spinlock(struct k_spinlock *lock)
  */
 static ALWAYS_INLINE void z_sched_spinlock_transfer_owner(struct k_thread *thread)
 {
-#ifdef CONFIG_SPIN_VALIDATE
+#if defined(CONFIG_SPIN_VALIDATE) && !defined(CONFIG_SMP_CPU_OWNED_RUNQ)
 	z_spin_lock_transfer_owner(&_sched_spinlock, thread);
 #else
 	ARG_UNUSED(thread);
@@ -62,7 +78,19 @@ static ALWAYS_INLINE void z_sched_spinlock_transfer_owner(struct k_thread *threa
  */
 static ALWAYS_INLINE void z_sched_spinlock_release(void)
 {
+#ifdef CONFIG_SMP_CPU_OWNED_RUNQ
+	z_owned_thaw();
+#endif
 	k_spin_release(&_sched_spinlock);
+}
+
+static ALWAYS_INLINE void z_dispatch_release(void)
+{
+#ifdef CONFIG_SMP_CPU_OWNED_RUNQ
+	z_owned_dispatch_end();
+#else
+	z_sched_spinlock_release();
+#endif
 }
 
 /**
@@ -70,7 +98,12 @@ static ALWAYS_INLINE void z_sched_spinlock_release(void)
  */
 static ALWAYS_INLINE k_spinlock_key_t z_sched_spinlock_lock(void)
 {
-	return k_spin_lock(&_sched_spinlock);
+	k_spinlock_key_t key = k_spin_lock(&_sched_spinlock);
+
+#ifdef CONFIG_SMP_CPU_OWNED_RUNQ
+	z_owned_freeze();
+#endif
+	return key;
 }
 
 /**
@@ -78,6 +111,9 @@ static ALWAYS_INLINE k_spinlock_key_t z_sched_spinlock_lock(void)
  */
 static ALWAYS_INLINE void z_sched_spinlock_unlock(k_spinlock_key_t key)
 {
+#ifdef CONFIG_SMP_CPU_OWNED_RUNQ
+	z_owned_thaw();
+#endif
 	k_spin_unlock(&_sched_spinlock, key);
 }
 

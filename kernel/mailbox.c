@@ -198,7 +198,7 @@ static void mbox_message_dispose(struct k_mbox_msg *rx_msg)
 	 * Lock scheduler's spinlock as thread internals are being modified.
 	 */
 
-	k_spinlock_key_t key = k_spin_lock(&_sched_spinlock);
+	k_spinlock_key_t key = z_sched_spinlock_lock();
 
 	arch_thread_return_value_set(sending_thread, 0);
 	z_mark_thread_as_not_pending(sending_thread);

@@ -59,12 +59,16 @@ static ALWAYS_INLINE int do_swap(unsigned int key,
 	if (is_spinlock && (lock != NULL) && !z_is_sched_spinlock(lock)) {
 		k_spin_release(lock);
 	}
+#ifdef CONFIG_SMP_CPU_OWNED_RUNQ
+	z_owned_dispatch_begin(is_spinlock && z_is_sched_spinlock(lock));
+#else
 	if (IS_ENABLED(CONFIG_SMP) || IS_ENABLED(CONFIG_SPIN_VALIDATE)) {
 		/* Taking a nested uniprocessor lock in void context is a noop */
 		if (!is_spinlock || !z_is_sched_spinlock(lock)) {
 			(void)z_sched_spinlock_lock();
 		}
 	}
+#endif
 
 	return is_spinlock ? z_swap_switch(key) : z_swap_switch_irqlock(key);
 }

@@ -1811,6 +1811,11 @@ void z_thread_abort(struct k_thread *thread)
 
 	if (z_is_thread_dead(thread)) {
 		z_sched_spinlock_unlock(key);
+#ifdef CONFIG_SMP_CPU_OWNED_RUNQ
+		if (thread != _current) {
+			z_smp_wait_for_exit(thread);
+		}
+#endif
 		return;
 	}
 
@@ -1857,6 +1862,15 @@ int z_impl_k_thread_join(struct k_thread *thread, k_timeout_t timeout)
 
 		SYS_PORT_TRACING_OBJ_FUNC_BLOCKING(k_thread, join, thread, timeout);
 		ret = z_swap_locked(key);
+#ifdef CONFIG_SMP_CPU_OWNED_RUNQ
+		/* A peer can dispatch the joiner as soon as the wakeup is
+		 * published, before the exiting CPU has saved its context.
+		 * Match the fast path before permitting stack reuse.
+		 */
+		if (ret == 0) {
+			z_smp_wait_for_exit(thread);
+		}
+#endif
 		SYS_PORT_TRACING_OBJ_FUNC_EXIT(k_thread, join, thread, timeout, ret);
 
 		return ret;

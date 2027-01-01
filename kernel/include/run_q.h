@@ -16,7 +16,10 @@
 
 static ALWAYS_INLINE void *thread_runq(struct k_thread *thread)
 {
-#ifdef CONFIG_SCHED_CPU_MASK_PIN_ONLY
+#ifdef CONFIG_SMP_CPU_OWNED_RUNQ
+	__ASSERT_NO_MSG(thread->base.runq_cpu == arch_curr_cpu()->id);
+	return &arch_curr_cpu()->ready_q.runq;
+#elif defined(CONFIG_SCHED_PER_CPU_RUNQ)
 	uint32_t cpu_mask = thread->base.cpu_mask;
 
 	__ASSERT(cpu_mask != 0U, "thread queued with empty CPU mask");
@@ -36,16 +39,16 @@ static ALWAYS_INLINE void *thread_runq(struct k_thread *thread)
 #else
 	ARG_UNUSED(thread);
 	return &_kernel.ready_q.runq;
-#endif /* CONFIG_SCHED_CPU_MASK_PIN_ONLY */
+#endif /* CONFIG_SCHED_PER_CPU_RUNQ */
 }
 
 static ALWAYS_INLINE void *curr_cpu_runq(void)
 {
-#ifdef CONFIG_SCHED_CPU_MASK_PIN_ONLY
+#ifdef CONFIG_SCHED_PER_CPU_RUNQ
 	return &arch_curr_cpu()->ready_q.runq;
 #else
 	return &_kernel.ready_q.runq;
-#endif /* CONFIG_SCHED_CPU_MASK_PIN_ONLY */
+#endif /* CONFIG_SCHED_PER_CPU_RUNQ */
 }
 
 static ALWAYS_INLINE void runq_add(struct k_thread *thread)
@@ -53,7 +56,11 @@ static ALWAYS_INLINE void runq_add(struct k_thread *thread)
 	__ASSERT_NO_MSG(!z_is_idle_thread_object(thread));
 	__ASSERT_NO_MSG(!is_thread_dummy(thread));
 
+#ifdef CONFIG_SMP_CPU_OWNED_RUNQ
+	z_owned_add(thread);
+#else
 	_priq_run_add(thread_runq(thread), thread);
+#endif
 }
 
 static ALWAYS_INLINE void runq_remove(struct k_thread *thread)
@@ -61,7 +68,20 @@ static ALWAYS_INLINE void runq_remove(struct k_thread *thread)
 	__ASSERT_NO_MSG(!z_is_idle_thread_object(thread));
 	__ASSERT_NO_MSG(!is_thread_dummy(thread));
 
+#ifdef CONFIG_SMP_CPU_OWNED_RUNQ
+	z_owned_remove(thread);
+#else
 	_priq_run_remove(thread_runq(thread), thread);
+#endif
+}
+
+static ALWAYS_INLINE void runq_requeue(struct k_thread *thread)
+{
+#ifdef CONFIG_SMP_CPU_OWNED_RUNQ
+	z_owned_requeue(thread);
+#else
+	runq_add(thread);
+#endif
 }
 
 static ALWAYS_INLINE void runq_yield(void)
