@@ -59,6 +59,7 @@ struct i2c_ra_iic_data {
 	iic_slave_extended_cfg_t iic_target_ext_cfg;
 	struct i2c_target_config *target_cfg;
 	bool transaction_completed;
+	bool target_no_data;
 #ifdef CONFIG_I2C_TARGET_BUFFER_MODE
 	uint8_t target_buf[CONFIG_I2C_TARGET_RENESAS_RA_IIC_BUFFER_SIZE];
 #else
@@ -385,6 +386,21 @@ static void i2c_ra_iic_ctrl_callback(i2c_master_callback_args_t *p_args)
 
 #ifdef CONFIG_I2C_TARGET
 
+static void i2c_ra_iic_target_send(struct i2c_ra_iic_data *data, uint8_t *buf, uint32_t len)
+{
+	static uint8_t released = 0xFFU;
+	fsp_err_t fsp_err;
+
+	data->target_no_data = (buf == NULL) || (len == 0U);
+	if (data->target_no_data) {
+		buf = &released;
+		len = 1U;
+	}
+
+	fsp_err = R_IIC_SLAVE_Write(&data->target_ctrl, buf, len);
+	__ASSERT_NO_MSG(fsp_err == FSP_SUCCESS);
+}
+
 static void i2c_ra_iic_target_callback(i2c_slave_callback_args_t *p_args)
 {
 	const struct device *dev = p_args->p_context;
@@ -394,25 +410,27 @@ static void i2c_ra_iic_target_callback(i2c_slave_callback_args_t *p_args)
 	int err;
 #ifdef CONFIG_I2C_TARGET_BUFFER_MODE
 	uint8_t *buf = NULL;
-	uint32_t len;
+	uint32_t len = 0U;
 #endif /* CONFIG_I2C_TARGET_BUFFER_MODE */
 
 	switch (p_args->event) {
 
 #ifdef CONFIG_I2C_TARGET_BUFFER_MODE
 	case I2C_SLAVE_EVENT_RX_COMPLETE:
-		if (p_args->bytes > 0) {
+		if ((p_args->bytes > 0) && (target_cb->buf_write_received != NULL)) {
 			target_cb->buf_write_received(data->target_cfg, data->target_buf,
 						      p_args->bytes);
 		}
 		__fallthrough;
 	case I2C_SLAVE_EVENT_TX_COMPLETE:
-		if (data->transaction_completed) {
+		if (data->transaction_completed && (target_cb->stop != NULL)) {
 			target_cb->stop(data->target_cfg);
 		}
 		break;
 	case I2C_SLAVE_EVENT_RX_REQUEST:
-		err = target_cb->write_requested(data->target_cfg);
+		err = (target_cb->write_requested != NULL)
+			      ? target_cb->write_requested(data->target_cfg)
+			      : 0;
 		if (err == 0) {
 			fsp_err = R_IIC_SLAVE_Read(&data->target_ctrl, data->target_buf,
 						   sizeof(data->target_buf));
@@ -426,20 +444,17 @@ static void i2c_ra_iic_target_callback(i2c_slave_callback_args_t *p_args)
 		data->transaction_completed = false;
 		break;
 	case I2C_SLAVE_EVENT_TX_REQUEST:
-		err = target_cb->buf_read_requested(data->target_cfg, &buf, &len);
-		if (err == 0) {
-			if (buf != NULL && len != 0) {
-				fsp_err = R_IIC_SLAVE_Write(&data->target_ctrl, buf, len);
-				__ASSERT_NO_MSG(fsp_err == FSP_SUCCESS);
-			} else {
-				LOG_ERR("buf is NULL or len is 0, Controller device will read 0xFF "
-					"for the remaining bytes");
-			}
-		} else {
-			LOG_DBG("I2C target doesn't provide new data. The I2C bus will be left "
-				"floating, Controller device will read the value 0xFF for the "
-				"remaining bytes.");
+		err = (target_cb->buf_read_requested != NULL)
+			      ? target_cb->buf_read_requested(data->target_cfg, &buf, &len)
+			      : -ENOSYS;
+		if (err != 0) {
+			LOG_DBG("I2C target doesn't provide data. Controller device will read "
+				"0xFF.");
+			buf = NULL;
+		} else if ((buf == NULL) || (len == 0U)) {
+			LOG_ERR("buf is NULL or len is 0, Controller device will read 0xFF");
 		}
+		i2c_ra_iic_target_send(data, buf, len);
 		data->transaction_completed = false;
 		break;
 	case I2C_SLAVE_EVENT_RX_MORE_REQUEST:
@@ -447,26 +462,33 @@ static void i2c_ra_iic_target_callback(i2c_slave_callback_args_t *p_args)
 		__ASSERT_NO_MSG(fsp_err == FSP_SUCCESS);
 		LOG_ERR("The buffer is full, target device cannot receive more data. Please "
 			"increase I2C_TARGET_RENESAS_RA_IIC_BUFFER_SIZE");
-		target_cb->stop(data->target_cfg);
+		if (target_cb->stop != NULL) {
+			target_cb->stop(data->target_cfg);
+		}
 		break;
 	case I2C_SLAVE_EVENT_TX_MORE_REQUEST:
-		LOG_ERR("Out of data to send to the controller device, Controller device will read "
-			"0xFF for the remaining bytes");
+		if (!data->target_no_data) {
+			LOG_ERR("Out of data to send to the controller device, Controller device "
+				"will read 0xFF for the remaining bytes");
+		}
+		i2c_ra_iic_target_send(data, NULL, 0U);
 		break;
 #else  /* !CONFIG_I2C_TARGET_BUFFER_MODE */
 
 	case I2C_SLAVE_EVENT_RX_COMPLETE:
-		if (p_args->bytes > 0) {
+		if ((p_args->bytes > 0) && (target_cb->write_received != NULL)) {
 			target_cb->write_received(data->target_cfg, data->target_buf);
 		}
 		__fallthrough;
 	case I2C_SLAVE_EVENT_TX_COMPLETE:
-		if (data->transaction_completed) {
+		if (data->transaction_completed && (target_cb->stop != NULL)) {
 			target_cb->stop(data->target_cfg);
 		}
 		break;
 	case I2C_SLAVE_EVENT_RX_REQUEST:
-		err = target_cb->write_requested(data->target_cfg);
+		err = (target_cb->write_requested != NULL)
+			      ? target_cb->write_requested(data->target_cfg)
+			      : 0;
 		if (err == 0) {
 			/* Continue to receive data */
 			fsp_err = R_IIC_SLAVE_Read(&data->target_ctrl, &data->target_buf, 1);
@@ -481,19 +503,20 @@ static void i2c_ra_iic_target_callback(i2c_slave_callback_args_t *p_args)
 		data->transaction_completed = false;
 		break;
 	case I2C_SLAVE_EVENT_TX_REQUEST:
-		err = target_cb->read_requested(data->target_cfg, &data->target_buf);
-		if (err == 0) {
-			fsp_err = R_IIC_SLAVE_Write(&data->target_ctrl, &data->target_buf, 1);
-			__ASSERT_NO_MSG(fsp_err == FSP_SUCCESS);
-		} else {
-			LOG_DBG("I2C target doesn't provide new data. The I2C bus will be left "
-				"floating, Controller device will read the value 0xFF for the "
-				"remaining bytes.");
+		err = (target_cb->read_requested != NULL)
+			      ? target_cb->read_requested(data->target_cfg, &data->target_buf)
+			      : -ENOSYS;
+		if (err != 0) {
+			LOG_DBG("I2C target doesn't provide data. Controller device will read "
+				"0xFF.");
 		}
+		i2c_ra_iic_target_send(data, (err == 0) ? &data->target_buf : NULL, 1U);
 		data->transaction_completed = false;
 		break;
 	case I2C_SLAVE_EVENT_RX_MORE_REQUEST:
-		err = target_cb->write_received(data->target_cfg, data->target_buf);
+		err = (target_cb->write_received != NULL)
+			      ? target_cb->write_received(data->target_cfg, data->target_buf)
+			      : 0;
 		if (err == 0) {
 			/* Continue to receive data */
 			fsp_err = R_IIC_SLAVE_Read(&data->target_ctrl, &data->target_buf, 1);
@@ -507,15 +530,16 @@ static void i2c_ra_iic_target_callback(i2c_slave_callback_args_t *p_args)
 		}
 		break;
 	case I2C_SLAVE_EVENT_TX_MORE_REQUEST:
-		err = target_cb->read_processed(data->target_cfg, &data->target_buf);
-		if (err == 0) {
-			fsp_err = R_IIC_SLAVE_Write(&data->target_ctrl, &data->target_buf, 1);
-			__ASSERT_NO_MSG(fsp_err == FSP_SUCCESS);
+		if (data->target_no_data || (target_cb->read_processed == NULL)) {
+			err = -ENODATA;
 		} else {
-			LOG_DBG("I2C target doesn't provide new data. The I2C bus will be left "
-				"floating, Controller device will read the value 0xFF for the "
-				"remaining bytes.");
+			err = target_cb->read_processed(data->target_cfg, &data->target_buf);
+			if (err != 0) {
+				LOG_DBG("I2C target doesn't provide new data. Controller device "
+					"will read 0xFF for the remaining bytes.");
+			}
 		}
+		i2c_ra_iic_target_send(data, (err == 0) ? &data->target_buf : NULL, 1U);
 		break;
 #endif /* CONFIG_I2C_TARGET_BUFFER_MODE */
 	case I2C_SLAVE_EVENT_ABORTED:
