@@ -11,6 +11,7 @@
 #include <zephyr/sys/clock.h>
 #include <zephyr/irq.h>
 #include <zephyr/arch/riscv/csr.h>
+#include <zephyr/arch/riscv/mmode_access.h>
 
 #define DT_DRV_COMPAT riscv_machine_timer
 
@@ -37,9 +38,9 @@ static uintptr_t get_hart_mtimecmp(uint32_t hart_id)
 static void set_hart_mtimecmp(uint32_t hart_id, uint64_t cycles)
 {
 #if defined(CONFIG_64BIT) && !DT_INST_PROP(0, 32bit_mmio_mtimecmp)
-	*(volatile uint64_t *)get_hart_mtimecmp(hart_id) = cycles;
+	z_riscv_mmode_write64(cycles, get_hart_mtimecmp(hart_id));
 #else
-	volatile uint32_t *r = (uint32_t *)get_hart_mtimecmp(hart_id);
+	mem_addr_t addr = get_hart_mtimecmp(hart_id);
 
 	/* Per spec, the RISC-V MTIME/MTIMECMP registers are 64 bit,
 	 * but are NOT internally latched for multiword transfers.  So
@@ -47,9 +48,9 @@ static void set_hart_mtimecmp(uint32_t hart_id, uint64_t cycles)
 	 * spurious interrupts: always set the high word to a max
 	 * value first.
 	 */
-	r[1] = 0xffffffff;
-	r[0] = (uint32_t)cycles;
-	r[1] = (uint32_t)(cycles >> 32);
+	z_riscv_mmode_write32(0xffffffffU, addr + 4U);
+	z_riscv_mmode_write32((uint32_t)cycles, addr);
+	z_riscv_mmode_write32((uint32_t)(cycles >> 32), addr + 4U);
 #endif
 }
 
@@ -70,47 +71,24 @@ static void set_mtimecmp(uint64_t cycles)
 #endif
 }
 
-#ifdef CONFIG_64BIT
 static uint64_t mtime(void)
 {
-#ifdef MTIME_REG
-	return *(volatile uint64_t *)MTIME_REG;
-#else
+#if defined(MTIME_REG)
+	return z_riscv_mmode_read_counter64(MTIME_REG);
+#elif defined(CONFIG_64BIT)
 	return csr_read(time);
-#endif
-}
 #else
-static uint32_t mtime_low(void)
-{
-#ifdef MTIME_REG
-	return *(volatile uint32_t *)MTIME_REG;
-#else
-	return csr_read(time);
-#endif
-}
-
-static uint32_t mtime_high(void)
-{
-#ifdef MTIME_REG
-	return *(volatile uint32_t *)(MTIME_REG + 4);
-#else
-	return csr_read(timeh);
-#endif
-}
-
-static uint64_t mtime(void)
-{
 	uint32_t lo, hi;
 
 	/* Likewise, must guard against rollover when reading */
 	do {
-		hi = mtime_high();
-		lo = mtime_low();
-	} while (mtime_high() != hi);
+		hi = csr_read(timeh);
+		lo = csr_read(time);
+	} while (csr_read(timeh) != hi);
 
 	return ((uint64_t)hi << 32U) | lo;
-}
 #endif
+}
 
 /*
  * Free-running mtime counter plus an absolute mtimecmp compare: a COMPARE
@@ -127,7 +105,11 @@ static uint64_t mtime(void)
 
 uint32_t sys_clock_cycle_get_32(void)
 {
-	return mtime_low();
+#ifdef MTIME_REG
+	return z_riscv_mmode_read32(MTIME_REG);
+#else
+	return csr_read(time);
+#endif
 }
 #endif
 
