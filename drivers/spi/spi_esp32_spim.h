@@ -48,13 +48,10 @@ struct spi_esp32_config {
 struct spi_esp32_data {
 	struct spi_context ctx;
 	spi_hal_context_t hal;
-#ifdef SOC_GDMA_SUPPORTED
-	gdma_hal_context_t hal_gdma;
-#else
+#ifndef SOC_GDMA_SUPPORTED
 	lldesc_t dma_desc_tx;
 	lldesc_t dma_desc_rx;
 #endif
-	spi_hal_timing_conf_t timing_config;
 	spi_hal_dev_config_t dev_config;
 	spi_hal_trans_config_t trans_config;
 #ifdef CONFIG_ESP32_SPI_TARGET
