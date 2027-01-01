@@ -1,5 +1,8 @@
-# Copyright 2018, 2024-2025 NXP
+# Copyright 2018, 2024-2026 NXP
 # SPDX-License-Identifier: Apache-2.0
+
+LPSPI_LPM_PROP := zephyr,disabling-power-states
+LPSPI_LPM_CONSTRAINTS := $(dt_compat_any_has_prop,$(DT_COMPAT_NXP_LPSPI),$(LPSPI_LPM_PROP))
 
 config SPI_NXP_LPSPI
 	bool "NXP LPSPI peripheral"
@@ -7,6 +10,8 @@ config SPI_NXP_LPSPI
 	depends on DT_HAS_NXP_LPSPI_ENABLED
 	depends on CLOCK_CONTROL
 	select PINCTRL
+	select PM_DEVICE_RUNTIME_ASYNC if PM_DEVICE_RUNTIME
+	select PM_POLICY_DEVICE_CONSTRAINTS if PM && PM_DEVICE && $(LPSPI_LPM_CONSTRAINTS)
 	help
 	  Enable driver support for NXP LPSPI.
 
@@ -57,8 +62,7 @@ config SPI_NXP_LPSPI_CPU_RTIO
 	help
 	  Enable native RTIO-based driver for LPSPI.
 	  This driver optimizes latency by starting/resuming transfers directly
-	  from the ISR context in a non-blocking and asynchronous fashion. However,
-	  it does not include DMA usage.
+	  from the ISR context in a non-blocking and asynchronous fashion.
 
 config SPI_NXP_LPSPI_RTIO_DMA
 	bool "NXP LPSPI RTIO DMA support"
@@ -67,7 +71,8 @@ config SPI_NXP_LPSPI_RTIO_DMA
 	depends on SPI_NXP_LPSPI_CPU_RTIO && $(dt_compat_any_has_prop,$(DT_COMPAT_NXP_LPSPI),dmas)
 	select SPI_HAS_DMA
 	help
-	  Enable DMA-based transfers for RTIO transfers bigger then the DMA threshold.
+	  Use DMA for RTIO transfers above the threshold on instances with both
+	  TX and RX DMA channels. Other transfers use interrupts.
 
 config SPI_NXP_LPSPI_RTIO_DMA_OVERRIDE_THRESHOLD
 	bool "Override LPSPI RTIO DMA threshold"
@@ -75,9 +80,8 @@ config SPI_NXP_LPSPI_RTIO_DMA_OVERRIDE_THRESHOLD
 	  Enable this option to use a custom threshold for deciding when an
 	  RTIO SPI transaction should be handled by DMA.
 
-	  By default, DMA is used when the transaction size is larger than the
-	  LPSPI RX FIFO depth. This option allows the threshold to be tuned for
-	  application-specific performance requirements.
+	  The default threshold is the LPSPI RX FIFO depth. This option allows
+	  it to be tuned for application-specific performance requirements.
 
 config SPI_NXP_LPSPI_RTIO_DMA_THRESHOLD
 	int "LPSPI RTIO DMA threshold"
@@ -87,9 +91,8 @@ config SPI_NXP_LPSPI_RTIO_DMA_THRESHOLD
 	  Custom threshold, in words, used to select between CPU-driven and
 	  DMA-driven RTIO transfers.
 
-	  RTIO transactions larger than this threshold are handled by DMA.
-	  Transactions with a size less than or equal to this threshold are
-	  handled by the CPU.
+	  RTIO transactions larger than this threshold use DMA if the instance
+	  has both DMA channels. Other transactions are handled by the CPU.
 
 config SPI_NXP_LPSPI_TXFIFO_WAIT_CYCLES
 	int "Number of CPU cycles to wait on TX fifo empty"

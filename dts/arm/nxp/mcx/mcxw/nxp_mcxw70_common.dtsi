@@ -285,10 +285,12 @@
 		clocks = <&clk_ctrl MCXW_CLOCK(0x1b0, MCXW_CLK_IP_MUX_FRO_192M_DIV,
 					       MCXW_CLK_DIV_NONE,
 					       MCXW_CLK_MODE_ENABLED_LP_STALL)>;
+		power-domains = <&deep_sleep_off_domain>;
 		tx-fifo-size = <8>;
 		rx-fifo-size = <8>;
 		#address-cells = <1>;
 		#size-cells = <0>;
+		zephyr,disabling-power-states = <&deep_sleep>;
 		status = "disabled";
 	};
 
@@ -299,10 +301,12 @@
 		clocks = <&clk_ctrl MCXW_CLOCK(0x1b8, MCXW_CLK_IP_MUX_FRO_192M_DIV,
 					       MCXW_CLK_DIV_NONE,
 					       MCXW_CLK_MODE_ENABLED_LP_STALL)>;
+		power-domains = <&deep_sleep_off_domain>;
 		tx-fifo-size = <8>;
 		rx-fifo-size = <8>;
 		#address-cells = <1>;
 		#size-cells = <0>;
+		zephyr,disabling-power-states = <&deep_sleep>;
 		status = "disabled";
 	};
 

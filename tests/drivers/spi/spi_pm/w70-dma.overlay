@@ -1,0 +1,11 @@
+/* SPDX-FileCopyrightText: Copyright 2026 NXP */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+&lpspi_1 {
+	dmas = <&edma 4 28>, <&edma 5 27>;
+	dma-names = "tx", "rx";
+};
+
+&edma {
+	status = "okay";
+};
