@@ -10,6 +10,7 @@
 #include <zephyr/device.h>
 #include <zephyr/drivers/stepper/stepper.h>
 #include <zephyr/drivers/stepper/stepper_ctrl.h>
+#include <zephyr/drivers/stepper/stepper_l6470.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/util.h>
@@ -486,7 +487,8 @@ out:
 	return ret;
 }
 
-static int l6470_stepper_ctrl_stop(const struct device *dev)
+/* @p cmd is SoftStop or HardStop */
+static int l6470_stepper_ctrl_halt(const struct device *dev, uint8_t cmd)
 {
 	const struct l6470_stepper_ctrl_config *config = dev->config;
 	struct l6470_stepper_ctrl_data *data = dev->data;
@@ -503,7 +505,7 @@ static int l6470_stepper_ctrl_stop(const struct device *dev)
 	data->running = false;
 
 	/*
-	 * SoftStop would take the bridges out of HiZ (§9.2.16): when the motor is
+	 * A stop command would take the bridges out of HiZ (§9.2.16): when the motor is
 	 * disabled or already stopped there is nothing to cancel.
 	 */
 	if ((status & L6470_STATUS_HIZ) != 0 ||
@@ -515,7 +517,7 @@ static int l6470_stepper_ctrl_stop(const struct device *dev)
 	}
 
 	data->pending = L6470_PENDING_STOP;
-	ret = l6470_cmd(config->controller, L6470_CMD_SOFT_STOP);
+	ret = l6470_cmd(config->controller, cmd);
 	if (ret == 0) {
 		l6470_poll_motion(config->controller);
 	} else {
@@ -525,6 +527,16 @@ static int l6470_stepper_ctrl_stop(const struct device *dev)
 out:
 	k_mutex_unlock(&data->lock);
 	return ret;
+}
+
+static int l6470_stepper_ctrl_stop(const struct device *dev)
+{
+	return l6470_stepper_ctrl_halt(dev, L6470_CMD_SOFT_STOP);
+}
+
+int l6470_stepper_ctrl_hard_stop(const struct device *dev)
+{
+	return l6470_stepper_ctrl_halt(dev, L6470_CMD_HARD_STOP);
 }
 
 static int l6470_stepper_ctrl_is_moving(const struct device *dev, bool *is_moving)

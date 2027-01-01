@@ -9,6 +9,7 @@
 
 #include <zephyr/device.h>
 #include <zephyr/drivers/stepper/stepper.h>
+#include <zephyr/drivers/stepper/stepper_l6470.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/util.h>
 
@@ -192,6 +193,43 @@ static int l6470_stepper_driver_init(const struct device *dev)
 		LOG_ERR("%s: cannot set micro-step resolution (%d)", dev->name, ret);
 		return ret;
 	}
+
+	return 0;
+}
+
+int l6470_stepper_driver_read_status(const struct device *dev, struct l6470_status *status)
+{
+	const struct l6470_stepper_driver_config *config = dev->config;
+	uint16_t raw;
+	uint16_t active_low;
+	int ret;
+
+	ret = l6470_read_status(config->controller, &raw);
+	if (ret != 0) {
+		return ret;
+	}
+
+	/* MISO stuck low or high: unpowered or missing chip, broken chain */
+	if (raw == 0x0000 || raw == 0xFFFF) {
+		return -EIO;
+	}
+
+	active_low = ~raw;
+	*status = (struct l6470_status){
+		.raw = raw,
+		.motion = (enum l6470_motion)FIELD_GET(L6470_STATUS_MOT_STATUS, raw),
+		.high_z = (raw & L6470_STATUS_HIZ) != 0,
+		.busy = (active_low & L6470_STATUS_BUSY) != 0,
+		.forward = (raw & L6470_STATUS_DIR) != 0,
+		.switch_closed = (raw & L6470_STATUS_SW_F) != 0,
+		.command_error = (raw & (L6470_STATUS_WRONG_CMD | L6470_STATUS_NOTPERF_CMD)) != 0,
+		.undervoltage = (active_low & L6470_STATUS_UVLO) != 0,
+		.thermal_warning = (active_low & L6470_STATUS_TH_WRN) != 0,
+		.thermal_shutdown = (active_low & L6470_STATUS_TH_SD) != 0,
+		.overcurrent = (active_low & L6470_STATUS_OCD) != 0,
+		.stall_a = (active_low & L6470_STATUS_STEP_LOSS_A) != 0,
+		.stall_b = (active_low & L6470_STATUS_STEP_LOSS_B) != 0,
+	};
 
 	return 0;
 }
