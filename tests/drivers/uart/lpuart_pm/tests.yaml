@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: Copyright 2027 NXP
+# SPDX-License-Identifier: Apache-2.0
+
+tests:
+  drivers.uart.lpuart_pm:
+    tags:
+      - uart
+      - pm
+    harness: ztest
+    platform_allow:
+      - frdm_mcxw70/mcxw70ac
+    integration_platforms:
+      - frdm_mcxw70/mcxw70ac

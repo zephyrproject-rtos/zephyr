@@ -1,5 +1,5 @@
 /*
- * Copyright 2017,2021,2023-2026 NXP
+ * Copyright 2017,2021,2023-2027 NXP
  * Copyright (c) 2020 Softube
  *
  * SPDX-License-Identifier: Apache-2.0
@@ -18,6 +18,10 @@
 #define LPUART_ASYNC_ENABLE \
 	IS_ENABLED(CONFIG_UART_ASYNC_API) && IS_ENABLED(CONFIG_UART_NXP_LPUART_ASYNC_API_SUPPORT)
 
+#define LPUART_PM_TX_RETRY \
+	(IS_ENABLED(CONFIG_PM) && IS_ENABLED(CONFIG_PM_DEVICE_SYSTEM_MANAGED) && \
+	 IS_ENABLED(CONFIG_TICKLESS_KERNEL))
+
 #include <errno.h>
 #include <zephyr/cache.h>
 #include <zephyr/device.h>
@@ -25,6 +29,7 @@
 #include <zephyr/drivers/clock_control.h>
 #include <zephyr/irq.h>
 #include <zephyr/kernel.h>
+#include <zephyr/pm/pm.h>
 #include <zephyr/pm/policy.h>
 #include <zephyr/pm/device.h>
 #include <zephyr/drivers/pinctrl.h>
@@ -162,6 +167,11 @@ struct mcux_lpuart_data {
 	uint32_t pm_saved_int;
 	uint32_t pm_saved_enable;
 	bool pm_active;
+#if LPUART_PM_TX_RETRY
+	struct k_timer pm_tx_retry;
+	uint32_t pm_tx_enable_cycle;
+	bool pm_preamble_pending;
+#endif
 #if defined(CONFIG_UART_LINE_CTRL) && defined(LPUART_HAS_MODEM)
 	uint32_t pm_saved_rts;
 #endif
@@ -1813,6 +1823,59 @@ static int mcux_lpuart_line_ctrl_get(const struct device *dev,
 #endif /* CONFIG_UART_LINE_CTRL */
 
 #ifdef CONFIG_PM_DEVICE
+static void mcux_lpuart_pm_restore(struct mcux_lpuart_data *data, LPUART_Type *base,
+				 uint32_t enable_mask, uint32_t enabled_irqs)
+{
+	base->CTRL |= enable_mask;
+#if LPUART_PM_TX_RETRY
+	data->pm_preamble_pending = !k_is_pre_kernel() &&
+				    (enable_mask & LPUART_CTRL_TE_MASK) != 0U;
+	if (data->pm_preamble_pending) {
+		data->pm_tx_enable_cycle = k_cycle_get_32();
+	}
+#endif
+	data->pm_active = true;
+	LPUART_EnableInterrupts(base, enabled_irqs);
+}
+
+#if LPUART_PM_TX_RETRY
+static void mcux_lpuart_pm_retry_preamble(struct mcux_lpuart_data *data, const LPUART_Type *base)
+{
+	uint32_t preamble_us;
+	uint32_t preamble_cycles;
+	uint32_t elapsed;
+
+	if (!data->pm_preamble_pending ||
+	    pm_state_next_get(_current_cpu->id)->state == PM_STATE_ACTIVE) {
+		return;
+	}
+	data->pm_preamble_pending = false;
+
+#if defined(FSL_FEATURE_LPUART_HAS_FIFO) && FSL_FEATURE_LPUART_HAS_FIFO
+	bool tx_empty = (base->FIFO & LPUART_FIFO_TXEMPT_MASK) != 0U;
+#else
+	bool tx_empty = (base->STAT & LPUART_STAT_TDRE_MASK) != 0U;
+#endif
+	if (!tx_empty) {
+		return;
+	}
+
+	/*
+	 * Enabling TX queues an idle preamble: allow up to 12 frame bits plus
+	 * one bit for settling and one counter cycle for rounding.
+	 */
+	preamble_us = DIV_ROUND_UP(13U * USEC_PER_SEC, data->uart_config.baudrate);
+	preamble_cycles = k_us_to_cyc_ceil32(preamble_us) + 1U;
+	elapsed = k_cycle_get_32() - data->pm_tx_enable_cycle;
+	if (elapsed < preamble_cycles) {
+		uint32_t remaining_us = k_cyc_to_us_ceil32(preamble_cycles - elapsed);
+
+		/* Wake tickless idle for one more PM attempt, without polling TC. */
+		k_timer_start(&data->pm_tx_retry, K_USEC(remaining_us), K_NO_WAIT);
+	}
+}
+#endif
+
 static int mcux_lpuart_pm_set_clock(const struct device *dev, bool enable)
 {
 	const struct mcux_lpuart_config *config = dev->config;
@@ -1863,7 +1926,7 @@ static int mcux_lpuart_pm_suspend(const struct device *dev)
 	int ret;
 
 	/* Leave TX completion to the existing interrupt handler. */
-	if ((base->CTRL & busy_ctrl_mask) != 0U || (base->STAT & LPUART_STAT_TC_MASK) == 0U) {
+	if ((base->CTRL & busy_ctrl_mask) != 0U) {
 		irq_unlock(key);
 		return -EBUSY;
 	}
@@ -1873,6 +1936,19 @@ static int mcux_lpuart_pm_suspend(const struct device *dev)
 		irq_unlock(key);
 		return -EBUSY;
 	}
+#endif
+
+	if ((base->STAT & LPUART_STAT_TC_MASK) == 0U) {
+#if LPUART_PM_TX_RETRY
+		mcux_lpuart_pm_retry_preamble(data, base);
+#endif
+		irq_unlock(key);
+		return -EBUSY;
+	}
+
+#if LPUART_PM_TX_RETRY
+	data->pm_preamble_pending = false;
+	k_timer_stop(&data->pm_tx_retry);
 #endif
 
 #if defined(CONFIG_UART_LINE_CTRL) && defined(LPUART_HAS_MODEM)
@@ -1903,9 +1979,7 @@ static int mcux_lpuart_pm_suspend(const struct device *dev)
 			}
 		}
 		key = irq_lock();
-		base->CTRL |= enable_mask;
-		data->pm_active = true;
-		LPUART_EnableInterrupts(base, enabled_irqs);
+		mcux_lpuart_pm_restore(data, base, enable_mask, enabled_irqs);
 		irq_unlock(key);
 		return ret;
 	}
@@ -1966,7 +2040,6 @@ static int mcux_lpuart_pm_resume(const struct device *dev)
 {
 	struct mcux_lpuart_data *data = dev->data;
 	LPUART_Type *base = get_base(dev);
-	uint32_t enable_mask = LPUART_CTRL_TE_MASK | LPUART_CTRL_RE_MASK;
 	int ret = mcux_lpuart_config_pinctrl(dev, data->uart_config.flow_ctrl);
 
 #ifdef CONFIG_PM_DEVICE
@@ -1985,14 +2058,10 @@ static int mcux_lpuart_pm_resume(const struct device *dev)
 #ifdef CONFIG_PM_DEVICE
 	unsigned int key = irq_lock();
 
-	enable_mask = data->pm_saved_enable;
-#endif
-
-	base->CTRL |= enable_mask;
-#ifdef CONFIG_PM_DEVICE
-	data->pm_active = true;
-	LPUART_EnableInterrupts(base, data->pm_saved_int);
+	mcux_lpuart_pm_restore(data, base, data->pm_saved_enable, data->pm_saved_int);
 	irq_unlock(key);
+#else
+	base->CTRL |= LPUART_CTRL_TE_MASK | LPUART_CTRL_RE_MASK;
 #endif
 	return 0;
 }
@@ -2036,6 +2105,9 @@ static int mcux_lpuart_init(const struct device *dev)
 #ifdef CONFIG_PM_DEVICE
 	/* The first resume has no suspend snapshot. */
 	data->pm_saved_enable = LPUART_CTRL_TE_MASK | LPUART_CTRL_RE_MASK;
+#endif
+#if LPUART_PM_TX_RETRY
+	k_timer_init(&data->pm_tx_retry, NULL, NULL);
 #endif
 
 	err = pm_device_driver_init(dev, mcux_lpuart_pm_action);
