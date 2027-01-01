@@ -12,6 +12,11 @@ config STEPPER_ST_L6470
 
 if STEPPER_ST_L6470
 
+config STEPPER_ST_L6470_DAISY_CHAIN
+	bool
+	default y
+	depends on DT_HAS_ST_L6470_DAISY_CHAIN_ENABLED
+
 config STEPPER_ST_L6470_STEPPER_CTRL
 	bool "ST L6470 motion controller"
 	default y

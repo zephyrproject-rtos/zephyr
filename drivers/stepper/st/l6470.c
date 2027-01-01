@@ -5,8 +5,9 @@
 
 /*
  * ST L6470 parent device: SPI transport, reset and chip configuration,
- * FLAG/BUSY handling. Motion and power-stage APIs live in the children
- * (l6470_stepper_ctrl.c, l6470_stepper_driver.c).
+ * FLAG/BUSY handling. The chip is either alone on a chip select, or a member
+ * of a daisy chain (l6470_chain.c). Motion and power-stage APIs live in the
+ * children (l6470_stepper_ctrl.c, l6470_stepper_driver.c).
  */
 
 #define DT_DRV_COMPAT st_l6470
@@ -23,14 +24,6 @@
 
 LOG_MODULE_REGISTER(l6470, CONFIG_STEPPER_LOG_LEVEL);
 
-/* SPI mode 3, 8-bit frames, MSB first (§8) */
-#define L6470_SPI_OPERATION                                                                        \
-	(SPI_OP_MODE_CONTROLLER | SPI_WORD_SET(8) | SPI_TRANSFER_MSB | SPI_MODE_CPOL |             \
-	 SPI_MODE_CPHA)
-
-/* CS must stay high for t_disCS = 800 ns between bytes (Table 5) */
-#define L6470_T_DISCS_US 1
-
 /* A register value from devicetree, written at init */
 struct l6470_reg_init {
 	uint8_t reg;
@@ -38,7 +31,11 @@ struct l6470_reg_init {
 };
 
 struct l6470_config {
+	/* Own bus and chip select, unused by a daisy chain member */
 	struct spi_dt_spec spi;
+	/* Daisy chain and position in it, NULL for a chip on its own */
+	const struct device *chain;
+	uint8_t position;
 	struct gpio_dt_spec stby_rst_gpio;
 	struct gpio_dt_spec flag_gpio;
 	struct gpio_dt_spec busy_gpio;
@@ -103,6 +100,11 @@ static int l6470_xfer_byte(const struct device *dev, uint8_t tx, uint8_t *rx)
 {
 	const struct l6470_config *config = dev->config;
 	uint8_t rx_byte = 0;
+
+	if (IS_ENABLED(CONFIG_STEPPER_ST_L6470_DAISY_CHAIN) && config->chain != NULL) {
+		return l6470_chain_xfer_byte(config->chain, config->position, tx, rx);
+	}
+
 	const struct spi_buf tx_buf = {.buf = &tx, .len = 1};
 	const struct spi_buf rx_buf = {.buf = &rx_byte, .len = 1};
 	const struct spi_buf_set tx_set = {.buffers = &tx_buf, .count = 1};
@@ -118,16 +120,29 @@ static int l6470_xfer_byte(const struct device *dev, uint8_t tx, uint8_t *rx)
 	return ret;
 }
 
+/* Serialises multi-byte commands, across the whole chain if there is one */
+static struct k_mutex *l6470_bus_lock(const struct device *dev)
+{
+	const struct l6470_config *config = dev->config;
+	struct l6470_data *data = dev->data;
+
+	if (IS_ENABLED(CONFIG_STEPPER_ST_L6470_DAISY_CHAIN) && config->chain != NULL) {
+		return l6470_chain_lock(config->chain);
+	}
+
+	return &data->lock;
+}
+
 /* Send cmd + tx_len argument bytes, or cmd + rx_len NOPs collecting the answer */
 static int l6470_transaction(const struct device *dev, uint8_t cmd, uint32_t arg, uint8_t tx_len,
 			     uint32_t *answer, uint8_t rx_len)
 {
-	struct l6470_data *data = dev->data;
+	struct k_mutex *lock = l6470_bus_lock(dev);
 	uint32_t value = 0;
 	uint8_t rx;
 	int ret;
 
-	k_mutex_lock(&data->lock, K_FOREVER);
+	k_mutex_lock(lock, K_FOREVER);
 
 	ret = l6470_xfer_byte(dev, cmd, NULL);
 	for (int i = tx_len - 1; ret == 0 && i >= 0; i--) {
@@ -138,7 +153,7 @@ static int l6470_transaction(const struct device *dev, uint8_t cmd, uint32_t arg
 		value = (value << 8) | rx;
 	}
 
-	k_mutex_unlock(&data->lock);
+	k_mutex_unlock(lock);
 
 	if (ret != 0) {
 		LOG_ERR("%s: SPI error %d on command 0x%02x", dev->name, ret, cmd);
@@ -380,7 +395,12 @@ static int l6470_init(const struct device *dev)
 	k_mutex_init(&data->lock);
 	k_work_init_delayable(&data->status_work, l6470_status_work_handler);
 
-	if (!spi_is_ready_dt(&config->spi)) {
+	if (config->chain != NULL) {
+		if (!device_is_ready(config->chain)) {
+			LOG_ERR("%s: daisy chain not ready", dev->name);
+			return -ENODEV;
+		}
+	} else if (!spi_is_ready_dt(&config->spi)) {
 		LOG_ERR("%s: SPI bus not ready", dev->name);
 		return -ENODEV;
 	}
@@ -395,9 +415,12 @@ static int l6470_init(const struct device *dev)
 		}
 	}
 
-	ret = l6470_reset(dev);
-	if (ret != 0) {
-		return ret;
+	/* A daisy chain resets all its chips itself */
+	if (config->chain == NULL) {
+		ret = l6470_reset(dev);
+		if (ret != 0) {
+			return ret;
+		}
 	}
 
 	/* Probe: CONFIG reads back its reset value right after a reset */
@@ -501,12 +524,25 @@ static int l6470_init(const struct device *dev)
 		L6470_REG_INIT(L6470_REG_ALARM_EN, DT_INST_PROP(inst, alarm_en)),                  \
 	}
 
+#define L6470_BUS_CONFIG(inst)                                                                     \
+	COND_CODE_1(DT_INST_ON_BUS(inst, spi),                                                     \
+		    (.spi = SPI_DT_SPEC_INST_GET(inst, L6470_SPI_OPERATION),                       \
+		     .stby_rst_gpio = GPIO_DT_SPEC_INST_GET_OR(inst, stby_rst_gpios, {0}),),       \
+		    (.chain = DEVICE_DT_GET(DT_INST_PARENT(inst)),                                 \
+		     .position = DT_INST_REG_ADDR(inst),))
+
+#define L6470_CHECK_POSITION(inst)                                                                 \
+	COND_CODE_1(DT_INST_ON_BUS(inst, spi), (),                                                 \
+		    (BUILD_ASSERT(DT_INST_REG_ADDR(inst) <                                         \
+					  DT_PROP(DT_INST_PARENT(inst), chain_length),             \
+				  "L6470 position beyond chain-length");))
+
 #define L6470_DEFINE(inst)                                                                         \
 	L6470_CHECK_PROPS(inst)                                                                    \
+	L6470_CHECK_POSITION(inst)                                                                 \
 	L6470_PARAMS(inst);                                                                        \
 	static const struct l6470_config l6470_config_##inst = {                                   \
-		.spi = SPI_DT_SPEC_INST_GET(inst, L6470_SPI_OPERATION),                            \
-		.stby_rst_gpio = GPIO_DT_SPEC_INST_GET_OR(inst, stby_rst_gpios, {0}),              \
+		L6470_BUS_CONFIG(inst)                                                             \
 		.flag_gpio = GPIO_DT_SPEC_INST_GET_OR(inst, flag_gpios, {0}),                      \
 		.busy_gpio = GPIO_DT_SPEC_INST_GET_OR(inst, busy_gpios, {0}),                      \
 		.config = L6470_CONFIG_REG(inst),                                                  \

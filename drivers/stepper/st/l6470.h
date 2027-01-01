@@ -18,6 +18,14 @@
 
 #include "l6470_reg.h"
 
+/* SPI mode 3, 8-bit frames, MSB first (§8) */
+#define L6470_SPI_OPERATION                                                                        \
+	(SPI_OP_MODE_CONTROLLER | SPI_WORD_SET(8) | SPI_TRANSFER_MSB | SPI_MODE_CPOL |             \
+	 SPI_MODE_CPHA)
+
+/* CS must stay high for t_disCS = 800 ns between bytes (Table 5) */
+#define L6470_T_DISCS_US 1
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -28,6 +36,23 @@ extern "C" {
 
 #define L6470_DT_CHILD_BY_COMPAT_HELPER(node_id, compat)                                           \
 	COND_CODE_1(DT_NODE_HAS_COMPAT(node_id, compat), (node_id), ())
+
+/**
+ * @brief Mutex of a daisy chain, to hold while the bytes of a command are sent.
+ *
+ * @param dev L6470 daisy chain device.
+ */
+struct k_mutex *l6470_chain_lock(const struct device *dev);
+
+/**
+ * @brief One CS cycle of a daisy chain: a byte for one chip, NOP for the others.
+ *
+ * @param dev L6470 daisy chain device.
+ * @param position Position of the chip, 0 being the one wired to MOSI.
+ * @param tx Byte sent to the chip.
+ * @param rx Byte returned by the chip, may be NULL.
+ */
+int l6470_chain_xfer_byte(const struct device *dev, uint8_t position, uint8_t tx, uint8_t *rx);
 
 /**
  * @brief Send a command byte followed by an argument of @p arg_len bytes (MSB first).

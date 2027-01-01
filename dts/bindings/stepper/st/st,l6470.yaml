@@ -14,6 +14,9 @@ description: |
 
   Defaults of the register properties are the chip reset values.
 
+  This binding is for a chip with its own chip select. For chips in a daisy
+  chain, see "st,l6470-daisy-chain".
+
   Example:
 
     &spi1 {
@@ -39,174 +42,13 @@ description: |
 
 compatible: "st,l6470"
 
-include: spi-device.yaml
+include: [spi-device.yaml, "st,l6470-common.yaml"]
+
+on-bus: spi
 
 properties:
-  reg:
-    required: true
-
   stby-rst-gpios:
     type: phandle-array
     description: |
       STBY/RST pin (active low). When present the chip is reset through this
       pin at init, otherwise with the ResetDevice command.
-
-  flag-gpios:
-    type: phandle-array
-    description: |
-      FLAG open-drain output (active low), pulled low on any alarm enabled in
-      alarm-en. Enables interrupt-driven stall and fault events.
-
-  busy-gpios:
-    type: phandle-array
-    description: |
-      BUSY/SYNC open-drain output used as BUSY (active low while a motion
-      command is executing). Enables interrupt-driven completion events.
-
-  kval-hold:
-    type: int
-    default: 0x29
-    description: KVAL_HOLD, phase voltage amplitude at standstill, in Vs/256.
-
-  kval-run:
-    type: int
-    default: 0x29
-    description: KVAL_RUN, phase voltage amplitude at constant speed, in Vs/256.
-
-  kval-acc:
-    type: int
-    default: 0x29
-    description: KVAL_ACC, starting phase voltage amplitude in acceleration, in Vs/256.
-
-  kval-dec:
-    type: int
-    default: 0x29
-    description: KVAL_DEC, starting phase voltage amplitude in deceleration, in Vs/256.
-
-  ocd-th:
-    type: int
-    default: 8
-    description: |
-      OCD_TH overcurrent threshold code, threshold = (ocd-th + 1) * 375 mA.
-      The default 8 is 3.375 A.
-
-  stall-th:
-    type: int
-    default: 0x40
-    description: |
-      STALL_TH stall detection threshold code, threshold = (stall-th + 1) * 31.25 mA.
-      The default 0x40 is 2.03 A.
-
-  alarm-en:
-    type: int
-    default: 0xFF
-    description: ALARM_EN mask of the conditions that pull FLAG low (Table 21).
-
-  clock-source:
-    type: string
-    default: "internal-oscout-2mhz"
-    enum:
-      - "internal"
-      - "internal-oscout-2mhz"
-      - "internal-oscout-4mhz"
-      - "internal-oscout-8mhz"
-      - "internal-oscout-16mhz"
-      - "crystal-8mhz"
-      - "crystal-16mhz"
-      - "crystal-24mhz"
-      - "crystal-32mhz"
-      - "ext-clock-8mhz"
-      - "ext-clock-16mhz"
-      - "ext-clock-24mhz"
-      - "ext-clock-32mhz"
-    description: |
-      Logic clock source, CONFIG EXT_CLK and OSC_SEL (Table 23):
-      internal 16 MHz oscillator with OSCOUT unused or supplying a clock,
-      external crystal/resonator on OSCIN/OSCOUT, or external clock on OSCIN.
-      The PWM frequency scales with it (Tables 30 to 33).
-      The default is the reset value: internal oscillator, 2 MHz on OSCOUT.
-
-  sw-user-mode:
-    type: boolean
-    description: |
-      CONFIG SW_MODE = 1: the SW input does not cause a HardStop interrupt.
-
-  en-vscomp:
-    type: boolean
-    description: CONFIG EN_VSCOMP, motor supply voltage compensation through ADCIN.
-
-  no-oc-shutdown:
-    type: boolean
-    description: |
-      CONFIG OC_SD = 0: an overcurrent does not shut the bridges down. Not
-      recommended (§6.9).
-
-  pow-sr:
-    type: int
-    default: 2
-    enum: [0, 1, 2, 3]
-    description: CONFIG POW_SR, output slew rate (Table 26).
-
-  f-pwm-int:
-    type: int
-    default: 1
-    enum: [0, 1, 2, 3, 4, 5, 6]
-    description: CONFIG F_PWM_INT, PWM integer division factor (Table 28).
-
-  f-pwm-dec:
-    type: int
-    default: 3
-    enum: [0, 1, 2, 3, 4, 5, 6, 7]
-    description: CONFIG F_PWM_DEC, PWM multiplication factor (Table 29).
-
-  k-therm:
-    type: int
-    default: 0
-    description: |
-      K_THERM winding resistance thermal drift compensation code,
-      coefficient = 1 + k-therm / 32 (Table 13).
-
-  int-speed:
-    type: int
-    default: 0x0408
-    description: |
-      INT_SPEED, speed where the BEMF compensation curve changes slope (§7.4),
-      in 2^-26 step/tick (0.0596 steps/s). The default is 61.5 steps/s.
-
-  st-slp:
-    type: int
-    default: 0x19
-    description: |
-      ST_SLP, BEMF compensation slope below int-speed, in 0.0015% Vs per
-      step/s. 0 for st-slp, fn-slp-acc and fn-slp-dec disables BEMF compensation.
-
-  fn-slp-acc:
-    type: int
-    default: 0x29
-    description: FN_SLP_ACC, BEMF compensation slope above int-speed while accelerating.
-
-  fn-slp-dec:
-    type: int
-    default: 0x29
-    description: FN_SLP_DEC, BEMF compensation slope above int-speed while decelerating.
-
-  fs-spd:
-    type: int
-    default: 0x027
-    description: |
-      FS_SPD, speed above which the chip switches to full-step drive, in
-      2^-18 step/tick: (fs-spd + 0.5) * 15.25 steps/s. The default is
-      602.7 steps/s; 0x3FF keeps micro-stepping at all speeds.
-
-  min-speed:
-    type: int
-    default: 0
-    description: |
-      MIN_SPEED, minimum speed of the motion profile, in 2^-24 step/tick
-      (0.238 steps/s). With lspd-opt it is the low speed optimisation threshold.
-
-  lspd-opt:
-    type: boolean
-    description: |
-      MIN_SPEED LSPD_OPT: enable the low speed optimisation (§7.3) below
-      min-speed; the profile minimum speed is then zero.
