@@ -1,0 +1,108 @@
+/*
+ * Copyright (c) 2026, Altera Corporation.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/dts-v1/;
+
+#include <altr/altr_socfpga_agilex3.dtsi>
+
+/ {
+	compatible = "altr,socfpga-agilex3";
+	model = "Altera SoC FPGA Agilex3";
+	#address-cells = <1>;
+	#size-cells = <1>;
+
+	chosen {
+		zephyr,console = &uart0;
+		zephyr,shell-uart = &uart0;
+		zephyr,sram = &mem0;
+		zephyr,sdhc = &sdmmc;
+	};
+
+	aliases {
+		led0 = &led0;
+		led1 = &led1;
+		sdhc0 = &sdmmc;
+	};
+
+	leds {
+		compatible = "gpio-leds";
+
+		led0: led0 {
+			gpios = <&gpio0 1 GPIO_ACTIVE_HIGH>;
+		};
+
+		led1: led1 {
+			gpios = <&gpio0 12 GPIO_ACTIVE_HIGH>;
+		};
+	};
+};
+
+&gpio0 {
+	status = "okay";
+};
+
+&gpio1 {
+	status = "okay";
+};
+
+&uart0 {
+	current-speed = <115200>;
+	status = "okay";
+};
+
+&sdmmc {
+	status = "okay";
+
+	mmc {
+		/*SD Disk Access */
+		compatible = "zephyr,sdmmc-disk";
+		disk-name = "SD";
+		status = "okay";
+	};
+};
+
+&xgmac2 {
+	full-duplex-mode-en;
+	num-dma-ch = <1>;
+	num-tx-queues = <1>;
+	num-rx-queues = <1>;
+	num-tc = <1>;
+	dma-ch-rdrl = <128>;
+	dma-ch-tdrl = <128>;
+	max-speed = <1000>;
+	max-frame-size = <9018>;
+	jumbo-pkt-en;
+	phy-handle = <&phy0>;
+	zephyr,random-mac-address;
+};
+
+&mdio2 {
+	csr-clock-indx = <4>;
+
+	phy0: phy@0 {
+		compatible = "microchip,ksz9031";
+		reg = <0>;
+		txen-skew-ps = <60>;            // -360ps
+		rxdv-skew-ps = <0>;             // -420ps
+		txc-skew-ps = <60>;             // -840
+		rxc-skew-ps = <0>;              // -900ps
+		txd-skew-ps = <60 60 60 60>;    // -360ps
+		rxd-skew-ps = <0 0 0 0>;        // -420ps
+	};
+};
+
+/* Prefer Altera vendor prefixes while Intel boards keep intel,* nodes. */
+&sip_smc {
+	compatible = "altr,socfpga-agilex-sip-smc";
+};
+
+&clock {
+	compatible = "altr,agilex5-clock";
+};
+
+&reset {
+	compatible = "altr,socfpga-reset";
+};

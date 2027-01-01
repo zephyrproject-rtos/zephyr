@@ -1,0 +1,8 @@
+identifier: altr_socfpga_agilex3_socdk
+name: Altera SoC FPGA Agilex3
+type: mcu
+arch: arm64
+toolchain:
+  - zephyr
+  - cross-compile
+vendor: altr

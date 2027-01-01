@@ -443,6 +443,25 @@ Allwinner Platforms:
   labels:
     - "platform: Allwinner"
 
+Altera Platforms (Agilex):
+  status: maintained
+  maintainers:
+    - faisaldeen
+  collaborators:
+    - Hareemx-Sadiq
+    - syed-murtaza01
+    - muhammadx-ashraf
+    - maryamferoz-eng
+    - waleedALTR
+  files:
+    - boards/altr/socfpga/
+    - soc/altr/socfpga/
+    - dts/arm64/altr/
+    - dts/bindings/*/altr,agilex*
+    - dts/bindings/*/altr,socfpga*
+  labels:
+    - "platform: Altera SoC FPGA Agilex"
+
 Ambiq Platforms:
   status: maintained
   maintainers:
