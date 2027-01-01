@@ -9,6 +9,7 @@
 #include <string.h>
 #include <zephyr/drivers/mbox.h>
 #include <zephyr/sys/atomic.h>
+#include <zephyr/sys/util.h>
 #include <zephyr/ipc/pbuf.h>
 #include <zephyr/init.h>
 
@@ -52,6 +53,11 @@ static const uint8_t magic[] = {0x45, 0x6d, 0x31, 0x6c, 0x31, 0x4b,
 
 #ifdef CONFIG_MULTITHREADING
 #if defined(CONFIG_IPC_SERVICE_BACKEND_ICMSG_WQ_ENABLE)
+BUILD_ASSERT(IN_RANGE(CONFIG_IPC_SERVICE_BACKEND_ICMSG_WQ_PRIORITY,
+		      K_HIGHEST_APPLICATION_THREAD_PRIO, -1),
+	     "ICMsg requires -CONFIG_NUM_COOP_PRIORITIES <= "
+	     "CONFIG_IPC_SERVICE_BACKEND_ICMSG_WQ_PRIORITY < 0");
+
 static K_KERNEL_STACK_DEFINE(icmsg_stack, CONFIG_IPC_SERVICE_BACKEND_ICMSG_WQ_STACK_SIZE);
 static struct k_work_q icmsg_workq;
 static struct k_work_q *const workq = &icmsg_workq;
