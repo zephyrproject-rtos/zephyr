@@ -1,0 +1,15 @@
+# SPDX-FileCopyrightText: Copyright Felipe Neves <ryukokki.felipe@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+
+identifier: rpi_5/bcm2712/smp
+name: Raspberry Pi 5 SMP
+type: mcu
+arch: arm64
+ram: 512
+supported:
+  - sdhc
+  - smp
+toolchain:
+  - zephyr
+  - cross-compile
+vendor: raspberrypi

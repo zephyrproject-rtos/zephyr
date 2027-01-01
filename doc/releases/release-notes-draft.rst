@@ -673,6 +673,9 @@ Other notable changes
 
 * Raspberry Pi
 
+  * :zephyr:board:`rpi_5` can run one Zephyr kernel on all four Cortex-A76 cores
+    with the ``rpi_5/bcm2712/smp`` target. The default target remains single-core.
+
   * RP2040 now supports 200 MHz system and peripheral clocks. The default remains 125 MHz.
     Use the :ref:`snippet-rp2040-200mhz` snippet to enable 200 MHz operation.
 

@@ -5,4 +5,5 @@ board:
   socs:
   - name: bcm2712
     variants:
+    - name: smp
     - name: swd
