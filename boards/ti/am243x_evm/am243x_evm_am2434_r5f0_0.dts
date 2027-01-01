@@ -307,6 +307,12 @@
 	};
 };
 
+&main_eqep0 {
+	pinctrl-0 = <&eqep0_a &eqep0_b &eqep0_i &eqep0_s>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
 &wkup_vtm0 {
 	ti,max-reset-mc = <120000>;
 	ti,max-recovery-mc = <105000>;
