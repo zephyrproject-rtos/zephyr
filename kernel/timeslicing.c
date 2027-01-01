@@ -19,15 +19,6 @@ static struct _timeout slice_timeouts[CONFIG_MP_MAX_NUM_CPUS];
 /* Timeouts can expire on another CPU, so each CPU's flag must be atomic. */
 static atomic_t slice_expired[CONFIG_MP_MAX_NUM_CPUS];
 
-#ifdef CONFIG_SWAP_NONATOMIC
-/* If z_swap() isn't atomic, then it's possible for a timer interrupt
- * to try to timeslice away _current after it has already pended
- * itself but before the corresponding context switch.  Treat that as
- * a noop condition in z_time_slice().
- */
-struct k_thread *pending_current;
-#endif
-
 static inline int slice_time(struct k_thread *thread)
 {
 	int ret = slice_ticks;
@@ -100,6 +91,14 @@ static void slice_reset(int slice_size)
 	(void)atomic_clear(&slice_expired[cpu]);
 }
 
+bool z_time_slice_armed(void)
+{
+	int cpu = _current_cpu->id;
+
+	return !z_is_inactive_timeout(&slice_timeouts[cpu]) ||
+	       (atomic_get(&slice_expired[cpu]) != 0);
+}
+
 void z_time_slice_reset(struct k_thread *thread)
 {
 	slice_reset(z_time_slice_size(thread));
@@ -150,32 +149,29 @@ void k_thread_time_slice_set(struct k_thread *thread, int32_t thread_slice_ticks
 /* Called out of each timer and IPI interrupt */
 void z_time_slice(void)
 {
-	/*
-	 * Atomic context switches need no scheduler work until this CPU's
-	 * time slice expires. Non-atomic context switches must still take
-	 * the scheduler lock to synchronize pending_current.
-	 */
-	if (!IS_ENABLED(CONFIG_SWAP_NONATOMIC) &&
-	    !atomic_get(&slice_expired[_current_cpu->id])) {
+	/* There is no scheduler work until this CPU's time slice expires. */
+	if (!atomic_get(&slice_expired[_current_cpu->id])) {
 		return;
 	}
 
 	k_spinlock_key_t key = z_sched_spinlock_lock();
 	struct k_thread *curr = _current;
 
-#ifdef CONFIG_SWAP_NONATOMIC
-	if (pending_current == curr) {
-		z_time_slice_reset(curr);
-		z_sched_spinlock_unlock(key);
-		return;
-	}
-	pending_current = NULL;
-#endif
-
 	int slice_size = 0;
 
 	if (atomic_get(&slice_expired[_current_cpu->id])) {
 		slice_size = z_time_slice_size(curr);
+
+#ifndef CONFIG_SMP
+		if (slice_size == 0) {
+			/* The slice expired while _current has none, for
+			 * example because it has pended but the context switch
+			 * has not happened yet. Start the slice of the thread
+			 * that runs next instead of losing the expiry.
+			 */
+			z_time_slice_reset(_kernel.ready_q.cache);
+		}
+#endif /* !CONFIG_SMP */
 	}
 
 	if (slice_size != 0) {

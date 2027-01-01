@@ -30,11 +30,6 @@
 
 LOG_MODULE_DECLARE(os, CONFIG_KERNEL_LOG_LEVEL);
 
-/* pending_current is owned by timeslicing.c; sleep.c also accesses it */
-#if defined(CONFIG_SWAP_NONATOMIC) && defined(CONFIG_TIMESLICING)
-extern struct k_thread *pending_current;
-#endif
-
 struct k_spinlock _sched_spinlock;  /* The scheduler's spinlock */
 
 /* Storage to "complete" the context switch from an invalid/incomplete thread
@@ -87,7 +82,7 @@ static ALWAYS_INLINE void update_cache(int preempt_ok)
 
 	if (should_preempt(thread, preempt_ok)) {
 #ifdef CONFIG_TIMESLICING
-		if (thread != _current) {
+		if ((thread != _current) || !z_time_slice_armed()) {
 			z_time_slice_reset(thread);
 		}
 #endif /* CONFIG_TIMESLICING */
@@ -370,9 +365,6 @@ ALWAYS_INLINE int z_pend_curr_handler(struct k_spinlock *lock, k_spinlock_key_t 
 		k_panic();
 	}
 
-#if defined(CONFIG_TIMESLICING) && defined(CONFIG_SWAP_NONATOMIC)
-	pending_current = _current;
-#endif /* CONFIG_TIMESLICING && CONFIG_SWAP_NONATOMIC */
 	__ASSERT_NO_MSG((sizeof(struct k_spinlock) == 0) || !z_is_sched_spinlock(lock));
 
 	/* We do a "lock swap" prior to calling z_swap(), such that
