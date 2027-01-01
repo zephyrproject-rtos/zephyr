@@ -10,6 +10,7 @@ target_link_libraries(app PRIVATE babblekit)
 
 target_sources(app PRIVATE
   src/main.c
+  src/scan_rsp.c
   ${ZEPHYR_BASE}/samples/bluetooth/broadcaster_multiple/src/broadcaster_multiple.c
   ${ZEPHYR_BASE}/samples/bluetooth/observer/src/observer.c
 )
