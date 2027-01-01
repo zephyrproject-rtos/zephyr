@@ -211,7 +211,7 @@ static int IRAM_ATTR gpio_esp32_config(const struct device *dev, gpio_pin_t pin,
 
 	if (flags & GPIO_OUTPUT) {
 
-		if (!gpio_pin_is_output_capable(pin)) {
+		if (!gpio_pin_is_output_capable(io_pin)) {
 			LOG_ERR("GPIO can only be used as input");
 			ret = -EINVAL;
 			goto end;
