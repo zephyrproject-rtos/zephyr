@@ -27,7 +27,8 @@ tests:
       - "boards/nrf528xx_counter.overlay"
 
   sample.sensor.clock.rtc:
-    filter: CONFIG_SENSOR_CLOCK_RTC
+    extra_configs:
+      - CONFIG_SENSOR_CLOCK_RTC=y
     tags:
       - drivers
       - sensor
@@ -42,7 +43,13 @@ tests:
   sample.sensor.clock.system:
     platform_type:
       - mcu
-    filter: CONFIG_SENSOR_CLOCK_SYSTEM
+    min_flash: 48
+    integration_platforms:
+      - nrf52840dk/nrf52840
+    extra_configs:
+      - CONFIG_SENSOR_CLOCK_SYSTEM=y
+      - CONFIG_COUNTER=n
+      - CONFIG_RTC=n
     tags:
       - drivers
       - sensor

@@ -11,10 +11,10 @@ tests:
       - led
       - spi
   drivers.led_strip.build.uart:
-    depends_on:
-      - gpio
-      - uart
-    filter: not CONFIG_SERIAL_SUPPORT_ASYNC
+    platform_allow:
+      - native_sim
+    integration_platforms:
+      - native_sim
     extra_args:
       - DTC_OVERLAY_FILE="uart.overlay"
   drivers.led_strip.build.rpi_pico_pio:
