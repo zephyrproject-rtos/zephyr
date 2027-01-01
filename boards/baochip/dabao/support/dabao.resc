@@ -1,0 +1,50 @@
+# Copyright (c) 2026 Baochip contributors
+# SPDX-License-Identifier: Apache-2.0
+
+:name: Dabao
+:description: Run Zephyr on the Dabao
+
+# Renode before 1.16.1 runs code that it translated for a user thread again for a
+# supervisor thread, with the memory permissions of user mode. Zephyr runs here in
+# S-mode with user threads, so such a test ends in a page fault. Renode 1.16.1 has the fix:
+# https://github.com/antmicro/tlib/commit/63ee5fa09021
+python
+"""
+import re
+from System import Console
+from Antmicro.Renode.Core import EmulationManager
+
+version = re.search(r'(\d+)\.(\d+)\.(\d+)', EmulationManager.Instance.VersionString)
+if version and tuple(int(n) for n in version.groups()) < (1, 16, 1):
+    Console.Error.WriteLine('User mode code on Dabao requires Renode 1.16.1 or later. '
+                            'For more information, see '
+                            'https://github.com/antmicro/tlib/commit/63ee5fa09021.')
+"""
+
+$name?="dabao"
+
+using sysbus
+mach create $name
+# The models of the peripherals of the bao1x
+include $ORIGIN/bao1x_ticktimer.cs
+include $ORIGIN/bao1x_irqarray.cs
+include $ORIGIN/bao1x_udma.cs
+include $ORIGIN/bao1x_uart.cs
+include $ORIGIN/bao1x_iox.cs
+include $ORIGIN/bao1x_i2c.cs
+
+machine LoadPlatformDescription $ORIGIN/dabao.repl
+
+showAnalyzer sysbus.uart2
+cpu PerformanceInMips 100
+
+sysbus LoadELF $elf cpu=cpu
+$entry=`cpu PC`
+
+# A reset of the chip keeps the contents of its memory, so a reset of the machine
+# only starts the image again. Loading the image again would clear the RAM.
+macro reset
+"""
+    cpu PC $entry
+"""
+start

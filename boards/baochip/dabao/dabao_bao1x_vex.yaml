@@ -1,0 +1,21 @@
+identifier: dabao/bao1x/vex
+name: Dabao
+type: mcu
+arch: riscv
+toolchain:
+  - zephyr
+ram: 2048
+flash: 1023
+simulation:
+  - name: renode
+    exec: renode
+testing:
+  renode:
+    uart: sysbus.uart2
+    resc: boards/baochip/dabao/support/dabao.resc
+supported:
+  - gpio
+  - i2c
+  - pinctrl
+  - uart
+vendor: baochip
