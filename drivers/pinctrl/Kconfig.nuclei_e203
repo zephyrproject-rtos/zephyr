@@ -1,0 +1,9 @@
+# Copyright (c) 2026 Chingbin Li <liqb365@163.com>
+# SPDX-License-Identifier: Apache-2.0
+
+config PINCTRL_NUCLEI_E203
+	bool "Nuclei E203 pin controller driver"
+	default y
+	depends on DT_HAS_NUCLEI_E203_PINCTRL_ENABLED
+	help
+	  This option enables the pin controller driver for Nuclei E203.
