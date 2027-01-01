@@ -173,7 +173,7 @@ SECTION_FUNC(TEXT, z_arm64_sync_exc)
 	.cfi_offset 29, (___esf_t_fp_OFFSET - ___esf_t_SIZEOF)
 #endif
 
-	mrs	x0, esr_el1
+	mrs	x0, KERNEL_ELx(esr)
 	lsr	x1, x0, #26
 
 #ifdef CONFIG_FPU_SHARING

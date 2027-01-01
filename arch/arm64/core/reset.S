@@ -276,6 +276,14 @@ switch_el:
 	/* EL2 init */
 	bl	z_arm64_el2_init
 
+#ifdef CONFIG_ARM64_KERNEL_EL2
+	/* The kernel stays at EL2, with no current thread yet */
+	msr	tpidr_el1, xzr
+	msr	SPSel, #1
+	mov	sp, x24
+	b	4f
+#endif
+
 	/* Move to EL1 with all exceptions masked */
 	mov_imm	x0, (SPSR_DAIF_MASK | SPSR_MODE_EL1T)
 	msr	spsr_el2, x0
@@ -295,6 +303,7 @@ switch_el:
 	/* We want to use SP_ELx from now on */
 	msr	SPSel, #1
 
+4:
 	/* Enable SError interrupts */
 	msr	DAIFClr, #(DAIFCLR_ABT_BIT)
 	isb

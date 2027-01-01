@@ -126,8 +126,9 @@ void arch_new_thread(struct k_thread *thread, k_thread_stack_t *stack,
 	pInitCtx->elr = (uint64_t)z_thread_entry;
 #endif
 
-	/* Keep using SP_EL1 */
-	pInitCtx->spsr = SPSR_MODE_EL1H | DAIF_FIQ_BIT;
+	/* Keep using SP_ELx */
+	pInitCtx->spsr = DAIF_FIQ_BIT | (IS_ENABLED(CONFIG_ARM64_KERNEL_EL2) ?
+					 SPSR_MODE_EL2H : SPSR_MODE_EL1H);
 
 	/* thread birth happens through the exception return path */
 	thread->arch.exception_depth = 1;

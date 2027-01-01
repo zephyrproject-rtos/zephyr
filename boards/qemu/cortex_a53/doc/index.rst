@@ -72,6 +72,9 @@ QEMU, and display the following console output:
 
 Exit QEMU by pressing :kbd:`CTRL+A` :kbd:`x`.
 
+The ``qemu_cortex_a53/qemu_cortex_a53/smp_el2`` variant emulates four CPUs with the virtualization
+extensions, and keeps the kernel at EL2 with :kconfig:option:`CONFIG_ARM64_KERNEL_EL2`.
+
 Debugging
 =========
 

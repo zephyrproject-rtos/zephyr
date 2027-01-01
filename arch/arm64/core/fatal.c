@@ -25,6 +25,8 @@
 #include <kernel_arch_interface.h>
 #include <zephyr/arch/exception.h>
 
+BUILD_ASSERT(K_ERR_KERNEL_PANIC == 4, "vector_table.S z_arm64_fiq hardcodes K_ERR_KERNEL_PANIC");
+
 #include "paging.h"
 #ifdef CONFIG_ARM_MMU
 #include "mmu.h"
@@ -447,7 +449,7 @@ static bool z_arm64_stack_corruption_check(struct arch_esf *esf, uint64_t esr, u
 			 * a new nested exception triggered by FPU accessing (var_args).
 			 */
 			arch_flush_local_fpu();
-			write_cpacr_el1(read_cpacr_el1() | CPACR_EL1_FPEN);
+			z_arm64_fpu_access_write(z_arm64_fpu_access_read() | CPACR_EL1_FPEN);
 #endif
 			arch_curr_cpu()->arch.corrupted_sp = 0UL;
 			EXCEPTION_DUMP("STACK OVERFLOW FROM KERNEL,"
@@ -576,7 +578,7 @@ static bool is_recoverable(struct arch_esf *esf, uint64_t esr, uint64_t far,
 #if defined(CONFIG_EXCEPTION_DEBUG) && defined(CONFIG_ARM_MMU)
 static void dump_ptable_walk(uintptr_t addr)
 {
-	uint64_t ttbr0 = read_ttbr0_el1();
+	uint64_t ttbr0 = read_sysreg(KERNEL_ELx(ttbr0));
 	uint64_t *table = (uint64_t *)(ttbr0 & PTE_PHYSADDR_MASK);
 	unsigned int level = BASE_XLAT_LEVEL;
 
@@ -624,6 +626,13 @@ static void arm64_fatal_error(unsigned int reason, struct arch_esf *esf, bool al
 			far = read_far_el1();
 			elr = read_elr_el1();
 			break;
+#ifdef CONFIG_ARM64_KERNEL_EL2
+		case MODE_EL2:
+			esr = read_esr_el2();
+			far = read_far_el2();
+			elr = read_elr_el2();
+			break;
+#endif
 #if !defined(CONFIG_ARMV8_R)
 		case MODE_EL3:
 			esr = read_esr_el3();

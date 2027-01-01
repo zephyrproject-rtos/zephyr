@@ -221,8 +221,9 @@ ZTEST(arm64_isa_features, test_arm64_feature_detection)
 	zassert_not_equal(pfr0, 0, "ID_AA64PFR0_EL1 should not be zero");
 	zassert_not_equal(current_el, 0, "CurrentEL should not be zero");
 
-	/* We should be running in EL1 */
-	zassert_equal(GET_EL(current_el), 1, "Should be running in EL1");
+	/* We should be running at the kernel's exception level */
+	zassert_equal(GET_EL(current_el), IS_ENABLED(CONFIG_ARM64_KERNEL_EL2) ? 2 : 1,
+		      "Running at the wrong exception level");
 
 	/* ARMv9-A configuration validation */
 	if (IS_ENABLED(CONFIG_ARMV9_A)) {

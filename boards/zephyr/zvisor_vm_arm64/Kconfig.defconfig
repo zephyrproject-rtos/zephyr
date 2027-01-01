@@ -1,0 +1,26 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+if BOARD_ZVISOR_VM_ARM64
+
+# PSCI starts the other virtual CPUs
+configdefault PM_CPU_OPS
+	default y if SMP
+
+# A virtual machine has a console if the host assigns a UART to it
+DT_CHOSEN_Z_CONSOLE := zephyr,console
+
+if $(dt_chosen_enabled,$(DT_CHOSEN_Z_CONSOLE))
+
+configdefault SERIAL
+	default y
+
+configdefault CONSOLE
+	default y
+
+configdefault UART_CONSOLE
+	default y
+
+endif # $(dt_chosen_enabled,$(DT_CHOSEN_Z_CONSOLE))
+
+endif # BOARD_ZVISOR_VM_ARM64

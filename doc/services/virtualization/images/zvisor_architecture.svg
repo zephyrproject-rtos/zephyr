@@ -1,0 +1,176 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+SPDX-License-Identifier: Apache-2.0
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 492" width="960" height="492" role="img" aria-label="ZVisor privilege-layered architecture">
+  <defs>
+    <style>
+      .rail-title { font: 700 15px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; fill: #1F2937; }
+      .rail-sub { font: 600 13px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; fill: #4B5563; }
+      .group-title { font: 700 15px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; fill: #111827; }
+      .shm-title { font: 700 14px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; fill: #111827; }
+      .shm-sub { font: 600 13px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; fill: #4B5563; }
+      .block-label { font: 600 13px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; fill: #1F2937; }
+      .hw-label { font: 700 14px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; fill: #111827; }
+      .hw-sub { font: 600 12.5px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; fill: #1F2937; }
+    </style>
+    <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
+      <path d="M 1 2 L 8.5 5 L 1 8 z" fill="#748294"/>
+    </marker>
+    <marker id="arr-sand" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+      <path d="M 1.5 2 L 8.5 5 L 1.5 8 z" fill="#B58F1E"/>
+    </marker>
+  </defs>
+
+  <!-- Left Privilege Level Rail -->
+  <rect x="12" y="14" width="100" height="130" rx="6" fill="#DAE8FC" stroke="#6C8EBF" stroke-width="1.4"/>
+  <text x="62" y="74" text-anchor="middle" class="rail-title">EL1</text>
+  <text x="62" y="95" text-anchor="middle" class="rail-sub">Guest</text>
+
+  <rect x="12" y="176" width="100" height="216" rx="6" fill="#E1D5E7" stroke="#9673A6" stroke-width="1.4"/>
+  <text x="62" y="279" text-anchor="middle" class="rail-title">EL2</text>
+  <text x="62" y="300" text-anchor="middle" class="rail-sub">Hypervisor</text>
+
+  <rect x="12" y="420" width="100" height="60" rx="6" fill="#F5F5F5" stroke="#666666" stroke-width="1.4"/>
+  <text x="62" y="455" text-anchor="middle" class="rail-title">Hardware</text>
+
+  <!-- Clean Privilege & Hardware Layer Boundaries -->
+  <line x1="12" y1="160" x2="948" y2="160" stroke="#748294" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <line x1="12" y1="406" x2="948" y2="406" stroke="#748294" stroke-width="1.5"/>
+
+  <!-- EL1 Layer: VM 0, Shared RAM (optional), VM 1, ..., VM N -->
+  <!-- VM 0 -->
+  <rect x="128" y="14" width="218" height="130" rx="6" fill="#EDF4FD" stroke="#6C8EBF" stroke-width="1.4"/>
+  <text x="237" y="38" text-anchor="middle" class="group-title">VM 0</text>
+  <rect x="136" y="48" width="104" height="37" rx="4" fill="#FFFFFF" stroke="#6C8EBF" stroke-width="1"/>
+  <text x="188" y="71" text-anchor="middle" class="block-label">vCPUs</text>
+  <rect x="246" y="48" width="92" height="37" rx="4" fill="#FFFFFF" stroke="#6C8EBF" stroke-width="1"/>
+  <text x="292" y="71" text-anchor="middle" class="block-label">Private RAM</text>
+  <rect x="136" y="93" width="104" height="37" rx="4" fill="#F3EDF7" stroke="#9673A6" stroke-width="1.1" stroke-dasharray="4 3"/>
+  <text x="188" y="116" text-anchor="middle" class="block-label">Virtual Device</text>
+  <rect x="246" y="93" width="92" height="37" rx="4" fill="#EBF5E9" stroke="#82B366" stroke-width="1.1" stroke-dasharray="4 3"/>
+  <text x="292" y="116" text-anchor="middle" class="block-label">Passthrough</text>
+
+  <!-- Shared RAM (optional) -->
+  <rect x="372" y="22" width="96" height="114" rx="6" fill="#FFF2CC" stroke="#D6B656" stroke-width="1.4" stroke-dasharray="5 3"/>
+  <text x="420" y="74" text-anchor="middle" class="shm-title">Shared RAM</text>
+  <text x="420" y="95" text-anchor="middle" class="shm-sub">(optional)</text>
+
+  <!-- VM 1 -->
+  <rect x="494" y="14" width="218" height="130" rx="6" fill="#EDF4FD" stroke="#6C8EBF" stroke-width="1.4"/>
+  <text x="603" y="38" text-anchor="middle" class="group-title">VM 1</text>
+  <rect x="502" y="48" width="104" height="37" rx="4" fill="#FFFFFF" stroke="#6C8EBF" stroke-width="1"/>
+  <text x="554" y="71" text-anchor="middle" class="block-label">vCPUs</text>
+  <rect x="612" y="48" width="92" height="37" rx="4" fill="#FFFFFF" stroke="#6C8EBF" stroke-width="1"/>
+  <text x="658" y="71" text-anchor="middle" class="block-label">Private RAM</text>
+  <rect x="502" y="93" width="104" height="37" rx="4" fill="#F3EDF7" stroke="#9673A6" stroke-width="1.1" stroke-dasharray="4 3"/>
+  <text x="554" y="116" text-anchor="middle" class="block-label">Virtual Device</text>
+  <rect x="612" y="93" width="92" height="37" rx="4" fill="#EBF5E9" stroke="#82B366" stroke-width="1.1" stroke-dasharray="4 3"/>
+  <text x="658" y="116" text-anchor="middle" class="block-label">Passthrough</text>
+
+  <!-- Ellipsis -->
+  <circle cx="716" cy="79" r="2.1" fill="#748294"/>
+  <circle cx="721" cy="79" r="2.1" fill="#748294"/>
+  <circle cx="726" cy="79" r="2.1" fill="#748294"/>
+
+  <!-- VM N -->
+  <rect x="730" y="14" width="218" height="130" rx="6" fill="#EDF4FD" stroke="#6C8EBF" stroke-width="1.4"/>
+  <text x="839" y="38" text-anchor="middle" class="group-title">VM N</text>
+  <rect x="738" y="48" width="104" height="37" rx="4" fill="#FFFFFF" stroke="#6C8EBF" stroke-width="1"/>
+  <text x="790" y="71" text-anchor="middle" class="block-label">vCPUs</text>
+  <rect x="848" y="48" width="92" height="37" rx="4" fill="#FFFFFF" stroke="#6C8EBF" stroke-width="1"/>
+  <text x="894" y="71" text-anchor="middle" class="block-label">Private RAM</text>
+  <rect x="738" y="93" width="104" height="37" rx="4" fill="#F3EDF7" stroke="#9673A6" stroke-width="1.1" stroke-dasharray="4 3"/>
+  <text x="790" y="116" text-anchor="middle" class="block-label">Virtual Device</text>
+  <rect x="848" y="93" width="92" height="37" rx="4" fill="#EBF5E9" stroke="#82B366" stroke-width="1.1" stroke-dasharray="4 3"/>
+  <text x="894" y="116" text-anchor="middle" class="block-label">Passthrough</text>
+
+  <!-- Shared RAM horizontal links -->
+  <line x1="349" y1="79" x2="369" y2="79" stroke="#B58F1E" stroke-width="1.7" marker-start="url(#arr-sand)" marker-end="url(#arr-sand)"/>
+  <line x1="471" y1="79" x2="491" y2="79" stroke="#B58F1E" stroke-width="1.7" marker-start="url(#arr-sand)" marker-end="url(#arr-sand)"/>
+
+  <!-- EL2 Top-Left: Zephyr Host Application -->
+  <rect x="128" y="176" width="144" height="92" rx="6" fill="#F3EDF7" stroke="#9673A6" stroke-width="1.4"/>
+  <text x="200" y="217" text-anchor="middle" class="group-title">Zephyr Host</text>
+  <text x="200" y="238" text-anchor="middle" class="group-title">Application</text>
+
+  <!-- Host App -> ZVisor Core -->
+  <line x1="274" y1="220" x2="298" y2="220" stroke="#748294" stroke-width="1.7" marker-end="url(#arr)"/>
+
+  <!-- EL2 Top-Center: ZVisor Core -->
+  <rect x="300" y="176" width="420" height="92" rx="6" fill="#DAE8FC" stroke="#6C8EBF" stroke-width="1.4"/>
+  <text x="314" y="197" class="group-title">ZVisor Core</text>
+  <rect x="314" y="205" width="191" height="26" rx="4" fill="#FFFFFF" stroke="#6C8EBF" stroke-width="1"/>
+  <text x="409.5" y="222.5" text-anchor="middle" class="block-label">Lifecycle API</text>
+  <rect x="515" y="205" width="191" height="26" rx="4" fill="#FFFFFF" stroke="#6C8EBF" stroke-width="1"/>
+  <text x="610.5" y="222.5" text-anchor="middle" class="block-label">Pinned vCPU Threads</text>
+  <rect x="314" y="237" width="191" height="26" rx="4" fill="#FFFFFF" stroke="#6C8EBF" stroke-width="1"/>
+  <text x="409.5" y="254.5" text-anchor="middle" class="block-label">Image Loader</text>
+  <rect x="515" y="237" width="191" height="26" rx="4" fill="#FFFFFF" stroke="#6C8EBF" stroke-width="1"/>
+  <text x="610.5" y="254.5" text-anchor="middle" class="block-label">MMIO Dispatch</text>
+
+  <!-- EL2 Internal Vertical Arrows -->
+  <line x1="200" y1="270" x2="200" y2="292" stroke="#748294" stroke-width="1.7" marker-end="url(#arr)"/>
+  <line x1="358" y1="270" x2="358" y2="292" stroke="#748294" stroke-width="1.7" marker-end="url(#arr)"/>
+  <line x1="576" y1="270" x2="576" y2="292" stroke="#748294" stroke-width="1.7" marker-end="url(#arr)"/>
+
+  <!-- EL2 Bottom-Left: Zephyr Kernel (EL2 SMP) -->
+  <rect x="128" y="294" width="286" height="98" rx="6" fill="#F5F5F5" stroke="#666666" stroke-width="1.4"/>
+  <text x="142" y="316" class="group-title">Zephyr Kernel (EL2 SMP)</text>
+  <rect x="142" y="325" width="124" height="26" rx="4" fill="#FFFFFF" stroke="#888888" stroke-width="1"/>
+  <text x="204" y="342.5" text-anchor="middle" class="block-label">SMP Threads</text>
+  <rect x="276" y="325" width="124" height="26" rx="4" fill="#FFFFFF" stroke="#888888" stroke-width="1"/>
+  <text x="338" y="342.5" text-anchor="middle" class="block-label">Events &amp; Locks</text>
+  <rect x="142" y="357" width="124" height="26" rx="4" fill="#FFFFFF" stroke="#888888" stroke-width="1"/>
+  <text x="204" y="374.5" text-anchor="middle" class="block-label">MMU &amp; Cache</text>
+  <rect x="276" y="357" width="124" height="26" rx="4" fill="#FFFFFF" stroke="#888888" stroke-width="1"/>
+  <text x="338" y="374.5" text-anchor="middle" class="block-label">Fatal &amp; Logging</text>
+
+  <!-- EL2 Bottom-Center: ARM64 Backend -->
+  <rect x="430" y="294" width="294" height="98" rx="6" fill="#E1D5E7" stroke="#9673A6" stroke-width="1.4"/>
+  <text x="444" y="316" class="group-title">ARM64 Backend</text>
+  <rect x="444" y="325" width="128" height="26" rx="4" fill="#FFFFFF" stroke="#9673A6" stroke-width="1"/>
+  <text x="508" y="342.5" text-anchor="middle" class="block-label">vCPU / FPU</text>
+  <rect x="582" y="325" width="128" height="26" rx="4" fill="#FFFFFF" stroke="#9673A6" stroke-width="1"/>
+  <text x="646" y="342.5" text-anchor="middle" class="block-label">Virtual GICv3</text>
+  <rect x="444" y="357" width="128" height="26" rx="4" fill="#FFFFFF" stroke="#9673A6" stroke-width="1"/>
+  <text x="508" y="374.5" text-anchor="middle" class="block-label">Virtual Timer</text>
+  <rect x="582" y="357" width="128" height="26" rx="4" fill="#FFFFFF" stroke="#9673A6" stroke-width="1"/>
+  <text x="646" y="374.5" text-anchor="middle" class="block-label">PSCI 1.0</text>
+
+  <!-- ARM64 Backend -> Stage-2 Mappings -->
+  <line x1="726" y1="343" x2="748" y2="343" stroke="#748294" stroke-width="1.7" marker-end="url(#arr)"/>
+
+  <!-- EL2 Right: Stage-2 Mappings -->
+  <rect x="750" y="176" width="198" height="216" rx="6" fill="#D5E8D4" stroke="#82B366" stroke-width="1.4"/>
+  <text x="849" y="208" text-anchor="middle" class="group-title">Stage-2 Mappings</text>
+  <rect x="766" y="230" width="166" height="38" rx="4" fill="#FFFFFF" stroke="#6C8EBF" stroke-width="1.1"/>
+  <text x="849" y="253.5" text-anchor="middle" class="block-label">Private RAM</text>
+  <rect x="766" y="282" width="166" height="38" rx="4" fill="#FFF2CC" stroke="#D6B656" stroke-width="1.1" stroke-dasharray="4 3"/>
+  <text x="849" y="305.5" text-anchor="middle" class="block-label">Shared RAM</text>
+  <rect x="766" y="334" width="166" height="38" rx="4" fill="#FFFFFF" stroke="#82B366" stroke-width="1.1" stroke-dasharray="4 3"/>
+  <text x="849" y="357.5" text-anchor="middle" class="block-label">Passthrough MMIO</text>
+
+  <!-- Hardware Layer -->
+  <rect x="128" y="420" width="168" height="60" rx="6" fill="#F5F5F5" stroke="#666666" stroke-width="1.4"/>
+  <text x="212" y="455" text-anchor="middle" class="hw-label">Dedicated CPUs</text>
+
+  <rect x="312" y="420" width="192" height="60" rx="6" fill="#F5F5F5" stroke="#666666" stroke-width="1.4"/>
+  <text x="408" y="455" text-anchor="middle" class="hw-label">Physical RAM</text>
+
+  <rect x="520" y="420" width="174" height="60" rx="6" fill="#F5F5F5" stroke="#666666" stroke-width="1.4"/>
+  <text x="607" y="455" text-anchor="middle" class="hw-label">GICv3 &amp; Timer</text>
+
+  <rect x="710" y="420" width="238" height="60" rx="6" fill="#D5E8D4" stroke="#82B366" stroke-width="1.4" stroke-dasharray="5 3"/>
+  <text x="829" y="440" text-anchor="middle" class="hw-label">Passthrough I/O</text>
+  <rect x="719" y="448" width="64" height="24" rx="4" fill="#FFFFFF" stroke="#82B366" stroke-width="1"/>
+  <text x="751" y="464.5" text-anchor="middle" class="hw-sub">to VM 0</text>
+  <rect x="790" y="448" width="64" height="24" rx="4" fill="#FFFFFF" stroke="#82B366" stroke-width="1"/>
+  <text x="822" y="464.5" text-anchor="middle" class="hw-sub">to VM 1</text>
+  <circle cx="861" cy="460" r="1.8" fill="#5B9642"/>
+  <circle cx="866" cy="460" r="1.8" fill="#5B9642"/>
+  <circle cx="871" cy="460" r="1.8" fill="#5B9642"/>
+  <rect x="876" y="448" width="64" height="24" rx="4" fill="#FFFFFF" stroke="#82B366" stroke-width="1"/>
+  <text x="908" y="464.5" text-anchor="middle" class="hw-sub">to VM N</text>
+</svg>

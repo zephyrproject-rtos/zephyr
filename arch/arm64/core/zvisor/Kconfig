@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+config ARCH_SUPPORTS_ZVISOR
+	default y if ARM64_KERNEL_EL2 && ARM64_PAGE_SIZE_4KB && FPU_SHARING && GIC_V3
+
+config ZVISOR_ARM64
+	bool
+	default y
+	depends on ZVISOR
+
+if ZVISOR_ARM64
+
+config ZVISOR_ARM64_VGIC3_MAX_SPIS
+	int "Maximum shared peripheral interrupts of a virtual GICv3"
+	range 32 960
+	default 32
+	help
+	  Number of shared peripheral interrupts that a virtual GICv3
+	  implements, rounded up to a multiple of 32.
+
+endif # ZVISOR_ARM64

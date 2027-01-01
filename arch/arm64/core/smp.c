@@ -38,6 +38,7 @@
 #define SGI_MMCFG_IPI	1
 #define SGI_FPU_IPI	2
 #define SGI_COREDUMP_FREEZE_IPI	3
+#define SGI_ZVISOR_IPI		4
 
 /*
  * Deliberately the lowest usable priority (numerically largest, excluding
@@ -199,6 +200,10 @@ FUNC_NORETURN void arch_secondary_cpu_init(void)
 #endif
 #ifdef CONFIG_DEBUG_COREDUMP_SMP_FREEZE_CPUS
 	irq_enable(SGI_COREDUMP_FREEZE_IPI);
+#endif
+#ifdef CONFIG_ZVISOR_ARM64
+	irq_enable(SGI_ZVISOR_IPI);
+	z_arm64_zvisor_cpu_probe();
 #endif
 #else
 	/*
@@ -620,6 +625,46 @@ bool arm64_coredump_freeze_get_snapshot(unsigned int cpu,
 
 #endif /* CONFIG_DEBUG_COREDUMP_SMP_FREEZE_CPUS */
 
+#ifdef CONFIG_ZVISOR_ARM64
+static void z_arm64_zvisor_ipi_handler(const void *unused)
+{
+	ARG_UNUSED(unused);
+}
+
+void z_arm64_zvisor_ipi(unsigned int cpu)
+{
+	uint64_t target_mpidr;
+	uint8_t aff0;
+
+	if (cpu >= arch_num_cpus()) {
+		return;
+	}
+
+	target_mpidr = cpu_map[cpu];
+	if (target_mpidr == INV_MPID || target_mpidr == MPIDR_TO_CORE(GET_MPIDR())) {
+		return;
+	}
+
+	aff0 = MPIDR_AFFLVL(target_mpidr, 0);
+	if (aff0 < 16U) {
+		gic_raise_sgi(SGI_ZVISOR_IPI, target_mpidr, BIT(aff0));
+	}
+}
+#endif /* CONFIG_ZVISOR_ARM64 */
+
+int z_arm64_cpu_id_get(uint64_t mpidr)
+{
+	uint64_t target = MPIDR_TO_CORE(mpidr);
+	unsigned int num_cpus = arch_num_cpus();
+
+	for (unsigned int i = 0; i < num_cpus; i++) {
+		if (cpu_map[i] != INV_MPID && cpu_map[i] == target) {
+			return (int)i;
+		}
+	}
+
+	return -1;
+}
 int arch_smp_init(void)
 {
 	cpu_map[0] = MPIDR_TO_CORE(GET_MPIDR());
@@ -650,6 +695,11 @@ int arch_smp_init(void)
 		    z_arm64_coredump_freeze_ipi_handler, NULL, 0);
 #endif
 	irq_enable(SGI_COREDUMP_FREEZE_IPI);
+#endif
+#ifdef CONFIG_ZVISOR_ARM64
+	IRQ_CONNECT(SGI_ZVISOR_IPI, IRQ_DEFAULT_PRIORITY, z_arm64_zvisor_ipi_handler, NULL, 0);
+	irq_enable(SGI_ZVISOR_IPI);
+	z_arm64_zvisor_cpu_probe();
 #endif
 #else
 	/* No GIC: the SoC connects its mailbox IPI to z_arm64_sched_ipi_handler. */

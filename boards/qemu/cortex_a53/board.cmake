@@ -6,7 +6,9 @@ set(QEMU_BINARY_SUFFIX aarch64)
 
 set(QEMU_CPU_TYPE cortex-a53)
 
-if(CONFIG_ARMV8_A_NS)
+if(CONFIG_ARM64_KERNEL_EL2)
+  set(QEMU_MACH virt,virtualization=on,gic-version=3)
+elseif(CONFIG_ARMV8_A_NS)
   set(QEMU_MACH virt,gic-version=3)
 else()
   set(QEMU_MACH virt,secure=on,gic-version=3)

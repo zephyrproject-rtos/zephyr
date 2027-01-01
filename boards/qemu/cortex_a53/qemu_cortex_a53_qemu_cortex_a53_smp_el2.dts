@@ -1,0 +1,31 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include "qemu_cortex_a53.dts"
+
+/ {
+	cpus {
+		cpu@2 {
+			compatible = "arm,cortex-a53";
+			reg = <2>;
+			device_type = "cpu";
+			i-cache-line-size = <64>;
+			d-cache-line-size = <64>;
+		};
+
+		cpu@3 {
+			compatible = "arm,cortex-a53";
+			reg = <3>;
+			device_type = "cpu";
+			i-cache-line-size = <64>;
+			d-cache-line-size = <64>;
+		};
+	};
+
+	/* QEMU provides PSCI over SMC to an EL2 kernel */
+	psci {
+		method = "smc";
+	};
+};

@@ -52,13 +52,44 @@ extern void z_arm64_set_ttbr0(uint64_t ttbr0);
 extern void z_arm64_mem_cfg_ipi(void);
 
 #ifdef CONFIG_FPU_SHARING
+static ALWAYS_INLINE uint64_t z_arm64_fpu_access_read(void)
+{
+	if (IS_ENABLED(CONFIG_ARM64_KERNEL_EL2)) {
+		return (read_cptr_el2() & CPTR_TFP_BIT) != 0U ? 0U : CPACR_EL1_FPEN;
+	}
+
+	return read_cpacr_el1();
+}
+
+static ALWAYS_INLINE void z_arm64_fpu_access_write(uint64_t cpacr)
+{
+	if (IS_ENABLED(CONFIG_ARM64_KERNEL_EL2)) {
+		uint64_t cptr = read_cptr_el2() & ~CPTR_TFP_BIT;
+
+		write_cptr_el2((cpacr & CPACR_EL1_FPEN) != 0U ? cptr : cptr | CPTR_TFP_BIT);
+	} else {
+		write_cpacr_el1(cpacr);
+	}
+}
+
 void arch_flush_local_fpu(void);
 void arch_flush_fpu_ipi(unsigned int cpu);
 #endif
 
+struct z_arm64_fp_context;
+void z_arm64_fpu_guest_prepare(struct z_arm64_fp_context *guest);
+void z_arm64_fpu_guest_discard(struct z_arm64_fp_context *guest);
+
 #ifdef CONFIG_ARM64_SAFE_EXCEPTION_STACK
 void z_arm64_safe_exception_stack_init(void);
 #endif
+
+#ifdef CONFIG_SMP
+int z_arm64_cpu_id_get(uint64_t mpidr);
+#endif
+
+void z_arm64_zvisor_cpu_probe(void);
+void z_arm64_zvisor_ipi(unsigned int cpu);
 
 #ifdef CONFIG_DEBUG_COREDUMP_SMP_FREEZE_CPUS
 /*

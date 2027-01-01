@@ -1064,6 +1064,11 @@ config ARCH_SUPPORTS_ROM_START
 config ARCH_SUPPORTS_EMPTY_IRQ_SPURIOUS
 	bool
 
+config ARCH_SUPPORTS_ZVISOR
+	bool
+	help
+	  Selected when the architecture configuration supports ZVisor.
+
 config ARCH_SUPPORTS_EVICTION_TRACKING
 	bool
 	help

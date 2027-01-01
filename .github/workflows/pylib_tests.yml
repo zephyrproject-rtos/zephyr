@@ -12,6 +12,8 @@ on:
     - 'scripts/pylib/build_helpers/**'
     - 'scripts/pylib/zspdx/**'
     - 'scripts/tests/zspdx/**'
+    - 'scripts/tests/zvisor/**'
+    - 'scripts/zvisor/**'
     - '.github/workflows/pylib_tests.yml'
   pull_request:
     branches:
@@ -21,6 +23,8 @@ on:
     - 'scripts/pylib/build_helpers/**'
     - 'scripts/pylib/zspdx/**'
     - 'scripts/tests/zspdx/**'
+    - 'scripts/tests/zvisor/**'
+    - 'scripts/zvisor/**'
     - '.github/workflows/pylib_tests.yml'
 
 permissions:
@@ -69,3 +73,10 @@ jobs:
       run: |
         echo "Run zspdx tests"
         PYTHONPATH=./scripts/tests pytest ./scripts/tests/zspdx
+
+    - name: Run pytest for zvisor
+      env:
+        ZEPHYR_BASE: ./
+      run: |
+        echo "Run zvisor tests"
+        PYTHONPATH=./scripts/tests pytest ./scripts/tests/zvisor

@@ -2184,6 +2184,39 @@ def test_wrong_props():
                                   "defined in DT Specification §2.3.5 and a default in a binding is invalid")
 
 
+def test_without_nodes():
+    # Test cases for EDT.without_nodes().
+
+    with from_here():
+        edt = edtlib.EDT("test.dts", ["test-bindings"])
+
+        removed = "/reg-nested-ranges"
+        copy = edt.without_nodes([removed])
+
+        assert [node.path for node in copy.nodes] == [
+            node.path for node in edt.nodes if not f"{node.path}/".startswith(f"{removed}/")]
+        assert len(copy.nodes) < len(edt.nodes)
+        # The original did not change
+        assert edt.get_node(removed).edt is edt
+
+        # Order-independent batch removal (parent + child, and mutually referencing nodes)
+        copy_nested = edt.without_nodes([removed, f"{removed}/grandparent"])
+        assert [node.path for node in copy_nested.nodes] == [node.path for node in copy.nodes]
+        copy_refs = edt.without_nodes(["/ctrl-1", "/props", "/zephyr,user"])
+        assert "/ctrl-1" not in [node.path for node in copy_refs.nodes]
+        assert "/props" not in [node.path for node in copy_refs.nodes]
+        assert "/zephyr,user" not in [node.path for node in copy_refs.nodes]
+
+        # Option preservation on copy
+        edt_warn = edtlib.EDT("test.dts", ["test-bindings"], warn_bus_mismatch=True)
+        assert edt_warn.without_nodes([removed])._warn_bus_mismatch is True
+
+        # A node that others refer to
+        with pytest.raises(edtlib.EDTError, match="can't remove .* is referred to by property"):
+            edt.without_nodes(["/ctrl-1"])
+        with pytest.raises(edtlib.EDTError):
+            edt.without_nodes(["/missing"])
+
 def test_deepcopy():
     with from_here():
         # We intentionally use different kwarg values than the

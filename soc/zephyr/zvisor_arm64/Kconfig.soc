@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+config SOC_ZVISOR_ARM64
+	bool
+	select SOC_FAMILY_ZVISOR
+	help
+	  Virtual machine of the ZVisor hypervisor on arm64
+
+config SOC
+	default "zvisor_arm64" if SOC_ZVISOR_ARM64

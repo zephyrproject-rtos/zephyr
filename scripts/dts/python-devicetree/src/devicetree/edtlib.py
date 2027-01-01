@@ -2750,6 +2750,25 @@ class EDT:
         Implements support for the standard library copy.deepcopy()
         function on EDT instances.
         """
+        return self._from_dt(deepcopy(self._dt, memo))
+
+    def without_nodes(self, paths: Iterable[str]) -> 'EDT':
+        """
+        Returns a copy of the EDT without the nodes at the DT paths 'paths' and
+        their subtrees. Raises EDTError if a node does not exist, or if one of
+        the remaining nodes refers to a removed one.
+        """
+        dt = deepcopy(self._dt)
+        try:
+            nodes = [dt.get_node(path) for path in paths]
+            dt._remove_nodes(nodes)
+        except DTError as e:
+            raise EDTError(e) from e
+
+        return self._from_dt(dt)
+
+    def _from_dt(self, dt: DT) -> 'EDT':
+        # Returns a new EDT for 'dt', with the same bindings and options.
 
         ret = EDT(
             None,
@@ -2759,10 +2778,11 @@ class EDT:
             support_fixed_partitions_on_any_bus=self._fixed_partitions_no_bus,
             infer_binding_for_paths=set(self._infer_binding_for_paths),
             vendor_prefixes=dict(self._vendor_prefixes),
-            werror=self._werror
+            werror=self._werror,
+            warn_bus_mismatch=self._warn_bus_mismatch,
         )
         ret.dts_path = self.dts_path
-        ret._dt = deepcopy(self._dt, memo)
+        ret._dt = dt
         ret._finish_init()
         return ret
 

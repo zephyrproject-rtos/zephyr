@@ -926,11 +926,11 @@ static void invalidate_tlb_all(void)
 #ifdef CONFIG_SMP
 	/* Use IS variant to broadcast to all CPUs in Inner Shareable domain */
 	__asm__ volatile (
-	"dsb ishst; tlbi vmalle1is; dsb ish; isb"
+	"dsb ishst; tlbi " TLBI_ALL "is; dsb ish; isb"
 	: : : "memory");
 #else
 	__asm__ volatile (
-	"dsb ishst; tlbi vmalle1; dsb ish; isb"
+	"dsb ishst; tlbi " TLBI_ALL "; dsb ish; isb"
 	: : : "memory");
 #endif
 }
@@ -1144,6 +1144,9 @@ static uint64_t get_tcr(int el)
 		tcr |= TCR_EPD1_DISABLE;
 	} else {
 		tcr = (tcr_ps_bits << TCR_EL3_PS_SHIFT);
+		if (el == 2) {
+			tcr |= TCR_EL2_RES1;
+		}
 	}
 
 	tcr |= TCR_T0SZ(va_bits);
@@ -1153,11 +1156,20 @@ static uint64_t get_tcr(int el)
 	 * inner shareable.
 	 */
 #if defined(CONFIG_ARM64_PAGE_SIZE_64KB)
-	tcr |= TCR_TG1_64K | TCR_TG0_64K;
+	tcr |= TCR_TG0_64K;
+	if (el == 1) {
+		tcr |= TCR_TG1_64K;
+	}
 #elif defined(CONFIG_ARM64_PAGE_SIZE_16KB)
-	tcr |= TCR_TG1_16K | TCR_TG0_16K;
+	tcr |= TCR_TG0_16K;
+	if (el == 1) {
+		tcr |= TCR_TG1_16K;
+	}
 #else
-	tcr |= TCR_TG1_4K | TCR_TG0_4K;
+	tcr |= TCR_TG0_4K;
+	if (el == 1) {
+		tcr |= TCR_TG1_4K;
+	}
 #endif
 	tcr |= TCR_SHARED_INNER | TCR_ORGN_WBWA | TCR_IRGN_WBWA;
 
@@ -1188,15 +1200,15 @@ static ALWAYS_INLINE void invalidate_boot_stack(void)
 	(void)arch_dcache_invd_range(z_interrupt_stacks[i], sizeof(z_interrupt_stacks[i]));
 }
 
-static void enable_mmu_el1(struct arm_mmu_ptables *ptables, unsigned int flags)
+static void enable_mmu(struct arm_mmu_ptables *ptables, unsigned int flags)
 {
 	ARG_UNUSED(flags);
 	uint64_t val;
 
 	/* Set MAIR, TCR and TBBR registers */
-	write_mair_el1(MEMORY_ATTRIBUTES);
-	write_tcr_el1(get_tcr(1));
-	write_ttbr0_el1((uint64_t)ptables->base_xlat_table);
+	write_sysreg(MEMORY_ATTRIBUTES, KERNEL_ELx(mair));
+	write_sysreg(get_tcr(IS_ENABLED(CONFIG_ARM64_KERNEL_EL2) ? 2 : 1), KERNEL_ELx(tcr));
+	write_sysreg((uint64_t)ptables->base_xlat_table, KERNEL_ELx(ttbr0));
 
 	/* Ensure these changes are seen before MMU is enabled */
 	barrier_isync_fence_full();
@@ -1205,8 +1217,8 @@ static void enable_mmu_el1(struct arm_mmu_ptables *ptables, unsigned int flags)
 	invalidate_boot_stack();
 
 	/* Enable the MMU and data cache */
-	val = read_sctlr_el1();
-	write_sctlr_el1(val | SCTLR_M_BIT | SCTLR_C_BIT);
+	val = read_sysreg(KERNEL_ELx(sctlr));
+	write_sysreg(val | SCTLR_M_BIT | SCTLR_C_BIT, KERNEL_ELx(sctlr));
 
 	/* Ensure the MMU enable takes effect immediately */
 	barrier_isync_fence_full();
@@ -1279,11 +1291,12 @@ void z_arm64_mm_init(bool is_primary_core)
 {
 	unsigned int flags = 0U;
 
-	__ASSERT(GET_EL(read_currentel()) == MODE_EL1,
-		 "Exception level not EL1, MMU not enabled!\n");
+	__ASSERT(GET_EL(read_currentel()) ==
+		 (IS_ENABLED(CONFIG_ARM64_KERNEL_EL2) ? MODE_EL2 : MODE_EL1),
+		 "Wrong exception level, MMU not enabled!\n");
 
 	/* Ensure that MMU is already not enabled */
-	__ASSERT((read_sctlr_el1() & SCTLR_M_BIT) == 0, "MMU is already enabled\n");
+	__ASSERT(!mmu_is_enabled(), "MMU is already enabled\n");
 
 	/*
 	 * Only booting core setup up the page tables.
@@ -1301,8 +1314,7 @@ void z_arm64_mm_init(bool is_primary_core)
 		setup_page_tables(&kernel_ptables);
 	}
 
-	/* currently only EL1 is supported */
-	enable_mmu_el1(&kernel_ptables, flags);
+	enable_mmu(&kernel_ptables, flags);
 }
 
 static int sync_domains(uintptr_t virt, size_t size, const char *name)
@@ -1450,7 +1462,7 @@ int arch_page_phys_get(void *virt, uintptr_t *phys)
 	int key;
 
 	key = arch_irq_lock();
-	__asm__ volatile ("at S1E1R, %0" : : "r" (virt));
+	__asm__ volatile ("at " AT_READ ", %0" : : "r" (virt));
 	barrier_isync_fence_full();
 	par = read_par_el1();
 	arch_irq_unlock(key);
@@ -1858,12 +1870,12 @@ static inline void invalidate_tlb_page(uintptr_t virt)
 {
 #ifdef CONFIG_SMP
 	/* Use IS variant to broadcast to all CPUs in Inner Shareable domain */
-	__asm__ volatile("dsb ishst; tlbi vaae1is, %0; dsb ish; isb"
+	__asm__ volatile("dsb ishst; tlbi " TLBI_PAGE "is, %0; dsb ish; isb"
 			 :
 			 : "r"(virt >> TLBI_VA_SHIFT)
 			 : "memory");
 #else
-	__asm__ volatile("dsb ishst; tlbi vaae1, %0; dsb ish; isb"
+	__asm__ volatile("dsb ishst; tlbi " TLBI_PAGE ", %0; dsb ish; isb"
 			 :
 			 : "r"(virt >> TLBI_VA_SHIFT)
 			 : "memory");

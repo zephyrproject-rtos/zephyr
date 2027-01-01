@@ -12,6 +12,13 @@
 
 /** @cond INTERNAL_HIDDEN */
 
+/* Name of a banked system register at the exception level the kernel runs at */
+#ifdef CONFIG_ARM64_KERNEL_EL2
+#define KERNEL_ELx(reg)		reg##_el2
+#else
+#define KERNEL_ELx(reg)		reg##_el1
+#endif
+
 #define DAIFSET_FIQ_BIT		BIT(0)
 #define DAIFSET_IRQ_BIT		BIT(1)
 #define DAIFSET_ABT_BIT		BIT(2)
@@ -166,13 +173,17 @@
 #define ZCR_EL2			S3_4_C1_C2_0
 #define ZCR_EL3			S3_6_C1_C2_0
 
+#define TCR_EL2_RES1		(BIT(31) | BIT(23))
+
+#define HCR_VM_BIT		BIT(0)	/* Enable stage 2 translation */
 #define HCR_FMO_BIT		BIT(3)
 #define HCR_IMO_BIT		BIT(4)
 #define HCR_AMO_BIT		BIT(5)
 #define HCR_TGE_BIT		BIT(27)
 #define HCR_RW_BIT		BIT(31)
-#define HCR_APK_BIT		BIT(40)	/* Trap pointer authentication key registers */
-#define HCR_API_BIT		BIT(41)	/* Trap pointer authentication instructions */
+#define HCR_E2H_BIT		BIT(34)	/* Virtualization Host Extensions */
+#define HCR_APK_BIT		BIT(40)	/* Do not trap pointer authentication key registers */
+#define HCR_API_BIT		BIT(41)	/* Do not trap pointer authentication instructions */
 
 /* CNTHCTL_EL2: Counter-timer Hypervisor Control register */
 #define CNTHCTL_EL2_EL1PCTEN	BIT(0)	/* Enable EL1 access to physical counter */
