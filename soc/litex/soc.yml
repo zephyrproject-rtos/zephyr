@@ -7,3 +7,6 @@ family:
   - name: litex_vexiiriscv
     socs:
     - name: litex_vexiiriscv
+  - name: litex_gw1ns4c_emcu
+    socs:
+    - name: litex_gw1ns4c_emcu
