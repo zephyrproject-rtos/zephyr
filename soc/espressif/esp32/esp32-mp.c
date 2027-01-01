@@ -26,6 +26,7 @@
 #ifdef CONFIG_SMP
 
 #include <ipi.h>
+#include <ksmp.h>
 
 #ifndef CONFIG_SOC_ESP32_PROCPU
 static struct k_spinlock loglock;
@@ -322,7 +323,7 @@ void arch_sched_directed_ipi(uint32_t cpu_bitmap)
 
 void arch_sched_broadcast_ipi(void)
 {
-	arch_sched_directed_ipi(IPI_ALL_CPUS_MASK);
+	arch_sched_directed_ipi(CPU_MASK_ALL);
 }
 
 IRAM_ATTR bool arch_cpu_active(int cpu_num)
