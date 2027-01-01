@@ -1008,15 +1008,6 @@ void bt_hci_le_adv_ext_report(struct net_buf *buf)
 			goto cont;
 		}
 
-		if (is_new_advertiser && reassembling_advertiser.state == FRAG_ADV_REASSEMBLING) {
-			LOG_WRN("Received an incomplete advertising report while reassembling "
-				"advertising reports from a different advertiser. The advertising "
-				"report is discarded and future scan results may be incomplete. "
-				"Interleaving of fragmented advertising reports from different "
-				"advertisers is not yet supported.");
-			goto cont;
-		}
-
 		if (data_status == BT_HCI_LE_ADV_EVT_TYPE_DATA_STATUS_INCOMPLETE) {
 			/* Got HCI_LE_Extended_Advertising_Report: Incomplete, data truncated, no
 			 * more to come. This means the Controller is aborting the reassembly. We
@@ -1027,7 +1018,23 @@ void bt_hci_le_adv_ext_report(struct net_buf *buf)
 			 * Hint: CONFIG_BT_CTLR_SCAN_DATA_LEN_MAX.
 			 */
 			LOG_DBG("Discarding incomplete advertisement.");
-			reset_reassembling_advertiser();
+
+			/* A chain being reassembled or discarded from another advertiser is
+			 * not affected.
+			 */
+			if (!is_new_advertiser) {
+				reset_reassembling_advertiser();
+			}
+
+			goto cont;
+		}
+
+		if (is_new_advertiser && reassembling_advertiser.state == FRAG_ADV_REASSEMBLING) {
+			LOG_WRN("Received an incomplete advertising report while reassembling "
+				"advertising reports from a different advertiser. The advertising "
+				"report is discarded and future scan results may be incomplete. "
+				"Interleaving of fragmented advertising reports from different "
+				"advertisers is not yet supported.");
 			goto cont;
 		}
 
