@@ -689,6 +689,7 @@ ZTEST(wdt_basic_test_suite, test_wdt)
 		m_magic = 0;
 		m_testcase_index = 0;
 		m_testvalue = 0;
+		commit_noinit_state();
 #if WDT_TEST_FINAL_DISABLE
 		const struct device *const wdt = DEVICE_DT_GET(WDT_NODE);
 
