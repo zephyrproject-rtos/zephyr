@@ -498,6 +498,12 @@ static inline void hal_radio_b2b_txen_on_sw_switch(uint8_t compare_reg_index,
 	radio_enable_ppi = HAL_SW_SWITCH_RADIO_ENABLE_PPI(prev_ppi_idx);
 	nrf_radio_subscribe_set(NRF_RADIO, NRF_RADIO_TASK_TXEN, radio_enable_ppi);
 
+	/* An earlier TX to RX switch may have left RXEN subscribed to the channel
+	 * that TXEN now uses, e.g. when a scan request is received before a
+	 * chained scan response. Both tasks would then be triggered together.
+	 */
+	nrf_radio_subscribe_clear(NRF_RADIO, NRF_RADIO_TASK_RXEN);
+
 	if (!IS_ENABLED(CONFIG_BT_CTLR_SW_SWITCH_SINGLE_TIMER)) {
 		nrf_timer_subscribe_set(SW_SWITCH_TIMER, NRF_TIMER_TASK_STOP, radio_enable_ppi);
 	}
