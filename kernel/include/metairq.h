@@ -72,7 +72,11 @@ static inline struct k_thread *metairq_preempt_recover(struct k_thread *thread)
 	struct k_thread *mirqp = _current_cpu->metairq_preempted;
 
 	if (mirqp != NULL && (thread == NULL || !thread_is_metairq(thread))) {
-		if (z_is_thread_ready(mirqp)) {
+		/* A record that names _current was made when a MetaIRQ thread
+		 * was selected, and that thread left the run queue before it
+		 * ran: nothing preempted _current.
+		 */
+		if ((mirqp != _current) && z_is_thread_ready(mirqp)) {
 			return mirqp;
 		}
 		_current_cpu->metairq_preempted = NULL;
