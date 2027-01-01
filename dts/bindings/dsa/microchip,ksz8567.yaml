@@ -1,0 +1,85 @@
+# SPDX-FileCopyrightText: 2026 Basalte bv
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Microchip KSZ8567 7-port 10/100 Ethernet switch, managed through SPI.
+
+  The ports are child nodes with the "zephyr,dsa-port" compatible, numbered
+  from 0: ports 0 to 4 have an integrated PHY, ports 5 and 6 a MAC interface
+  (RGMII, MII or RMII), one of which connects to the Ethernet controller of
+  the host.
+
+  The integrated PHYs are on the MDIO bus the "mdio" child node describes,
+  at the address of their port number. The MAC interface of a port is set up
+  for its phy-connection-type, and left as the configuration straps set it
+  for a port without one. The direction of the reference clock of an RMII
+  interface is always the one of the configuration strap.
+
+compatible: "microchip,ksz8567"
+
+include: [dsa.yaml, spi-device.yaml]
+
+properties:
+  reset-gpios:
+    type: phandle-array
+    description: |
+      GPIO connected to the RESET_N pin, which is active low. Without it the
+      switch is reset through a register.
+
+  microchip,synclko-disable:
+    type: boolean
+    description: Disable the clock output on the SYNCLKO pin.
+
+  microchip,avddh-microvolt:
+    type: int
+    required: true
+    enum:
+      - 2500000
+      - 3300000
+    description: |
+      Voltage of the AVDDH supply of the transceivers, which the settings of
+      their transmitters depend on.
+
+examples:
+  - |
+    &spi1 {
+        switch@0 {
+            compatible = "microchip,ksz8567";
+            reg = <0>;
+            spi-max-frequency = <25000000>;
+            spi-cpol;
+            spi-cpha;
+            reset-gpios = <&gpio1 4 GPIO_ACTIVE_LOW>;
+            microchip,avddh-microvolt = <2500000>;
+            #address-cells = <1>;
+            #size-cells = <0>;
+
+            port@0 {
+                compatible = "zephyr,dsa-port";
+                reg = <0>;
+                phy-handle = <&switch_phy0>;
+                phy-connection-type = "internal";
+                zephyr,random-mac-address;
+            };
+
+            port@5 {
+                compatible = "zephyr,dsa-port";
+                reg = <5>;
+                ethernet = <&mac>;
+                phy-connection-type = "rmii";
+            };
+
+            mdio {
+                compatible = "microchip,ksz9477-mdio";
+                #address-cells = <1>;
+                #size-cells = <0>;
+
+                switch_phy0: ethernet-phy@0 {
+                    compatible = "ethernet-phy";
+                    reg = <0>;
+                    default-speeds = "10BASE Half-Duplex", "10BASE Full-Duplex",
+                                     "100BASE Half-Duplex", "100BASE Full-Duplex";
+                };
+            };
+        };
+    };
