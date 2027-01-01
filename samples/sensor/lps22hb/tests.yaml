@@ -1,5 +1,5 @@
 sample:
-  name: LPS22HB Temperature and Humidity Monitor
+  name: LPS22HB Temperature and Pressure Sensor
 tests:
   sample.sensor.lps22hb:
     harness: console
@@ -11,6 +11,6 @@ tests:
       type: multi_line
       ordered: true
       regex:
-        - "Temperature: (.*)"
-        - "Relative Humidity: (.*)"
+        - 'Pressure:-?[0-9]+\.[0-9] kPa$'
+        - 'Temperature:-?[0-9]+\.[0-9] C$'
       fixture: fixture_i2c_lps22hb
