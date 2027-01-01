@@ -142,6 +142,7 @@ static int sys_hashmap_oa_lp_rehash(struct sys_hashmap *map, bool grow)
 	}
 
 	data->size = 0;
+	data->n_tombstones = 0;
 	data->buckets = new_buckets;
 	data->n_buckets = new_n_buckets;
 

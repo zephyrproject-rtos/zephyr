@@ -80,6 +80,26 @@ ZTEST(hash_map, test_insert_replacement_after_collision_remove)
 	sys_hashmap_clear(&collision_map, NULL, NULL);
 }
 
+ZTEST(hash_map, test_insert_after_remove_all)
+{
+	size_t n_buckets = 0;
+
+	for (size_t round = 0; round < 4; ++round) {
+		for (uint64_t key = 0; key < 10; ++key) {
+			zassert_equal(sys_hashmap_insert(&map, key, key, NULL), 1);
+		}
+
+		if (round == 0) {
+			n_buckets = sys_hashmap_num_buckets(&map);
+		}
+		zassert_equal(sys_hashmap_num_buckets(&map), n_buckets);
+
+		for (uint64_t key = 0; key < 10; ++key) {
+			zassert_true(sys_hashmap_remove(&map, key, NULL));
+		}
+	}
+}
+
 ZTEST(hash_map, test_insert_no_replacement)
 {
 	zassert_true(sys_hashmap_is_empty(&map));
