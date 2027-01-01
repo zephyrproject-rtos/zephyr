@@ -1,0 +1,10 @@
+// Copyright (c) 2026 Baochip contributors
+// SPDX-License-Identifier: Apache-2.0
+//
+// The Dabao evaluation board: a bao1x, whose UART2 is on the header
+
+using "./bao1x.repl"
+
+// boot1 leaves FCLK, the clock of the BIO, at the frequency of ACLK
+bio:
+    frequency: 350000000
