@@ -1,0 +1,5 @@
+# Copyright (c) 2026 Chingbin Li
+# SPDX-License-Identifier: Apache-2.0
+
+socs:
+  - name: e203
