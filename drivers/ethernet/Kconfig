@@ -60,6 +60,7 @@ config ETH_NIC_MODEL_ONBOARD
 rsource "Kconfig.adin1140"
 rsource "Kconfig.adin2111"
 rsource "Kconfig.bcmgenet"
+rsource "Kconfig.ch390"
 rsource "Kconfig.cyclonev"
 rsource "Kconfig.dm9051"
 rsource "Kconfig.e1000"
