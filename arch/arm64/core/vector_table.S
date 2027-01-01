@@ -181,7 +181,9 @@ SECTION_SUBSEC_FUNC(exc_vector_table,_vector_table_section,_vector_table)
 
 	/* Current EL with SP0 / FIQ */
 	.align 7
-	b 	.
+	z_arm64_enter_exc x0, x1, el1
+	b	z_arm64_fiq
+	.cfi_endproc
 
 	/* Current EL with SP0 / SError */
 	.align 7
@@ -207,7 +209,9 @@ SECTION_SUBSEC_FUNC(exc_vector_table,_vector_table_section,_vector_table)
 
 	/* Current EL with SPx / FIQ */
 	.align 7
-	b	.
+	z_arm64_enter_exc x0, x1, el1
+	b	z_arm64_fiq
+	.cfi_endproc
 
 	/* Current EL with SPx / SError */
 	.align 7
@@ -233,7 +237,9 @@ SECTION_SUBSEC_FUNC(exc_vector_table,_vector_table_section,_vector_table)
 
 	/* Lower EL using AArch64 / FIQ */
 	.align 7
-	b	.
+	z_arm64_enter_exc x0, x1, el0
+	b	z_arm64_fiq
+	.cfi_endproc
 
 	/* Lower EL using AArch64 / SError */
 	.align 7
@@ -305,6 +311,37 @@ SECTION_FUNC(TEXT, z_arm64_serror)
 
 	mov	x1, sp
 	mov	x0, #0 /* K_ERR_CPU_EXCEPTION */
+
+	bl	z_arm64_fatal_error
+	/* Return here only in case of recoverable error */
+	.cfi_endproc
+	b	z_arm64_exit_exc
+
+GTEXT(z_arm64_fiq)
+SECTION_FUNC(TEXT, z_arm64_fiq)
+	/*
+	 * CFI: entered from vector stub with SP at struct arch_esf.
+	 * Describe it so GDB can unwind (e.g. from z_arm64_fatal_error).
+	 */
+	.cfi_sections .debug_frame
+	.cfi_startproc
+	.cfi_def_cfa sp, ___esf_t_SIZEOF
+	.cfi_offset 30, (___esf_t_spsr_elr_OFFSET + 8 - ___esf_t_SIZEOF)
+#ifdef CONFIG_FRAME_POINTER
+	.cfi_offset 29, (___esf_t_fp_OFFSET - ___esf_t_SIZEOF)
+#endif
+
+#ifdef CONFIG_EXTRA_EXCEPTION_INFO
+	z_arm64_save_exception_info sp
+#endif
+
+	/*
+	 * FIQ does not update ESR_ELx or FAR_ELx. Passing K_ERR_SPURIOUS_IRQ
+	 * makes arm64_fatal_error() skip reading those stale registers while
+	 * still dumping the saved frame via esf_fatal_error().
+	 */
+	mov	x1, sp
+	mov	x0, #1 /* K_ERR_SPURIOUS_IRQ */
 
 	bl	z_arm64_fatal_error
 	/* Return here only in case of recoverable error */
