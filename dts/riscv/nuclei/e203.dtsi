@@ -1,0 +1,137 @@
+/*
+ * Copyright (c) 2026 Chingbin Li <liqb365@163.com>
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	cpus {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		cpu@0 {
+			compatible = "nuclei,e203", "riscv";
+			reg = <0>;
+			device_type = "cpu";
+			riscv,isa-base = "rv32i";
+			riscv,isa-extensions = "i", "e", "m", "a", "c";
+			status = "okay";
+
+			cpu0_intc: interrupt-controller {
+				compatible = "riscv,cpu-intc";
+				#address-cells = <0>;
+				#interrupt-cells = <1>;
+				interrupt-controller;
+			};
+		};
+	};
+
+	soc {
+		compatible = "simple-bus";
+		ranges;
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		clint: clint@2000000 {
+			compatible = "sifive,clint0";
+			reg = <0x2000000 0x10000>;
+			interrupts-extended = <&cpu0_intc 3 &cpu0_intc 7>;
+		};
+
+		mtimer: timer@200bff8 {
+			compatible = "riscv,machine-timer";
+			reg = <0x200bff8 0x8 0x2004000 0x8>;
+			interrupts-extended = <&cpu0_intc 7>;
+			reg-names = "mtime", "mtimecmp";
+		};
+
+		plic: interrupt-controller@c000000 {
+			compatible = "sifive,plic-1.0.0";
+			reg = <0xc000000 0x4000000>;
+			#address-cells = <0>;
+			#interrupt-cells = <2>;
+			interrupts-extended = <&cpu0_intc 11>;
+			interrupt-controller;
+			riscv,max-priority = <7>;
+			riscv,ndev = <16>;
+		};
+
+		gpioa: gpio@10012000 {
+			compatible = "nuclei,e203-gpio";
+			reg = <0x10012000 0x1000>;
+			ranges;
+			gpio-controller;
+			interrupt-parent = <&plic>;
+			interrupts = <15 7>;
+			ngpios = <32>;
+			#gpio-cells = <2>;
+
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			pinctrla: pinctrl@1001201c {
+				compatible = "nuclei,e203-pinctrl";
+				reg = <0x1001201c 0x4>;
+			};
+		};
+
+		uart0: uart@10013000 {
+			compatible = "nuclei,e203-uart";
+			reg = <0x10013000 0x1000>;
+			interrupts = <3 1>;
+			interrupt-parent = <&plic>;
+			clock-frequency = <0x1000000>;
+			current-speed = <115200>;
+			reg-shift = <2>;
+		};
+
+		uart1: uart@10023000 {
+			compatible = "nuclei,e203-uart";
+			reg = <0x10023000 0x1000>;
+			interrupts = <4 1>;
+			interrupt-parent = <&plic>;
+			clock-frequency = <0x1000000>;
+			current-speed = <115200>;
+			reg-shift = <2>;
+		};
+
+		uart2: uart@10033000 {
+			compatible = "nuclei,e203-uart";
+			reg = <0x10033000 0x1000>;
+			interrupts = <5 1>;
+			interrupt-parent = <&plic>;
+			clock-frequency = <0x1000000>;
+			current-speed = <115200>;
+			reg-shift = <2>;
+		};
+
+		gpiob: gpio@10040000 {
+			compatible = "nuclei,e203-gpio";
+			reg = <0x10040000 0x1000>;
+			ranges;
+			gpio-controller;
+			interrupt-parent = <&plic>;
+			interrupts = <16 1>;
+			ngpios = <32>;
+			#gpio-cells = <2>;
+
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			pinctrlb: pinctrl@1004001c {
+				compatible = "nuclei,e203-pinctrl";
+				reg = <0x1004001c 0x4>;
+			};
+		};
+
+		ram0: memory@80000000 {
+			reg = <0x80000000 0x10000>;
+			device_type = "memory";
+		};
+
+		ram1: memory@90000000 {
+			reg = <0x90000000 0x10000>;
+			device_type = "memory";
+		};
+	};
+};
