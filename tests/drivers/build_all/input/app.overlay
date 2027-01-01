@@ -422,6 +422,10 @@
 
 			usb_kb {
 				compatible = "wch,ch9350l";
+				kb-codemap = <4 INPUT_KEY_Q
+					      5 INPUT_KEY_B>;
+				mouse-codemap = <1 INPUT_BTN_LEFT
+						 2 INPUT_BTN_RIGHT>;
 				status = "okay";
 			};
 
