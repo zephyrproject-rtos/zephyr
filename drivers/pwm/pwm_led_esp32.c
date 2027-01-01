@@ -426,9 +426,8 @@ static int pwm_led_esp32_set_cycles(const struct device *dev, uint32_t channel_i
 
 	/* Update PWM duty  */
 
-	double duty_cycle = (double)pulse_cycles / (double)period_cycles;
-
-	channel->duty_val = (uint32_t)((double)(1 << channel->resolution) * duty_cycle);
+	channel->duty_val =
+		(uint32_t)(((uint64_t)pulse_cycles << channel->resolution) / period_cycles);
 
 	pwm_led_esp32_duty_set(dev, channel);
 
