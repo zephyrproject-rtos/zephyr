@@ -59,6 +59,9 @@ config ARM64
 	bool
 	select ARCH_IS_SET
 	select ARCH_HAS_LLEXT_ET_DYN
+	select ARCH_HAS_SIGNAL_FAULT if USERSPACE
+	select ARCH_HAS_SIGNAL_RESTART if USERSPACE
+	select ARCH_HAS_SIGNAL_KILL if USERSPACE
 	select 64BIT
 	select ARCH_HAS_FWARGS_HANDLER_HOOK
 	select ARCH_SUPPORTS_COREDUMP
@@ -118,6 +121,9 @@ config SPARC
 
 config X86
 	bool
+	select ARCH_HAS_SIGNAL_FAULT if USERSPACE
+	select ARCH_HAS_SIGNAL_RESTART if USERSPACE
+	select ARCH_HAS_SIGNAL_KILL if USERSPACE
 	select ARCH_IS_SET
 	select ARCH_HAS_LLEXT_ET_DYN
 	select ATOMIC_OPERATIONS_BUILTIN
@@ -151,6 +157,9 @@ config X86
 
 config RISCV
 	bool
+	select ARCH_HAS_SIGNAL_FAULT if USERSPACE
+	select ARCH_HAS_SIGNAL_RESTART if USERSPACE
+	select ARCH_HAS_SIGNAL_KILL if USERSPACE
 	select ARCH_IS_SET
 	select ARCH_HAS_LLEXT_ET_DYN
 	select ATOMIC_OPERATIONS_C if (!RISCV_ISA_EXT_A && !ATOMIC_OPERATIONS_ARCH)
@@ -1124,6 +1133,29 @@ config ARCH_HAS_THREAD_PRIV_STACK_SPACE_GET
 
 config ARCH_HAS_HW_SHADOW_STACK
 	bool
+
+config ARCH_SUPPORTS_USERSPACE_SIGNALS
+	bool
+	help
+	  Enabled when the architecture supports userspace signal handling.
+
+config ARCH_HAS_SIGNAL_FAULT
+	bool
+	help
+	  The architecture classifies a fault taken in user mode as a signal and
+	  resumes the thread in z_sig_fault_entry() (see @kconfig{CONFIG_SIGNAL_FAULT}).
+
+config ARCH_HAS_SIGNAL_RESTART
+	bool
+	help
+	  The architecture's arch_sig_restart() makes a user thread issue an interrupted
+	  system call again, so that the call restarts in user mode as it does in kernel mode.
+
+config ARCH_HAS_SIGNAL_KILL
+	bool
+	help
+	  The architecture's interrupt return resumes a user thread that a K_SIG_KILL reached
+	  in z_sig_fault_entry(), so that a thread spinning in user mode ends too.
 
 #
 # Other architecture related options

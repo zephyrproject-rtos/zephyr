@@ -11,10 +11,17 @@
 
 #if defined(_POSIX_C_SOURCE) || defined(__DOXYGEN__)
 
-#define SIGRTMIN 32
+/*
+ * Newlib's <signal.h> defines SIGRTMIN as 32. Match Linux/glibc NPTL layout:
+ * reserve 32 (cancel) and 33, with application RT signals from 34.
+ */
+#undef SIGRTMIN
+#define SIGRTMIN (CONFIG_THREAD_CANCEL_SIGNAL_NUMBER + 2)
 #if defined(_POSIX_REALTIME_SIGNALS) || defined(__DOXYGEN__)
+#undef SIGRTMAX
 #define SIGRTMAX (SIGRTMIN + CONFIG_POSIX_RTSIG_MAX)
 #else
+#undef SIGRTMAX
 #define SIGRTMAX SIGRTMIN
 #endif
 
@@ -40,5 +47,22 @@
 #endif
 
 #endif /* defined(_POSIX_C_SOURCE) || defined(__DOXYGEN__) */
+
+#if defined(_XOPEN_SOURCE) || defined(__DOXYGEN__)
+/*
+ * The context a three-argument handler receives. The interrupted thread's registers are kept
+ * by the kernel, so the machine context is opaque.
+ */
+typedef struct {
+	const void *__context;
+} mcontext_t;
+
+typedef struct ucontext {
+	struct ucontext *uc_link;
+	sigset_t uc_sigmask;
+	stack_t uc_stack;
+	mcontext_t uc_mcontext;
+} ucontext_t;
+#endif /* defined(_XOPEN_SOURCE) || defined(__DOXYGEN__) */
 
 #endif /* ZEPHYR_LIB_LIBC_NEWLIB_INCLUDE_SIGNAL_H_ */

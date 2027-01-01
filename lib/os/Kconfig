@@ -215,6 +215,16 @@ config BOOT_FDT
 	  Enable helpers for validating and copying boot firmware device tree
 	  blobs into caller-owned storage.
 
+config SYS_CLOCK_NANOSLEEP_RESTART
+	bool "Restart sys_clock_nanosleep() after a handler"
+	depends on SIGNAL
+	default y
+	help
+	  A sys_clock_nanosleep() a caught signal interrupts restarts when its
+	  handler, installed with K_SIG_SA_RESTART, returns, and keeps its original
+	  deadline. Disabled, it fails with -EINTR after any handler, as it always
+	  does when called with SYS_TIMER_NO_RESTART.
+
 rsource "Kconfig.atomics"
 rsource "Kconfig.cbprintf"
 rsource "zvfs/Kconfig"

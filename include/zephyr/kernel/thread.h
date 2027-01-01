@@ -11,6 +11,10 @@
 #include <zephyr/kernel/mm/demand_paging.h>
 #endif /* CONFIG_DEMAND_PAGING_THREAD_STATS */
 
+#ifdef CONFIG_SIGNAL
+#include <zephyr/kernel/signal.h>
+#endif /* CONFIG_SIGNAL */
+
 #include <zephyr/kernel/stats.h>
 #include <zephyr/arch/arch_interface.h>
 
@@ -58,6 +62,11 @@ struct _thread_base {
 
 	/* user facing 'thread options'; values defined in include/zephyr/kernel.h */
 	uint16_t user_options;
+
+#ifdef CONFIG_THREAD_DETACH
+	/* written under the scheduler lock: user_options is its own thread's to change */
+	bool detached;
+#endif /* CONFIG_THREAD_DETACH */
 
 	/*
 	 * scheduler lock count and thread priority
@@ -131,6 +140,32 @@ struct _thread_base {
 #ifdef CONFIG_SCHED_THREAD_USAGE
 	struct k_cycle_stats  usage;   /* Track thread usage statistics */
 #endif /* CONFIG_SCHED_THREAD_USAGE */
+
+#ifdef CONFIG_SYSCALL_RETURN_HOOK
+	struct k_sig_ctx sig;
+#endif
+
+#ifdef CONFIG_THREAD_RESULT
+       /** Thread result or return value */
+	atomic_t result;
+#endif
+
+#ifdef CONFIG_THREAD_CANCEL
+       /** Sticky cancellation request pending actuation */
+	atomic_t cancel_pending;
+       /** Actuate the pending request on the next return from a system call */
+	atomic_t cancel_armed;
+#endif
+
+#ifdef CONFIG_THREAD_CLEANUP
+       /** Cleanup handlers */
+	sys_slist_t cleanup;
+#endif
+
+#ifdef CONFIG_THREAD_SPECIFIC_STORAGE
+       /** Thread-specific storage keys */
+	sys_dlist_t key_list;
+#endif
 };
 
 typedef struct _thread_base _thread_base_t;
@@ -414,5 +449,7 @@ struct k_thread {
 
 typedef struct k_thread _thread_t;
 typedef struct k_thread *k_tid_t;
+/** @brief Process handle: the thread handle of the process's thread group leader */
+typedef k_tid_t k_pid_t;
 
 #endif /* ZEPHYR_INCLUDE_KERNEL_THREAD_H_ */
