@@ -368,16 +368,44 @@ static uint32_t sdhc_stm32_convert_block_size(struct sdhc_stm32_data *dev_data)
 	return LOG2(block_size) << SDMMC_DCTRL_DBLOCKSIZE_Pos;
 }
 
+static uint32_t sdhc_stm32_get_data_error(SDMMC_TypeDef *instance)
+{
+	uint32_t err = SDMMC_ERROR_NONE;
+
+	if (__SDMMC_GET_FLAG(instance, SDMMC_FLAG_DCRCFAIL)) {
+		err |= SDMMC_ERROR_DATA_CRC_FAIL;
+	}
+	if (__SDMMC_GET_FLAG(instance, SDMMC_FLAG_DTIMEOUT)) {
+		err |= SDMMC_ERROR_DATA_TIMEOUT;
+	}
+	if (__SDMMC_GET_FLAG(instance, SDMMC_FLAG_RXOVERR)) {
+		err |= SDMMC_ERROR_RX_OVERRUN;
+	}
+	if (__SDMMC_GET_FLAG(instance, SDMMC_FLAG_TXUNDERR)) {
+		err |= SDMMC_ERROR_TX_UNDERRUN;
+	}
+
+	return err;
+}
+
+static int sdhc_stm32_error_to_errno(uint32_t errorcode)
+{
+	if ((errorcode & (SDMMC_ERROR_DATA_TIMEOUT | SDMMC_ERROR_TIMEOUT)) != 0U) {
+		return -ETIMEDOUT;
+	}
+	if ((errorcode & SDMMC_ERROR_DATA_CRC_FAIL) != 0U) {
+		return -EILSEQ;
+	}
+
+	return -EIO;
+}
+
 static int sdhc_stm32_handle_data_error(SDMMC_TypeDef *instance, uint32_t errorcode,
 					struct sdhc_stm32_data *data)
 {
 	__SDMMC_CLEAR_FLAG(instance, SDMMC_STATIC_FLAGS);
 	data->error_code |= errorcode;
-	if (errorcode == SDMMC_ERROR_DATA_TIMEOUT) {
-		return -ETIMEDOUT;
-	} else {
-		return -EIO;
-	}
+	return sdhc_stm32_error_to_errno(errorcode);
 }
 
 static uint32_t sdhc_stm32_map_resp_type(uint32_t resp_type)
@@ -951,8 +979,8 @@ static int sdhc_stm32_rw_blocks_poll(struct sdhc_stm32_data *dev_data, struct sd
 	}
 
 	/* Check for data transfer errors */
-	errorstate = __SDMMC_GET_FLAG(instance, SDMMC_DATA_ERROR_FLAGS);
-	if (errorstate != 0U) {
+	errorstate = sdhc_stm32_get_data_error(instance);
+	if (errorstate != SDMMC_ERROR_NONE) {
 		/* Return the DPSM to idle and stop a multiple-block transfer */
 		(void)sdhc_stm32_reset_data_path(dev_data, instance, number_of_blocks > 1U);
 		return sdhc_stm32_handle_data_error(instance, errorstate, dev_data);
@@ -1219,8 +1247,8 @@ static int sdhc_stm32_mmc_read_ext_csd(struct sdhc_stm32_data *dev_data, SDMMC_T
 	__SDMMC_CMDTRANS_DISABLE(instance);
 
 	/* Check for data transfer errors */
-	errorstate = __SDMMC_GET_FLAG(instance, SDMMC_DATA_ERROR_FLAGS);
-	if (errorstate != 0U) {
+	errorstate = sdhc_stm32_get_data_error(instance);
+	if (errorstate != SDMMC_ERROR_NONE) {
 		(void)sdhc_stm32_reset_data_path(dev_data, instance, false);
 		return sdhc_stm32_handle_data_error(instance, errorstate, dev_data);
 	}
@@ -1309,7 +1337,7 @@ static int sdhc_stm32_find_scr(struct sdhc_command *cmd, SDMMC_TypeDef *instance
 
 void sdhc_stm32_irq_handler(SDMMC_TypeDef *instance, struct sdhc_stm32_data *dev_data)
 {
-	uint32_t errorcode = __SDMMC_GET_FLAG(instance, SDMMC_DATA_ERROR_FLAGS);
+	uint32_t errorcode = sdhc_stm32_get_data_error(instance);
 	bool data_end = __SDMMC_GET_FLAG(instance, SDMMC_FLAG_DATAEND) != 0U;
 
 	if ((errorcode == 0U) && !data_end) {
@@ -1469,8 +1497,8 @@ static int sdhc_stm32_sdio_rw_extended_poll(struct sdhc_command *cmd, SDMMC_Type
 	__SDMMC_CMDTRANS_DISABLE(instance);
 
 	/* Check for data transfer errors */
-	errorstate = __SDMMC_GET_FLAG(instance, SDMMC_DATA_ERROR_FLAGS);
-	if (errorstate != 0U) {
+	errorstate = sdhc_stm32_get_data_error(instance);
+	if (errorstate != SDMMC_ERROR_NONE) {
 		return sdhc_stm32_handle_data_error(instance, errorstate, dev_data);
 	}
 
