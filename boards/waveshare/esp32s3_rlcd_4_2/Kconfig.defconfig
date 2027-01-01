@@ -32,4 +32,11 @@ configdefault SENSOR
 
 endif # FUEL_GAUGE
 
+if I2S
+
+configdefault REGULATOR
+	default y
+
+endif # I2S
+
 endif # BOARD_ESP32S3_RLCD_4_2_ESP32S3_PROCPU

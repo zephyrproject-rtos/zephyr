@@ -19,6 +19,7 @@
 	aliases {
 		fuel-gauge0 = &fuel_gauge;
 		i2c-0 = &i2c0;
+		i2s-tx0 = &i2s0;
 		uart-0 = &uart0;
 		rtc = &rtc0;
 		sw0 = &button0;
@@ -112,6 +113,13 @@
 			status = "okay";
 		};
 	};
+
+	speaker_pa_en: speaker-pa-en {
+		compatible = "regulator-fixed";
+		regulator-name = "speaker_pa_enable";
+		enable-gpios = <&gpio1 14 GPIO_ACTIVE_HIGH>; /* GPIO46 */
+		regulator-boot-on;
+	};
 };
 
 &flash0 {
@@ -137,6 +145,12 @@
 	pinctrl-names = "default";
 	status = "okay";
 
+	audio_codec: es8311@18 {
+		compatible = "everest,es8311";
+		reg = <0x18>;
+		status = "okay";
+	};
+
 	rtc0: rtc@51 {
 		compatible = "nxp,pcf85063a";
 		reg = <0x51>;
@@ -150,6 +164,12 @@
 		measure-mode = "normal";
 		status = "okay";
 	};
+};
+
+&i2s0 {
+	pinctrl-0 = <&i2s0_default>;
+	pinctrl-names = "default";
+	status = "okay";
 };
 
 &adc0 {
@@ -204,6 +224,10 @@ zephyr_udc0: &usb_otg {
 			status = "okay";
 		};
 	};
+};
+
+&dma {
+	status = "okay";
 };
 
 &trng0 {
