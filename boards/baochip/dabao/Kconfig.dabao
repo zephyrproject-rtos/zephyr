@@ -1,0 +1,9 @@
+# Copyright (c) 2026 Baochip contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config BOARD_DABAO
+	select SOC_BAO1X_VEX if BOARD_DABAO_BAO1X_VEX
+	select SOC_BAO1X_BIO0 if BOARD_DABAO_BAO1X_BIO0
+	select SOC_BAO1X_BIO1 if BOARD_DABAO_BAO1X_BIO1
+	select SOC_BAO1X_BIO2 if BOARD_DABAO_BAO1X_BIO2
+	select SOC_BAO1X_BIO3 if BOARD_DABAO_BAO1X_BIO3
