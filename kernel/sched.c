@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 #include <zephyr/kernel.h>
+#include <zephyr/kernel/internal/critical_section_hooks.h>
 #include <kspinlock.h>
 #include <ksched.h>
 #include <scheduler.h>
@@ -529,6 +530,7 @@ static ALWAYS_INLINE int swap_switch(unsigned int key, bool release_global_lock)
 
 		z_smp_switch_handle_clear(new_thread);
 		z_sched_spinlock_release();
+		z_crit_hook_irq_end(key);
 		arch_switch(newsh, &old_thread->switch_handle);
 	} else {
 		z_sched_spinlock_release();
@@ -537,6 +539,7 @@ static ALWAYS_INLINE int swap_switch(unsigned int key, bool release_global_lock)
 	if (release_global_lock) {
 		irq_unlock(key);
 	} else {
+		z_crit_hook_irq_end(key);
 		arch_irq_unlock(key);
 	}
 

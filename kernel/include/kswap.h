@@ -95,6 +95,7 @@ static inline int z_swap_irqlock(unsigned int key)
 	z_assert_can_swap(key, NULL);
 #endif /* CONFIG_SPIN_VALIDATE */
 
+	z_crit_hook_irq_end(key);
 	ret = arch_swap(key);
 	return ret;
 }
