@@ -1,0 +1,17 @@
+# Copyright (c) 2026 Barron Rulon
+# SPDX-License-Identifier: Apache-2.0
+
+title: UltraChip UC8252 EPD display controller
+
+description: |
+  UltraChip UC8252 monochrome/3-color EPD controller supporting up to
+  128 source x 250 gate resolution (128x250x2-bit SRAM) in single-chip
+  mode. The width and height properties map to TRES hres and vres and
+  must not exceed 128 and 250 respectively.
+
+  Includes ultrachip,uc81xx-common.yaml for shared property definitions
+  and full/partial refresh profile child nodes.
+
+compatible: "ultrachip,uc8252"
+
+include: ultrachip,uc81xx-common.yaml
