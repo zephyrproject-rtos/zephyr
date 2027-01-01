@@ -5,6 +5,7 @@
  */
 
 #include <zephyr/ztest.h>
+#include <zephyr/irq_offload.h>
 #include "test_sched.h"
 
 #ifdef CONFIG_TIMESLICING
@@ -119,6 +120,41 @@ static void slice_perthread_fn(void *a, void *b, void *c)
 		perthread_running = true;
 		k_busy_wait(10);
 	}
+}
+
+/* Slices the busy thread would use if it was never time-sliced */
+#define REARM_SLICES 5
+
+static K_SEM_DEFINE(rearm_sem, 0, 1);
+
+/* Block once, then stay busy for several slices. */
+static void slice_after_pend_fn(void *a, void *b, void *c)
+{
+	ARG_UNUSED(a); ARG_UNUSED(b); ARG_UNUSED(c);
+
+	k_sem_take(&rearm_sem, K_FOREVER);
+	spin_for_ms(REARM_SLICES * SLICE_SIZE_MS);
+}
+
+static void slice_set_flag_fn(void *a, void *b, void *c)
+{
+	ARG_UNUSED(b); ARG_UNUSED(c);
+
+	*(volatile bool *)a = true;
+}
+
+static void slice_pend_fn(void *a, void *b, void *c)
+{
+	ARG_UNUSED(a); ARG_UNUSED(b); ARG_UNUSED(c);
+
+	k_sem_take(&rearm_sem, K_FOREVER);
+}
+
+/* Make a cooperative thread ready and take it back before it can run. */
+static void slice_ready_and_suspend_isr(const void *thread)
+{
+	k_sem_give(&rearm_sem);
+	k_thread_suspend((k_tid_t)thread);
 }
 
 #endif /* CONFIG_TIMESLICING */
@@ -244,6 +280,122 @@ ZTEST(threads_scheduling, test_slice_perthread)
 
 	k_sem_take(&perthread_sem, K_FOREVER);
 	zassert_false(perthread_running, "thread failed to suspend");
+#else
+	ztest_test_skip();
+#endif /* CONFIG_TIMESLICING */
+}
+
+/**
+ * @brief Verify a thread is time-sliced after it has blocked and been woken.
+ *
+ * @details
+ * A thread that blocks and becomes ready again before a tick is announced in
+ * another thread must still give way to a thread of equal priority when its
+ * slice expires.
+ *
+ * Skipped when CONFIG_TIMESLICING is disabled.
+ *
+ * Test steps:
+ * - Enable time slicing and create a thread of the caller's priority.
+ * - Yield so that the thread blocks on a semaphore, then give the semaphore.
+ * - Yield again. The thread now stays busy for several slices.
+ * - Measure how long it takes until the caller runs again.
+ *
+ * Expected result:
+ * - The caller runs again after one slice.
+ *
+ * @ingroup tests_kernel_sched
+ *
+ * @see k_sched_time_slice_set()
+ */
+ZTEST(threads_scheduling_1cpu, test_slice_after_pend)
+{
+#ifdef CONFIG_TIMESLICING
+	int old_prio = k_thread_priority_get(k_current_get());
+	uint64_t start = 0;
+	uint32_t waited;
+
+	k_sem_reset(&rearm_sem);
+	k_sched_time_slice_set(SLICE_SIZE_MS, K_PRIO_PREEMPT(BASE_PRIORITY));
+	k_thread_priority_set(k_current_get(), K_PRIO_PREEMPT(BASE_PRIORITY));
+
+	/* tick align, so that no tick is announced until the thread runs again */
+	k_usleep(1);
+
+	k_thread_create(&t[0], tstacks[0], STACK_SIZE, slice_after_pend_fn,
+			NULL, NULL, NULL, K_PRIO_PREEMPT(BASE_PRIORITY), 0, K_NO_WAIT);
+	k_yield();
+	k_sem_give(&rearm_sem);
+
+	ticks_delta(&start);
+	k_yield();
+	waited = ticks_delta(&start);
+
+	/* test case teardown */
+	k_thread_abort(&t[0]);
+	k_sched_time_slice_set(0, K_PRIO_PREEMPT(0));
+	k_thread_priority_set(k_current_get(), old_prio);
+
+	zassert_true(waited <= SLICE_TICKS + 1, "waited %u ticks, slice is %u", waited,
+		     SLICE_TICKS);
+#else
+	ztest_test_skip();
+#endif /* CONFIG_TIMESLICING */
+}
+
+/**
+ * @brief Verify the running thread keeps its time slice if a thread that was
+ * to preempt it is suspended first.
+ *
+ * @details
+ * An interrupt that makes a cooperative thread ready selects it as the next
+ * thread. If the same interrupt suspends it again, the interrupted thread
+ * continues and must still be time-sliced.
+ *
+ * Skipped when CONFIG_TIMESLICING is disabled.
+ *
+ * Test steps:
+ * - Enable time slicing and create a ready thread of the caller's priority.
+ * - From an interrupt, wake a cooperative thread and suspend it.
+ * - Stay busy for several slices.
+ *
+ * Expected result:
+ * - The thread of equal priority has run in the meantime.
+ *
+ * @ingroup tests_kernel_sched
+ *
+ * @see k_sched_time_slice_set()
+ * @see k_thread_suspend()
+ */
+ZTEST(threads_scheduling_1cpu, test_slice_after_cancelled_preemption)
+{
+#ifdef CONFIG_TIMESLICING
+	int old_prio = k_thread_priority_get(k_current_get());
+	static volatile bool peer_ran;
+	bool sliced;
+
+	peer_ran = false;
+	k_sem_reset(&rearm_sem);
+	k_sched_time_slice_set(SLICE_SIZE_MS, K_PRIO_PREEMPT(BASE_PRIORITY));
+	k_thread_priority_set(k_current_get(), K_PRIO_PREEMPT(BASE_PRIORITY));
+
+	k_thread_create(&t[0], tstacks[0], STACK_SIZE, slice_pend_fn,
+			NULL, NULL, NULL, K_PRIO_COOP(1), 0, K_NO_WAIT);
+	k_thread_create(&t[1], tstacks[1], STACK_SIZE, slice_set_flag_fn,
+			(void *)&peer_ran, NULL, NULL, K_PRIO_PREEMPT(BASE_PRIORITY), 0,
+			K_NO_WAIT);
+
+	irq_offload(slice_ready_and_suspend_isr, &t[0]);
+	spin_for_ms(REARM_SLICES * SLICE_SIZE_MS);
+	sliced = peer_ran;
+
+	/* test case teardown */
+	k_thread_abort(&t[0]);
+	k_thread_abort(&t[1]);
+	k_sched_time_slice_set(0, K_PRIO_PREEMPT(0));
+	k_thread_priority_set(k_current_get(), old_prio);
+
+	zassert_true(sliced, "the running thread lost its time slice");
 #else
 	ztest_test_skip();
 #endif /* CONFIG_TIMESLICING */
