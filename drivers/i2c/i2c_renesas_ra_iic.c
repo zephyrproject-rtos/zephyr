@@ -234,7 +234,8 @@ static int i2c_ra_iic_transfer(const struct device *dev, struct i2c_msg *msgs, u
 
 	i2c_master_addr_mode_t addr_mode = 0;
 
-	if (I2C_MSG_ADDR_10_BITS & data->dev_config) {
+	if (((msgs[0].flags & I2C_MSG_ADDR_10_BITS) != 0U) ||
+	    ((data->dev_config & I2C_ADDR_10_BITS) != 0U)) {
 		addr_mode = I2C_MASTER_ADDR_MODE_10BIT;
 	} else {
 		addr_mode = I2C_MASTER_ADDR_MODE_7BIT;
