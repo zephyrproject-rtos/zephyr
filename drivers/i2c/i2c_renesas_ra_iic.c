@@ -33,6 +33,8 @@ LOG_MODULE_REGISTER(renesas_ra_iic, CONFIG_I2C_LOG_LEVEL);
 
 #define TARGET_TIMEOUT_MS 25U
 
+#define BUS_IDLE_US 100U
+
 struct i2c_ra_iic_config {
 	const struct pinctrl_dev_config *pcfg;
 	const struct device *clock_dev;
@@ -207,6 +209,34 @@ static int i2c_ra_iic_get_config(const struct device *dev, uint32_t *dev_config)
 	return 0;
 }
 
+static void i2c_ra_iic_ctrl_check_bus(struct i2c_ra_iic_data *data)
+{
+	const uint8_t outputs = R_IIC0_ICCR1_SCLO_Msk | R_IIC0_ICCR1_SDAO_Msk;
+	const uint8_t inputs = R_IIC0_ICCR1_SCLI_Msk | R_IIC0_ICCR1_SDAI_Msk;
+	R_IIC0_Type *reg = data->control_ctrl.p_reg;
+
+	for (uint32_t us = 0U; us < BUS_IDLE_US; us++) {
+		uint8_t lines = reg->ICCR1;
+
+		if (reg->ICCR2_b.BBSY == 0U) {
+			return;
+		}
+
+		if ((lines & outputs) != outputs) {
+			break;
+		}
+
+		if ((lines & inputs) != inputs) {
+			/* Another device uses the bus */
+			return;
+		}
+
+		k_busy_wait(1U);
+	}
+
+	(void)R_IIC_MASTER_Abort(&data->control_ctrl);
+}
+
 static int i2c_ra_iic_transfer(const struct device *dev, struct i2c_msg *msgs, uint8_t num_msgs,
 			       uint16_t addr)
 {
@@ -293,6 +323,8 @@ static int i2c_ra_iic_transfer(const struct device *dev, struct i2c_msg *msgs, u
 
 	R_IIC_MASTER_SlaveAddressSet(&data->control_ctrl, addr, addr_mode);
 
+	i2c_ra_iic_ctrl_check_bus(data);
+
 	/* Process input `msgs`. */
 
 	current = msgs;
@@ -364,6 +396,7 @@ static int i2c_ra_iic_transfer(const struct device *dev, struct i2c_msg *msgs, u
 		case I2C_MASTER_EVENT_ABORTED:
 			LOG_ERR("%s: %s failed.", __func__,
 				(first->flags & I2C_MSG_READ) ? "Read" : "Write");
+			i2c_ra_iic_ctrl_check_bus(data);
 			ret = -EIO;
 			goto RELEASE_BUS;
 		case I2C_MASTER_EVENT_RX_COMPLETE:
