@@ -138,7 +138,7 @@ void flag_ipi(uint32_t ipi_mask)
 atomic_val_t ipi_mask_create(struct k_thread *thread)
 {
 	if (!IS_ENABLED(CONFIG_IPI_OPTIMIZE)) {
-		return (CONFIG_MP_MAX_NUM_CPUS > 1) ? IPI_ALL_CPUS_MASK : 0;
+		return (CONFIG_MP_MAX_NUM_CPUS > 1) ? CPU_MASK_ALL : 0;
 	}
 
 	uint32_t  ipi_mask = 0;
@@ -294,9 +294,9 @@ int k_ipi_work_add(struct k_ipi_work *work, uint32_t cpu_bitmask,
 
 	unsigned int cpu_id = _current_cpu->id;
 
-	cpu_bitmask &= (IPI_ALL_CPUS_MASK & ~BIT(cpu_id));
+	cpu_bitmask &= (CPU_MASK_ALL & ~BIT(cpu_id));
 
-	k_event_clear(&work->event, IPI_ALL_CPUS_MASK);
+	k_event_clear(&work->event, CPU_MASK_ALL);
 	work->func = func;
 	work->bitmask = cpu_bitmask;
 

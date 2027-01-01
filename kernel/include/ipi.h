@@ -7,14 +7,13 @@
 #ifndef ZEPHYR_KERNEL_INCLUDE_IPI_H_
 #define ZEPHYR_KERNEL_INCLUDE_IPI_H_
 
-#include <zephyr/kernel.h>
 #include <stdint.h>
+#include <zephyr/kernel.h>
 #include <zephyr/sys/atomic.h>
-
-#define IPI_ALL_CPUS_MASK  (UINT32_MAX >> (32 - CONFIG_MP_MAX_NUM_CPUS))
+#include <ksmp.h>
 
 #define IPI_CPU_MASK(cpu_id)   \
-	(IS_ENABLED(CONFIG_IPI_OPTIMIZE) ? BIT(cpu_id) : IPI_ALL_CPUS_MASK)
+	(IS_ENABLED(CONFIG_IPI_OPTIMIZE) ? BIT(cpu_id) : CPU_MASK_ALL)
 
 
 void z_sched_ipi(void);
