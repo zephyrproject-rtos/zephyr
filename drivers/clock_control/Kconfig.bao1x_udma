@@ -1,0 +1,11 @@
+# Copyright (c) 2026 Baochip contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config CLOCK_CONTROL_BAO1X_UDMA
+	bool "Clock gates of the uDMA peripherals of the bao1x"
+	default y
+	depends on DT_HAS_BAOCHIP_BAO1X_UDMA_CLOCK_ENABLED
+	help
+	  Driver for the register of the uDMA of the Baochip bao1x that gates
+	  the clocks of its UARTs, SPI and I2C controllers and other
+	  peripherals.

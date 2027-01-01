@@ -1,0 +1,10 @@
+# Copyright (c) 2026 Baochip contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config PINCTRL_BAO1X
+	bool "Baochip bao1x pin controller driver"
+	default y
+	depends on DT_HAS_BAOCHIP_BAO1X_PINCTRL_ENABLED
+	help
+	  Driver for the IOX of the Baochip bao1x, which selects the functions
+	  of the pins and hands pins to the BIO.
