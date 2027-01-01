@@ -266,6 +266,8 @@ static int i2c_ra_iic_transfer(const struct device *dev, struct i2c_msg *msgs, u
 	current = msgs;
 
 	while (num_msgs > 0) {
+		const bool restarted = data->control_ctrl.restarted;
+		unsigned int key = 0U;
 		uint32_t len = 0U;
 
 		/* Messages without a restart condition between them are a single transfer */
@@ -278,12 +280,20 @@ static int i2c_ra_iic_transfer(const struct device *dev, struct i2c_msg *msgs, u
 
 		data->ctrl_msg = first;
 
+		if (restarted) {
+			key = irq_lock();
+		}
+
 		if (first->flags & I2C_MSG_READ) {
 			fsp_err = R_IIC_MASTER_Read(&data->control_ctrl, first->buf, len,
 						    num_msgs > 0);
 		} else {
 			fsp_err = R_IIC_MASTER_Write(&data->control_ctrl, first->buf, len,
 						     num_msgs > 0);
+		}
+
+		if (restarted) {
+			irq_unlock(key);
 		}
 
 		if (fsp_err != FSP_SUCCESS) {
@@ -1041,9 +1051,57 @@ static void iic_txi_isr(const struct device *dev)
 	iic_master_txi_isr();
 }
 
+static void iic_tei_isr(const struct device *dev)
+{
+	struct i2c_ra_iic_data *data = dev->data;
+	iic_master_instance_ctrl_t *ctrl = &data->control_ctrl;
+
 #ifdef CONFIG_I2C_TARGET
-#define IIC_TEI_ISR iic_tei_isr
-#define IIC_ERI_ISR iic_eri_isr
+	if (data->target_ctrl.open) {
+		iic_slave_tei_isr();
+		return;
+	}
+#endif /* CONFIG_I2C_TARGET */
+
+	if (ctrl->err || (ctrl->p_reg->ICSR2_b.NACKF == 1U)) {
+		ctrl->p_reg->ICIER_b.TEIE = 0U;
+		FSP_REGISTER_READ(ctrl->p_reg->ICIER);
+		R_BSP_IrqStatusClear(R_FSP_CurrentIrqGet());
+		return;
+	}
+
+	iic_master_tei_isr();
+}
+
+static void iic_eri_isr(const struct device *dev)
+{
+	const uint8_t events = R_IIC0_ICSR2_TMOF_Msk | R_IIC0_ICSR2_AL_Msk |
+			       R_IIC0_ICSR2_START_Msk | R_IIC0_ICSR2_STOP_Msk |
+			       R_IIC0_ICSR2_NACKF_Msk;
+	struct i2c_ra_iic_data *data = dev->data;
+	iic_master_instance_ctrl_t *ctrl = &data->control_ctrl;
+
+#ifdef CONFIG_I2C_TARGET
+	if (data->target_ctrl.open) {
+		if (data->target_ctrl.p_reg->ICSR2_b.STOP == 1) {
+			data->transaction_completed = true;
+		}
+		iic_slave_eri_isr();
+		return;
+	}
+#endif /* CONFIG_I2C_TARGET */
+
+	if (!ctrl->restarted && ((ctrl->p_reg->ICSR2 & events) == R_IIC0_ICSR2_START_Msk)) {
+		ctrl->p_reg->ICSR2 = (uint8_t)~R_IIC0_ICSR2_START_Msk;
+		FSP_REGISTER_READ(ctrl->p_reg->ICSR2);
+		R_BSP_IrqStatusClear(R_FSP_CurrentIrqGet());
+		return;
+	}
+
+	iic_master_eri_isr();
+}
+
+#ifdef CONFIG_I2C_TARGET
 #define TARGET_FCONFIG_DEFAULT(index)                                                              \
 	.target_fconfig =                                                                          \
 		{                                                                                  \
@@ -1070,34 +1128,7 @@ static void iic_txi_isr(const struct device *dev)
 			},                                                                         \
 	},
 
-void iic_tei_isr(const struct device *dev)
-{
-	struct i2c_ra_iic_data *data = dev->data;
-
-	if (data->target_ctrl.open) {
-		iic_slave_tei_isr();
-	} else {
-		iic_master_tei_isr();
-	}
-}
-
-void iic_eri_isr(const struct device *dev)
-{
-	struct i2c_ra_iic_data *data = dev->data;
-
-	if (data->target_ctrl.open) {
-		if (data->target_ctrl.p_reg->ICSR2_b.STOP == 1) {
-			data->transaction_completed = true;
-		}
-		iic_slave_eri_isr();
-	} else {
-		iic_master_eri_isr();
-	}
-}
-
 #else /* !CONFIG_I2C_TARGET */
-#define IIC_TEI_ISR iic_master_tei_isr
-#define IIC_ERI_ISR iic_master_eri_isr
 #define TARGET_FCONFIG_DEFAULT(index)
 #endif /* CONFIG_I2C_TARGET */
 
@@ -1129,10 +1160,10 @@ void iic_eri_isr(const struct device *dev)
 			    DT_INST_IRQ_BY_NAME(index, txi, priority), iic_txi_isr,                \
 			    DEVICE_DT_INST_GET(index), 0);                                         \
 		IRQ_CONNECT(DT_INST_IRQ_BY_NAME(index, tei, irq),                                  \
-			    DT_INST_IRQ_BY_NAME(index, tei, priority), IIC_TEI_ISR,                \
+			    DT_INST_IRQ_BY_NAME(index, tei, priority), iic_tei_isr,                \
 			    DEVICE_DT_INST_GET(index), 0);                                         \
 		IRQ_CONNECT(DT_INST_IRQ_BY_NAME(index, eri, irq),                                  \
-			    DT_INST_IRQ_BY_NAME(index, eri, priority), IIC_ERI_ISR,                \
+			    DT_INST_IRQ_BY_NAME(index, eri, priority), iic_eri_isr,                \
 			    DEVICE_DT_INST_GET(index), 0);                                         \
                                                                                                    \
 		irq_enable(DT_INST_IRQ_BY_NAME(index, rxi, irq));                                  \
