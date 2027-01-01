@@ -34,7 +34,7 @@ LOG_MODULE_REGISTER(uc81xx, CONFIG_DISPLAY_LOG_LEVEL);
 #define UC8253_GRAY_LEVELS              4U
 
 struct uc81xx_dt_array {
-	uint8_t *data;
+	const uint8_t *data;
 	uint8_t len;
 };
 
@@ -1119,10 +1119,10 @@ static DEVICE_API(display, uc81xx_driver_api) = {
 };
 
 #define UC81XX_MAKE_ARRAY_OPT(n, p)					\
-	static uint8_t data_ ## n ## _ ## p[] = DT_PROP_OR(n, p, {})
+	static const uint8_t data_ ## n ## _ ## p[] = DT_PROP_OR(n, p, {})
 
 #define UC81XX_MAKE_ARRAY(n, p)						\
-	static uint8_t data_ ## n ## _ ## p[] = DT_PROP(n, p)
+	static const uint8_t data_ ## n ## _ ## p[] = DT_PROP(n, p)
 
 #define UC81XX_ASSIGN_ARRAY(n, p)					\
 	{								\
