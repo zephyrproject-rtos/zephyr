@@ -248,10 +248,10 @@
 #define LTC4286_ADC_RSENSE_MILI_TO_MICRO_OHMS 1000UL     /* 10^3 */
 #define LTC4286_ADC_IOUT_FACTOR               9765625UL  /* (Rsense scaling)/1024 = 0.9765625 */
 #define LTC4286_ADC_IOUT_SCALE                10000000UL /* 10^7 */
-#define LTC4286_ADC_PIN_100V_FACTOR           1UL        /* (Rsense scaling) * 10^-4 = 0.1 */
-#define LTC4286_ADC_PIN_100V_SCALE            10UL       /* 10^1 */
-#define LTC4286_ADC_PIN_25V_FACTOR            25UL       /* (Rsense scaling)/4 * 10^-4 = 0.025 */
-#define LTC4286_ADC_PIN_25V_SCALE             1000UL     /* 10^3 */
+#define LTC4286_ADC_PIN_100V_FACTOR           100UL      /* 10^6 (uohm/ohm) * 10^-4 = 100 */
+#define LTC4286_ADC_PIN_100V_SCALE            1UL        /* 10^0 */
+#define LTC4286_ADC_PIN_25V_FACTOR            25UL       /* 10^6 (uohm/ohm) * 10^-4 / 4 = 25 */
+#define LTC4286_ADC_PIN_25V_SCALE             1UL        /* 10^0 */
 
 #ifdef CONFIG_LTC4286_TRIGGER
 enum ltc4286_trig_idx {

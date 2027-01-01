@@ -20,4 +20,12 @@
 		rsense-uohms = <10000>;
 		status = "okay";
 	};
+
+	ltc4286_vrange_test: ltc4286@41 {
+		compatible = "adi,ltc4286";
+		reg = <0x41>;
+		rsense-uohms = <10000>;
+		vrange-select;
+		status = "okay";
+	};
 };
