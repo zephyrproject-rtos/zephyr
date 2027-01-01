@@ -97,6 +97,7 @@ static int ili2132a_init(const struct device *dev)
 	}
 
 	data->dev = dev;
+	k_work_init(&data->work, ili2132a_work_handler);
 
 	ret = gpio_pin_configure_dt(&dev_cfg->irq, GPIO_INPUT);
 	if (ret < 0) {
@@ -127,8 +128,6 @@ static int ili2132a_init(const struct device *dev)
 		LOG_ERR("Could not configure interrupt");
 		return ret;
 	}
-
-	k_work_init(&data->work, ili2132a_work_handler);
 
 	return 0;
 }
