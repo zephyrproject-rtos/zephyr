@@ -101,6 +101,228 @@ struct net_if *eth_bridge_get_by_index(int index)
 	return net_if_get_by_index(index);
 }
 
+#if defined(CONFIG_NET_ETHERNET_BRIDGE_HW_OFFLOAD)
+/* Tell the device of a port which bridge the port is in, NULL for none */
+static int bridge_port_hw_config(struct net_if *iface, struct net_if *br)
+{
+	const struct device *dev = net_if_get_device(iface);
+	const struct ethernet_driver_api *api = dev->api;
+	struct ethernet_config config = {
+		.bridge = br,
+	};
+
+	if (api->set_config == NULL) {
+		return -ENOTSUP;
+	}
+
+	return api->set_config(dev, iface, ETHERNET_CONFIG_TYPE_BRIDGE_PORT, &config);
+}
+
+/* What the device of a port forwards in hardware for: the same value for the
+ * ports it forwards between, and NULL when it does not tell.
+ */
+static const void *bridge_port_hw_domain_get(struct net_if *iface)
+{
+	struct ethernet_config config = {
+		.bridge_hw_domain = NULL,
+	};
+
+	if (net_eth_get_hw_config(iface, ETHERNET_CONFIG_TYPE_BRIDGE_HW_DOMAIN, &config) != 0) {
+		return NULL;
+	}
+
+	return config.bridge_hw_domain;
+}
+
+/* Whether the device of a port forwards for it when it is given a bridge */
+static bool bridge_port_hw_can_forward(struct eth_bridge_port *port)
+{
+	return (net_eth_get_hw_capabilities(port->iface) & ETHERNET_HW_BRIDGE_OFFLOAD) != 0;
+}
+
+static inline bool bridge_port_is_hw_forwarding(struct eth_bridge_port *port)
+{
+	return atomic_ptr_get(&port->hw_domain) != NULL;
+}
+
+/* The device of the port no longer forwards for it. Returns true if it did. */
+static bool bridge_port_hw_forwarding_clear(struct eth_bridge_port *port)
+{
+	return atomic_ptr_set(&port->hw_domain, NULL) != NULL;
+}
+
+/* A device may forward between its ports in a bridge only while the bridge
+ * itself would, and the way the bridge would. So not while the bridge is
+ * down, and not while its FDB has entries set by the user, which the device
+ * knows nothing of.
+ */
+static bool bridge_hw_forwarding_allowed(struct eth_bridge_iface_context *ctx)
+{
+	if (!ctx->status) {
+		return false;
+	}
+
+	if (IS_ENABLED(CONFIG_NET_ETHERNET_BRIDGE_FDB)) {
+		return !eth_bridge_fdb_has_static(ctx->iface);
+	}
+
+	return true;
+}
+
+/* The bridge forwards to and from a port in the forwarding state only, and a
+ * device forwards whatever the state the bridge has for a port. A device that
+ * takes the states of its ports itself applies them to its own forwarding.
+ */
+static bool bridge_port_hw_forwarding_allowed(struct eth_bridge_port *port)
+{
+	if (atomic_get(&port->state) == ETH_BRIDGE_PORT_STATE_FORWARDING) {
+		return true;
+	}
+
+	return (net_eth_get_hw_capabilities(port->iface) & ETHERNET_HW_STP_PORT_STATE) != 0;
+}
+
+/* Called with the bridge lock held, so that what the bridge allows is still
+ * what it allowed when the last device has been told
+ */
+static void bridge_ports_hw_forwarding_set(struct eth_bridge_iface_context *ctx)
+{
+	bool bridge_allowed = bridge_hw_forwarding_allowed(ctx);
+	void *hw_domain;
+
+	ARRAY_FOR_EACH_PTR(ctx->ports, port) {
+		bool allowed;
+
+		if (port->iface == NULL) {
+			continue;
+		}
+
+		allowed = bridge_allowed && bridge_port_hw_forwarding_allowed(port);
+		if (bridge_port_is_hw_forwarding(port) == allowed) {
+			continue;
+		}
+
+		if (!allowed) {
+			/* The bridge forwards again before the device stops */
+			(void)bridge_port_hw_forwarding_clear(port);
+			(void)bridge_port_hw_config(port->iface, NULL);
+			continue;
+		}
+
+		if (!bridge_port_hw_can_forward(port) ||
+		    bridge_port_hw_config(port->iface, ctx->iface) != 0) {
+			/* The device does not forward: bridged in software */
+			continue;
+		}
+
+		hw_domain = (void *)bridge_port_hw_domain_get(port->iface);
+		if (hw_domain == NULL) {
+			/* Between which ports it forwards is not known, so the
+			 * bridge cannot leave any frame to it
+			 */
+			NET_WARN("iface %d forwards in hardware without a domain",
+				 net_if_get_by_iface(port->iface));
+			(void)bridge_port_hw_config(port->iface, NULL);
+			continue;
+		}
+
+		(void)atomic_ptr_set(&port->hw_domain, hw_domain);
+
+		/* The device learns for this port from now on */
+		if (IS_ENABLED(CONFIG_NET_ETHERNET_BRIDGE_FDB)) {
+			eth_bridge_fdb_flush(ctx->iface, port->iface, true);
+		}
+	}
+}
+
+bool eth_bridge_port_is_hw_forwarding(struct net_if *iface)
+{
+	struct ethernet_context *eth_ctx = net_if_l2_data(iface);
+	struct eth_bridge_iface_context *ctx;
+
+	if (eth_ctx->bridge == NULL) {
+		return false;
+	}
+
+	ctx = net_if_get_device(eth_ctx->bridge)->data;
+
+	return bridge_port_is_hw_forwarding(&ctx->ports[eth_ctx->bridge_port]);
+}
+
+bool eth_bridge_port_hw_forwards(struct net_if *from, struct net_if *to)
+{
+	struct ethernet_context *eth_ctx_from;
+	struct ethernet_context *eth_ctx_to;
+	struct eth_bridge_iface_context *ctx;
+	void *hw_domain;
+
+	/* A frame of the bridge interface itself has no port it came from */
+	if (from == NULL || net_if_l2(from) != &NET_L2_GET_NAME(ETHERNET)) {
+		return false;
+	}
+
+	eth_ctx_from = net_if_l2_data(from);
+	eth_ctx_to = net_if_l2_data(to);
+
+	if (eth_ctx_from->bridge == NULL || eth_ctx_from->bridge != eth_ctx_to->bridge) {
+		return false;
+	}
+
+	ctx = net_if_get_device(eth_ctx_from->bridge)->data;
+
+	/* Ports that one device forwards between, in the same bridge */
+	hw_domain = atomic_ptr_get(&ctx->ports[eth_ctx_from->bridge_port].hw_domain);
+
+	return hw_domain != NULL &&
+	       hw_domain == atomic_ptr_get(&ctx->ports[eth_ctx_to->bridge_port].hw_domain);
+}
+#else
+static int bridge_port_hw_config(struct net_if *iface, struct net_if *br)
+{
+	ARG_UNUSED(iface);
+	ARG_UNUSED(br);
+
+	return -ENOTSUP;
+}
+
+static bool bridge_port_hw_forwarding_clear(struct eth_bridge_port *port)
+{
+	ARG_UNUSED(port);
+
+	return false;
+}
+
+static void bridge_ports_hw_forwarding_set(struct eth_bridge_iface_context *ctx)
+{
+	ARG_UNUSED(ctx);
+}
+#endif /* CONFIG_NET_ETHERNET_BRIDGE_HW_OFFLOAD */
+
+static void bridge_hw_forwarding_update(struct eth_bridge_iface_context *ctx)
+{
+	lock_bridge(ctx);
+
+	bridge_ports_hw_forwarding_set(ctx);
+
+	unlock_bridge(ctx);
+}
+
+static void bridge_hw_forwarding_update_cb(struct eth_bridge_iface_context *ctx, void *user_data)
+{
+	ARG_UNUSED(user_data);
+
+	bridge_hw_forwarding_update(ctx);
+}
+
+void eth_bridge_hw_forwarding_update(struct net_if *br)
+{
+	if (br == NULL) {
+		net_eth_bridge_foreach(bridge_hw_forwarding_update_cb, NULL);
+	} else {
+		bridge_hw_forwarding_update(net_if_get_device(br)->data);
+	}
+}
+
 int eth_bridge_iface_add(struct net_if *br, struct net_if *iface)
 {
 	const struct device *dev = net_if_get_device(br);
@@ -157,6 +379,7 @@ int eth_bridge_iface_add(struct net_if *br, struct net_if *iface)
 	ARRAY_FOR_EACH(ctx->ports, i) {
 		if (!found && ctx->ports[i].iface == NULL) {
 			ctx->ports[i].iface = iface;
+			(void)bridge_port_hw_forwarding_clear(&ctx->ports[i]);
 			(void)atomic_set(&ctx->ports[i].state, state);
 			eth_ctx->bridge = br;
 			eth_ctx->bridge_port = (uint8_t)i;
@@ -184,6 +407,13 @@ int eth_bridge_iface_add(struct net_if *br, struct net_if *iface)
 
 	if (!found) {
 		return -ENOMEM;
+	}
+
+	/* A device that forwards between its ports in hardware does so for the
+	 * ports it knows to be in the same bridge
+	 */
+	if (added != SIZE_MAX) {
+		bridge_hw_forwarding_update(ctx);
 	}
 
 #if defined(CONFIG_NET_DSA)
@@ -233,6 +463,7 @@ int eth_bridge_iface_remove(struct net_if *br, struct net_if *iface)
 	const struct device *dev = net_if_get_device(br);
 	struct eth_bridge_iface_context *ctx;
 	struct ethernet_context *eth_ctx = net_if_l2_data(iface);
+	bool hw_forwarding = false;
 	bool found = false;
 	int count = 0;
 
@@ -263,6 +494,7 @@ int eth_bridge_iface_remove(struct net_if *br, struct net_if *iface)
 				eth_bridge_stp_port_removed(ctx, i);
 			}
 
+			hw_forwarding = bridge_port_hw_forwarding_clear(&ctx->ports[i]);
 			ctx->ports[i].iface = NULL;
 			(void)atomic_set(&ctx->ports[i].state, ETH_BRIDGE_PORT_STATE_DISCARDING);
 			eth_ctx->bridge = NULL;
@@ -283,6 +515,13 @@ int eth_bridge_iface_remove(struct net_if *br, struct net_if *iface)
 	}
 
 	unlock_bridge(ctx);
+
+	if (hw_forwarding) {
+		(void)bridge_port_hw_config(iface, NULL);
+	}
+
+	/* The static FDB entries of the port are gone with it */
+	bridge_hw_forwarding_update(ctx);
 
 	NET_DBG("iface %d removed from bridge %d", net_if_get_by_iface(iface),
 		net_if_get_by_iface(br));
@@ -344,6 +583,9 @@ int eth_bridge_port_set_state(struct net_if *br, struct net_if *iface,
 	    ctx->ports[eth_ctx->bridge_port].iface == iface) {
 		(void)atomic_set(&ctx->ports[eth_ctx->bridge_port].state, state);
 		ret = 0;
+
+		/* A device forwards for a port in the forwarding state only */
+		bridge_hw_forwarding_update(ctx);
 	}
 
 	unlock_bridge(ctx);
@@ -526,6 +768,7 @@ static int bridge_iface_start(const struct device *dev)
 	}
 
 	ctx->status = true;
+	bridge_hw_forwarding_update(ctx);
 
 	NET_DBG("Starting iface %d", net_if_get_by_iface(ctx->iface));
 
@@ -545,6 +788,7 @@ static int bridge_iface_stop(const struct device *dev)
 	}
 
 	ctx->status = false;
+	bridge_hw_forwarding_update(ctx);
 
 	NET_DBG("Stopping iface %d", net_if_get_by_iface(ctx->iface));
 
@@ -714,6 +958,15 @@ static enum net_verdict bridge_iface_send_process(struct net_if *iface,
 			/* Skip it if not up or not forwarding */
 			if (!net_if_flag_is_set(port_iface, NET_IF_UP) ||
 			    atomic_get(&ctx->ports[i].state) != ETH_BRIDGE_PORT_STATE_FORWARDING) {
+				continue;
+			}
+
+			/* The hardware has forwarded the frame to this port.
+			 * Only a frame that the bridge forwards can be one:
+			 * a packet of the host is new to the device.
+			 */
+			if (net_pkt_is_l2_bridged(pkt) && net_pkt_is_hw_forwarded(pkt) &&
+			    eth_bridge_port_hw_forwards(orig_iface, port_iface)) {
 				continue;
 			}
 

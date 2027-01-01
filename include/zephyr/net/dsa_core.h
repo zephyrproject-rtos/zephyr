@@ -13,9 +13,11 @@
 #include <errno.h>
 #include <zephyr/device.h>
 #include <zephyr/devicetree.h>
+#include <zephyr/dt-bindings/ethernet/phy_connection_type.h>
 #include <zephyr/net/net_if.h>
 #include <zephyr/net/phy.h>
 #include <zephyr/net/ethernet.h>
+#include <zephyr/net/dsa_tag.h>
 
 /**
  * @brief Distributed Switch Architecture (DSA)
@@ -50,8 +52,21 @@ extern "C" {
 #define DSA_PORT_INST_INIT(port, n, cfg)                                                           \
 	ETH_NET_DEVICE_DT_DEFINE(port, dsa_port_initialize, NULL, &dsa_switch_context_##n, cfg,    \
 				 CONFIG_ETH_INIT_PRIORITY, &dsa_eth_api, NET_ETH_MTU)
+/** @cond INTERNAL_HIDDEN */
+
+#define Z_DSA_NODE_IS_PORT(node) DT_NODE_HAS_COMPAT(node, zephyr_dsa_port)
+
+#define Z_DSA_PORT_COUNT(node) + Z_DSA_NODE_IS_PORT(node)
+
+#define Z_DSA_PORT_INIT(node, fn, n) IF_ENABLED(Z_DSA_NODE_IS_PORT(node), (fn(node, n)))
+
+/** @endcond */
+
 /**
  * @brief Macro for DSA switch instance initialization.
+ *
+ * The ports of the switch are its enabled child nodes with the zephyr,dsa-port compatible.
+ * Other child nodes, such as an MDIO bus, are left to their own drivers.
  *
  * @param n	DSA instance number.
  * @param _dapi	Pointer to dsa_api.
@@ -63,9 +78,9 @@ extern "C" {
 		.dapi = _dapi,                                                                     \
 		.prv_data = data,                                                                  \
 		.init_ports = 0,                                                                   \
-		.num_ports = DT_INST_CHILD_NUM_STATUS_OKAY(n),                                     \
+		.num_ports = 0 DT_INST_FOREACH_CHILD_STATUS_OKAY(n, Z_DSA_PORT_COUNT),             \
 	};                                                                                         \
-	DT_INST_FOREACH_CHILD_STATUS_OKAY_VARGS(n, fn, n);
+	DT_INST_FOREACH_CHILD_STATUS_OKAY_VARGS(n, Z_DSA_PORT_INIT, fn, n);
 
 /** DSA switch context data */
 struct dsa_switch_context {
@@ -76,7 +91,10 @@ struct dsa_switch_context {
 	struct net_if *iface_conduit;
 
 	/** DSA specific API callbacks */
-	struct dsa_api *dapi;
+	const struct dsa_api *dapi;
+
+	/** Tag protocol of the CPU port, NULL without one */
+	const struct dsa_tag_ops *tag;
 
 	/** Instance specific data */
 	void *prv_data;
@@ -96,14 +114,6 @@ struct dsa_switch_context {
  * struct ethernet_driver_api.
  */
 struct dsa_api {
-	/** DSA helper callbacks */
-
-	/** Handle receive packet on conduit port for untagging and redirection */
-	struct net_if *(*recv)(struct net_if *iface, struct net_pkt *pkt);
-
-	/** Transmit packet on the user port with tagging */
-	struct net_pkt *(*xmit)(struct net_if *iface, struct net_pkt *pkt);
-
 	/** Port init */
 	int (*port_init)(const struct device *dev);
 
@@ -121,9 +131,6 @@ struct dsa_api {
 	/** Switch setup */
 	int (*switch_setup)(const struct dsa_switch_context *dsa_switch_ctx);
 
-	/** Connect the switch to the tag protocol */
-	int (*connect_tag_protocol)(struct dsa_switch_context *dsa_switch_ctx, int tag_proto);
-
 	/** Get the device capabilities */
 	enum ethernet_hw_caps (*get_capabilities)(const struct device *dev);
 
@@ -136,7 +143,27 @@ struct dsa_api {
 	int (*get_config)(const struct device *dev,
 			  enum ethernet_config_type type,
 			  struct ethernet_config *config);
+
+	/** The interface of the port is brought up (optional) */
+	int (*port_enable)(const struct device *dev);
+
+	/** The interface of the port is brought down (optional) */
+	int (*port_disable)(const struct device *dev);
 };
+
+/** PHY connection type of a port that has no ``phy-connection-type`` property */
+#define DSA_PHY_CONN_TYPE_NONE UINT8_MAX
+
+/**
+ * @brief Get the PHY connection type of a DSA port from the devicetree
+ *
+ * @param port DSA port node identifier
+ *
+ * @return The ``ETHERNET_PHY_CONN_TYPE_*`` value of the ``phy-connection-type``
+ *         property of the node, @ref DSA_PHY_CONN_TYPE_NONE without the property
+ */
+#define DSA_PORT_PHY_CONN_TYPE(port)                                                               \
+	DT_ENUM_IDX_OR(port, phy_connection_type, DSA_PHY_CONN_TYPE_NONE)
 
 /**
  * Structure of DSA port configuration.
@@ -148,10 +175,13 @@ struct dsa_port_config {
 	const int port_idx;
 	/** PHY device */
 	const struct device *phy_dev;
-	/** PHY mode */
-	const char *phy_mode;
-	/** Tag protocol */
-	const int tag_proto;
+	/**
+	 * PHY connection type, an ``ETHERNET_PHY_CONN_TYPE_*`` value or
+	 * @ref DSA_PHY_CONN_TYPE_NONE
+	 */
+	uint8_t phy_conn_type;
+	/** Tag protocol of a CPU port, NULL without one */
+	const struct dsa_tag_ops *tag;
 	/** Ethernet device connected to the port */
 	const struct device *ethernet_connection;
 #if defined(CONFIG_NET_L2_PTP_TIMESTAMPING) || defined(__DOXYGEN__)

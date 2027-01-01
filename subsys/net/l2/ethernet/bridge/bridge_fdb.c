@@ -62,6 +62,26 @@ static bool fdb_remove_oldest_learned(void)
 	return true;
 }
 
+bool eth_bridge_fdb_has_static(struct net_if *bridge)
+{
+	struct eth_bridge_fdb_entry *entry;
+	bool found = false;
+
+	k_mutex_lock(&fdb_lock, K_FOREVER);
+
+	SYS_SLIST_FOR_EACH_CONTAINER(&fdb_entries, entry, node) {
+		if ((entry->flags & ETHERNET_BRIDGE_FDB_FLAG_STATIC) != 0U &&
+		    net_eth_get_bridge(net_if_l2_data(entry->iface)) == bridge) {
+			found = true;
+			break;
+		}
+	}
+
+	k_mutex_unlock(&fdb_lock);
+
+	return found;
+}
+
 int eth_bridge_fdb_add(struct net_eth_addr *mac, struct net_if *iface)
 {
 	struct eth_bridge_fdb_entry *entry;
@@ -138,6 +158,11 @@ int eth_bridge_fdb_add(struct net_eth_addr *mac, struct net_if *iface)
 		net_if_get_by_iface(iface));
 out:
 	k_mutex_unlock(&fdb_lock);
+
+	if (ret == 0) {
+		eth_bridge_hw_forwarding_update(bridge);
+	}
+
 	return ret;
 }
 
@@ -186,6 +211,11 @@ int eth_bridge_fdb_del(struct net_eth_addr *mac, struct net_if *iface)
 	}
 
 	k_mutex_unlock(&fdb_lock);
+
+	if (ret == 0) {
+		eth_bridge_hw_forwarding_update(NULL);
+	}
+
 	return ret;
 }
 
@@ -222,6 +252,9 @@ int eth_bridge_fdb_del_iface(struct net_if *iface)
 	}
 
 	k_mutex_unlock(&fdb_lock);
+
+	eth_bridge_hw_forwarding_update(NULL);
+
 	return 0;
 }
 
@@ -340,6 +373,28 @@ void eth_bridge_fdb_learn(struct net_if *bridge, struct net_eth_addr *mac, struc
 out:
 	k_mutex_unlock(&fdb_lock);
 }
+
+void eth_bridge_fdb_forget(struct net_if *bridge, struct net_eth_addr *mac)
+{
+	struct eth_bridge_fdb_entry *entry;
+	sys_snode_t *prev = NULL;
+
+	k_mutex_lock(&fdb_lock, K_FOREVER);
+
+	SYS_SLIST_FOR_EACH_CONTAINER(&fdb_entries, entry, node) {
+		if ((entry->flags & ETHERNET_BRIDGE_FDB_FLAG_DYNAMIC) != 0U &&
+		    memcmp(&entry->mac, mac, sizeof(struct net_eth_addr)) == 0 &&
+		    net_eth_get_bridge(net_if_l2_data(entry->iface)) == bridge) {
+			/* Learning keeps one entry per address in a bridge */
+			fdb_remove(prev, entry);
+			break;
+		}
+
+		prev = &entry->node;
+	}
+
+	k_mutex_unlock(&fdb_lock);
+}
 #endif /* CONFIG_NET_ETHERNET_BRIDGE_FDB_LEARNING */
 
 size_t eth_bridge_fdb_lookup(struct net_if *bridge, const struct net_eth_addr *mac,
@@ -390,4 +445,8 @@ void eth_bridge_fdb_flush(struct net_if *bridge, struct net_if *iface, bool dyna
 	}
 
 	k_mutex_unlock(&fdb_lock);
+
+	if (!dynamic_only) {
+		eth_bridge_hw_forwarding_update(bridge);
+	}
 }

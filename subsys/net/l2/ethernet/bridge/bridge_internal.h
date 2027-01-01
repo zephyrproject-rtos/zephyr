@@ -32,6 +32,67 @@ extern "C" {
  */
 enum eth_bridge_port_state eth_bridge_port_get_state(struct net_if *iface);
 
+#if defined(CONFIG_NET_ETHERNET_BRIDGE_HW_OFFLOAD)
+/**
+ * @brief Tell if the device of a bridged interface forwards in hardware
+ *
+ * @param iface Bridged Ethernet interface
+ *
+ * @retval true The device forwards between this port and its other ports in
+ *         the bridge
+ * @retval false The device does not forward for this port
+ */
+bool eth_bridge_port_is_hw_forwarding(struct net_if *iface);
+
+/**
+ * @brief Tell if the hardware forwards between two bridged interfaces
+ *
+ * @param from Interface a frame was received on
+ * @param to Bridged Ethernet interface the frame would be sent to
+ *
+ * @retval true The interfaces are in the same bridge, and one device forwards
+ *         between them in hardware. Whether it has forwarded a given frame is
+ *         told by net_pkt_is_hw_forwarded().
+ * @retval false No device forwards between the interfaces
+ */
+bool eth_bridge_port_hw_forwards(struct net_if *from, struct net_if *to);
+#else
+static inline bool eth_bridge_port_is_hw_forwarding(struct net_if *iface)
+{
+	ARG_UNUSED(iface);
+
+	return false;
+}
+
+static inline bool eth_bridge_port_hw_forwards(struct net_if *from, struct net_if *to)
+{
+	ARG_UNUSED(from);
+	ARG_UNUSED(to);
+
+	return false;
+}
+#endif /* CONFIG_NET_ETHERNET_BRIDGE_HW_OFFLOAD */
+
+/**
+ * @brief Apply what a bridge allows to the devices that forward in hardware
+ *
+ * A device forwards between its ports in a bridge only while the bridge is up
+ * and its FDB has no static entry. To be called when either changes.
+ *
+ * @param br Bridge interface, or NULL for all bridges
+ */
+void eth_bridge_hw_forwarding_update(struct net_if *br);
+
+/**
+ * @brief Tell if the FDB has a static entry for a port of a bridge
+ *
+ * @param bridge Bridge interface
+ *
+ * @retval true A static entry exists
+ * @retval false The FDB has learned entries only, or none
+ */
+bool eth_bridge_fdb_has_static(struct net_if *bridge);
+
 /**
  * @brief Set the port state of a bridged interface
  *
@@ -71,6 +132,17 @@ static inline bool eth_bridge_port_is_forwarding(struct net_if *iface)
  * @param iface Bridged interface the frame was received on
  */
 void eth_bridge_fdb_learn(struct net_if *bridge, struct net_eth_addr *mac, struct net_if *iface);
+
+/**
+ * @brief Forget the learned port of a MAC address
+ *
+ * Removes the dynamic FDB entry of the bridge for @p mac, if there is one.
+ * Static entries are left as they are.
+ *
+ * @param bridge Bridge interface
+ * @param mac MAC address of a station
+ */
+void eth_bridge_fdb_forget(struct net_if *bridge, struct net_eth_addr *mac);
 
 /**
  * @brief Find the ports of a destination MAC address

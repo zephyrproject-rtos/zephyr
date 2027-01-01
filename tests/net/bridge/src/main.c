@@ -44,6 +44,14 @@ struct eth_fake_context {
 	struct net_pkt *sent_pkt;
 	uint8_t mac_address[6];
 	bool promisc_mode;
+	/* Accept the bridge of the interface, to forward for it in hardware */
+	bool hw_offload;
+	/* What ETHERNET_CONFIG_TYPE_BRIDGE_HW_DOMAIN gives */
+	const void *hw_domain;
+	/* Last ETHERNET_CONFIG_TYPE_BRIDGE_PORT value */
+	struct net_if *hw_bridge;
+	/* Given a bridge although the capability was not reported */
+	bool hw_bridge_unasked;
 	/* Destination MAC of the last locally originated IPv4 frame seen on
 	 * this interface, used by the local-TX regression test.
 	 */
@@ -144,7 +152,9 @@ static int eth_fake_send(const struct device *dev,
 static enum ethernet_hw_caps eth_fake_get_capabilities(const struct device *dev,
 						       struct net_if *iface __unused)
 {
-	return ETHERNET_PROMISC_MODE;
+	struct eth_fake_context *ctx = dev->data;
+
+	return ETHERNET_PROMISC_MODE | (ctx->hw_offload ? ETHERNET_HW_BRIDGE_OFFLOAD : 0);
 }
 
 static int eth_fake_set_config(const struct device *dev,
@@ -164,9 +174,33 @@ static int eth_fake_set_config(const struct device *dev,
 
 		break;
 
+	case ETHERNET_CONFIG_TYPE_BRIDGE_PORT:
+		if (config->bridge != NULL && !ctx->hw_offload) {
+			ctx->hw_bridge_unasked = true;
+			return -ENOTSUP;
+		}
+
+		ctx->hw_bridge = config->bridge;
+
+		break;
+
 	default:
 		return -ENOTSUP;
 	}
+
+	return 0;
+}
+
+static int eth_fake_get_config(const struct device *dev, struct net_if *iface __unused,
+			       enum ethernet_config_type type, struct ethernet_config *config)
+{
+	struct eth_fake_context *ctx = dev->data;
+
+	if (type != ETHERNET_CONFIG_TYPE_BRIDGE_HW_DOMAIN) {
+		return -ENOTSUP;
+	}
+
+	config->bridge_hw_domain = ctx->hw_domain;
 
 	return 0;
 }
@@ -175,6 +209,7 @@ static DEVICE_API(ethernet, eth_fake_api_funcs) = {
 	.iface_api.init = eth_fake_iface_init,
 	.get_capabilities = eth_fake_get_capabilities,
 	.set_config = eth_fake_set_config,
+	.get_config = eth_fake_get_config,
 	.send = eth_fake_send,
 };
 
@@ -283,6 +318,9 @@ static void test_iface_setup(void)
 	get_free_packet_count();
 }
 
+/* Whether the device of the receiving interface has forwarded the next frames */
+static bool recv_hw_forwarded;
+
 /*
  * Simulate a packet reception from the outside world
  */
@@ -325,6 +363,8 @@ static void _recv_data(struct net_if *iface)
 
 	ret = net_pkt_write(pkt, data, sizeof(data));
 	zassert_equal(ret, 0, "");
+
+	net_pkt_set_hw_forwarded(pkt, recv_hw_forwarded);
 
 	DBG("[%d] Fake recv pkt %p\n", net_if_get_by_iface(iface), pkt);
 	ret = net_recv_data(iface, pkt);
@@ -801,6 +841,119 @@ static void test_recv_with_bridge(void)
 	check_free_packet_count();
 }
 
+#if defined(CONFIG_NET_ETHERNET_BRIDGE_HW_OFFLOAD)
+/* Receive a frame on a port, and check which ports the bridge sends it to */
+static void check_forwarded(int from, bool to0, bool to1, bool to2)
+{
+	const bool expected[] = {to0, to1, to2};
+
+	_recv_data(fake_iface[from]);
+	k_sleep(K_MSEC(100));
+
+	for (int i = 0; i < ARRAY_SIZE(eth_fake_data); i++) {
+		zexpect_equal(eth_fake_data[i].sent_pkt != NULL, expected[i],
+			      "frame from port %d %ssent to port %d", from,
+			      expected[i] ? "not " : "", i);
+
+		if (eth_fake_data[i].sent_pkt != NULL) {
+			net_pkt_unref(eth_fake_data[i].sent_pkt);
+			eth_fake_data[i].sent_pkt = NULL;
+		}
+	}
+}
+
+/* The bridge tells the devices again when a port is added */
+static void hw_forwarding_update(void)
+{
+	zassert_ok(eth_bridge_iface_remove(bridge, fake_iface[2]));
+	zassert_ok(eth_bridge_iface_add(bridge, fake_iface[2]));
+}
+
+/* The bridge leaves the forwarding of a frame between two ports to their device
+ * when it accepts the bridge, has both ports in the same domain and has marked
+ * the frame as forwarded, and only then.
+ */
+static void test_recv_hw_forwarding(void)
+{
+	static const char domain[2];
+
+	/* No device reports that it can forward, and none is asked to */
+	check_forwarded(0, false, true, true);
+
+	for (int i = 0; i < ARRAY_SIZE(eth_fake_data); i++) {
+		zassert_false(eth_fake_data[i].hw_bridge_unasked, "port %d was asked", i);
+	}
+
+	/* The first two ports are of one device, the last one of another */
+	eth_fake_data[0].hw_offload = true;
+	eth_fake_data[0].hw_domain = &domain[0];
+	eth_fake_data[1].hw_offload = true;
+	eth_fake_data[1].hw_domain = &domain[0];
+	eth_fake_data[2].hw_offload = true;
+	eth_fake_data[2].hw_domain = &domain[1];
+	hw_forwarding_update();
+
+	for (int i = 0; i < ARRAY_SIZE(eth_fake_data); i++) {
+		zassert_equal(eth_fake_data[i].hw_bridge, bridge, "port %d not told", i);
+	}
+
+	/* A frame that the device passed to the host without forwarding it */
+	check_forwarded(0, false, true, true);
+	check_forwarded(2, true, true, false);
+
+	recv_hw_forwarded = true;
+	check_forwarded(0, false, false, true);
+	check_forwarded(1, false, false, true);
+	check_forwarded(2, true, true, false);
+
+	/* A port that is not forwarding is taken out of the forwarding of its device */
+	zassert_ok(eth_bridge_port_set_state(bridge, fake_iface[1],
+					     ETH_BRIDGE_PORT_STATE_DISCARDING));
+	zassert_is_null(eth_fake_data[1].hw_bridge);
+	zassert_equal(eth_fake_data[0].hw_bridge, bridge);
+	check_forwarded(0, false, false, true);
+
+	zassert_ok(eth_bridge_port_set_state(bridge, fake_iface[1],
+					     ETH_BRIDGE_PORT_STATE_FORWARDING));
+	zassert_equal(eth_fake_data[1].hw_bridge, bridge);
+	check_forwarded(0, false, false, true);
+
+	/* A device that does not tell its domain is told to stop */
+	eth_fake_data[1].hw_domain = NULL;
+	zassert_ok(net_if_down(bridge));
+	zassert_is_null(eth_fake_data[0].hw_bridge);
+	zassert_ok(net_if_up(bridge));
+
+	zassert_equal(eth_fake_data[0].hw_bridge, bridge);
+	zassert_is_null(eth_fake_data[1].hw_bridge);
+	check_forwarded(0, false, true, true);
+	check_forwarded(1, true, false, true);
+
+	/* A port that is removed from the bridge is told */
+	zassert_ok(eth_bridge_iface_remove(bridge, fake_iface[0]));
+	zassert_is_null(eth_fake_data[0].hw_bridge);
+	zassert_ok(eth_bridge_iface_add(bridge, fake_iface[0]));
+	zassert_equal(eth_fake_data[0].hw_bridge, bridge);
+
+	for (int i = 0; i < ARRAY_SIZE(eth_fake_data); i++) {
+		eth_fake_data[i].hw_offload = false;
+		eth_fake_data[i].hw_domain = NULL;
+	}
+
+	zassert_ok(net_if_down(bridge));
+	zassert_ok(net_if_up(bridge));
+
+	for (int i = 0; i < ARRAY_SIZE(eth_fake_data); i++) {
+		zassert_is_null(eth_fake_data[i].hw_bridge, "port %d not told to stop", i);
+	}
+
+	check_forwarded(0, false, true, true);
+	recv_hw_forwarded = false;
+
+	check_free_packet_count();
+}
+#endif /* CONFIG_NET_ETHERNET_BRIDGE_HW_OFFLOAD */
+
 /* A frame that no other port can take is freed, not kept by the bridge.
  * The received frame is on the RX pool and its forwarded copy on the TX
  * pool, so a leak shows in one of them.
@@ -1197,6 +1350,52 @@ static void test_fdb_learning(void)
 	check_free_packet_count();
 }
 
+#if defined(CONFIG_NET_ETHERNET_BRIDGE_HW_OFFLOAD)
+/* A station that was learned on a port is forgotten when it shows up on a port
+ * that a device forwards for: the device learns it there, so the frames to it
+ * are flooded.
+ */
+static void test_fdb_learning_hw_forwarding(void)
+{
+	static const struct net_eth_addr station = {{0x02, 0x00, 0x5e, 0x20, 0x00, 0x31}};
+	static const struct net_eth_addr peer = {{0x02, 0x00, 0x5e, 0x20, 0x00, 0x32}};
+	static const char domain;
+
+	eth_fake_data[0].hw_offload = true;
+	eth_fake_data[0].hw_domain = &domain;
+	eth_fake_data[1].hw_offload = true;
+	eth_fake_data[1].hw_domain = &domain;
+	hw_forwarding_update();
+	zassert_equal(eth_fake_data[0].hw_bridge, bridge);
+
+	(void)collect_sent();
+
+	/* Both are learned on fake_iface[2], so nothing is sent between them */
+	zexpect_equal(recv_frame_and_collect(2, &station, &peer), BIT(0) | BIT(1),
+		      "Frame to an unknown destination not flooded");
+	zexpect_equal(recv_frame_and_collect(2, &peer, &station), 0U,
+		      "Frame to a station of the same port sent");
+
+	/* The station moves to fake_iface[0], which the device forwards for */
+	zexpect_equal(recv_frame_and_collect(0, &station, &peer), BIT(2),
+		      "Frame to a learned station not sent to its port only");
+	zexpect_equal(recv_frame_and_collect(2, &peer, &station), BIT(0) | BIT(1),
+		      "Frame to a station that moved to a device not flooded");
+
+	zexpect_ok(eth_bridge_fdb_del((struct net_eth_addr *)&peer, fake_iface[2]));
+
+	eth_fake_data[0].hw_offload = false;
+	eth_fake_data[0].hw_domain = NULL;
+	eth_fake_data[1].hw_offload = false;
+	eth_fake_data[1].hw_domain = NULL;
+	zassert_ok(net_if_down(bridge));
+	zassert_ok(net_if_up(bridge));
+	zassert_is_null(eth_fake_data[0].hw_bridge);
+
+	check_free_packet_count();
+}
+#endif /* CONFIG_NET_ETHERNET_BRIDGE_HW_OFFLOAD */
+
 /* A frame with the bridge's own address as source is not learned, and a
  * frame for the bridge is delivered to it, not sent to a port.
  */
@@ -1422,6 +1621,9 @@ ZTEST(net_eth_bridge, test_net_eth_bridge)
 	test_local_ipv6_tx_mcast();
 #endif
 	test_recv_with_bridge();
+#if defined(CONFIG_NET_ETHERNET_BRIDGE_HW_OFFLOAD)
+	test_recv_hw_forwarding();
+#endif
 	test_recv_no_forwarding_port();
 	test_recv_reserved_addresses();
 	test_port_state_gating();
@@ -1431,6 +1633,9 @@ ZTEST(net_eth_bridge, test_net_eth_bridge)
 	test_fdb_del_any_iface();
 #if defined(CONFIG_NET_ETHERNET_BRIDGE_FDB_LEARNING)
 	test_fdb_learning();
+#if defined(CONFIG_NET_ETHERNET_BRIDGE_HW_OFFLOAD)
+	test_fdb_learning_hw_forwarding();
+#endif
 	test_fdb_learning_own_address();
 	test_fdb_learning_keeps_static();
 	test_fdb_flush();

@@ -14,6 +14,9 @@ struct dsa_tag_netc_data {
 #endif
 };
 
+/* NXP NETC switch tag protocol */
+DSA_TAG_DECLARE(netc);
+
 enum netc_switch_tag_type {
 	NETC_SWITCH_TAG_TYPE_FORWARD,
 	NETC_SWITCH_TAG_TYPE_TO_PORT,

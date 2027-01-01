@@ -15,6 +15,7 @@ tests:
     extra_configs:
       - CONFIG_SPI=y
       - CONFIG_NET_L2_ETHERNET=y
+      - CONFIG_NET_DSA=y
     platform_allow:
       - native_sim
       - native_sim/native/64

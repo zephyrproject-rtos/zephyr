@@ -33,6 +33,7 @@
 				   <&test_gpio 0 0>,
 				   <&test_gpio 0 0>,
 				   <&test_gpio 0 0>,
+				   <&test_gpio 0 0>,
 				   <&test_gpio 0 0>;
 			status = "okay";
 
@@ -208,6 +209,44 @@
 				spi-max-frequency = <0>;
 				int-gpios = <&test_gpio 0 0>;
 				reset-gpios = <&test_gpio 0 0>;
+			};
+
+			/* A DSA switch, with another device of the bus as its conduit */
+			test_spi_ksz8567: ksz8567@b {
+				compatible = "microchip,ksz8567";
+				reg = <0xb>;
+				spi-max-frequency = <0>;
+				reset-gpios = <&test_gpio 0 0>;
+				#address-cells = <1>;
+				#size-cells = <0>;
+				microchip,synclko-disable;
+				microchip,avddh-microvolt = <2500000>;
+
+				port@0 {
+					compatible = "zephyr,dsa-port";
+					reg = <0>;
+					phy-handle = <&test_spi_ksz8567_phy0>;
+					phy-connection-type = "internal";
+					local-mac-address = [00 00 00 00 00 01];
+				};
+
+				mdio {
+					compatible = "microchip,ksz9477-mdio";
+					#address-cells = <1>;
+					#size-cells = <0>;
+
+					test_spi_ksz8567_phy0: ethernet-phy@0 {
+						compatible = "ethernet-phy";
+						reg = <0>;
+					};
+				};
+
+				port@5 {
+					compatible = "zephyr,dsa-port";
+					reg = <5>;
+					ethernet = <&test_spi_enc28j60>;
+					phy-connection-type = "rmii";
+				};
 			};
 		};
 

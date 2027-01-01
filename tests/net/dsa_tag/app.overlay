@@ -1,0 +1,47 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Basalte bv
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	conduit: conduit {
+		compatible = "vnd,dsa-conduit";
+	};
+
+	phy0: phy-0 {
+		compatible = "ethernet-phy-fixed-link";
+		default-speeds = "100BASE Full-Duplex";
+	};
+
+	phy4: phy-4 {
+		compatible = "ethernet-phy-fixed-link";
+		default-speeds = "100BASE Full-Duplex";
+	};
+
+	/* The port numbers are sparse, for frames with the number of a port that is not there */
+	switch {
+		compatible = "vnd,dsa-switch";
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		port@0 {
+			compatible = "zephyr,dsa-port";
+			reg = <0>;
+			phy-handle = <&phy0>;
+			zephyr,random-mac-address;
+		};
+
+		port@4 {
+			compatible = "zephyr,dsa-port";
+			reg = <4>;
+			phy-handle = <&phy4>;
+			zephyr,random-mac-address;
+		};
+
+		port@5 {
+			compatible = "zephyr,dsa-port";
+			reg = <5>;
+			ethernet = <&conduit>;
+		};
+	};
+};
