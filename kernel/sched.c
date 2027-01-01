@@ -65,6 +65,33 @@ static ALWAYS_INLINE struct k_thread *next_up(void)
 	 */
 	return (thread != NULL) ? thread : _current_cpu->idle_thread;
 }
+
+void z_sched_revalidate_cache(void)
+{
+	struct k_thread *next = _kernel.ready_q.cache;
+
+	/* Nothing is selected before the scheduler starts. */
+	if (next == NULL) {
+		return;
+	}
+
+	/* The run queue has not changed. Recheck the existing selection
+	 * against the new lock state without repeating next_up().
+	 */
+	if (should_preempt(next, false)) {
+		/* A pending MetaIRQ now owes the caller a return. */
+		update_metairq_preempt(next);
+		return;
+	}
+
+	_kernel.ready_q.cache = _current;
+#ifdef CONFIG_TIMESLICING
+	/* The previous selection already programmed the CPU timer. Restore
+	 * the running thread's timer even if the candidate later blocks.
+	 */
+	z_time_slice_restore_current();
+#endif /* CONFIG_TIMESLICING */
+}
 #endif /* !CONFIG_SMP */
 
 /* Reordering the run queue never grants permission to preempt a

@@ -11,6 +11,7 @@
 #include <run_q.h>
 #include <wait_q.h>
 #include <scheduler.h>
+#include <ksmp.h>
 
 
 void z_sched_init(void)
@@ -34,6 +35,8 @@ void k_sched_lock(void)
 
 		--_current->base.sched_locked;
 
+		z_sched_lock_revalidate();
+
 		compiler_barrier();
 	}
 }
@@ -47,6 +50,7 @@ void k_sched_unlock(void)
 	__ASSERT(_current->base.sched_locked != 0U, "");
 	__ASSERT(!arch_is_in_isr(), "");
 	++_current->base.sched_locked;
+	z_sched_unlock_metairq_withdraw();
 	z_sched_lock_reschedule(key);
 }
 

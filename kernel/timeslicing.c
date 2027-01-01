@@ -42,7 +42,7 @@ static inline int slice_time(struct k_thread *thread)
 	return ret;
 }
 
-static int z_time_slice_size(struct k_thread *thread)
+static inline int slice_size_for(struct k_thread *thread, bool preemptible)
 {
 	if (z_is_thread_prevented_from_running(thread) ||
 	    z_is_idle_thread_object(thread) ||
@@ -56,12 +56,16 @@ static int z_time_slice_size(struct k_thread *thread)
 	}
 #endif
 
-	if (thread_is_preemptible(thread) &&
-	    !z_is_prio_higher(thread->base.prio, slice_max_prio)) {
+	if (preemptible && !z_is_prio_higher(thread->base.prio, slice_max_prio)) {
 		return slice_ticks;
 	}
 
 	return 0;
+}
+
+static int z_time_slice_size(struct k_thread *thread)
+{
+	return slice_size_for(thread, thread_is_preemptible(thread) != 0);
 }
 
 static void slice_timeout(struct _timeout *timeout)
@@ -103,6 +107,16 @@ static void slice_reset(int slice_size)
 void z_time_slice_reset(struct k_thread *thread)
 {
 	slice_reset(z_time_slice_size(thread));
+}
+
+void z_time_slice_restore_current(void)
+{
+	/* Recreate the timer as if the speculative selection had never
+	 * replaced it. Ignore the new lock for arming only. As with an
+	 * uninterrupted slice, expiry still checks the actual lock state.
+	 * Explicit per-thread slices take precedence over global policy.
+	 */
+	slice_reset(slice_size_for(_current, _current->base.prio >= 0));
 }
 
 static ALWAYS_INLINE bool thread_defines_time_slice_size(struct k_thread *thread)
