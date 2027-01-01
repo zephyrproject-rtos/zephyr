@@ -422,6 +422,14 @@ static inline bool sys_timepoint_expired(k_timepoint_t timepoint)
  */
 #define SYS_TIMER_ABSTIME 4
 
+/**
+ * @brief The flag used for a sleep that a signal handler always ends
+ *
+ * This flag may be passed to @ref sys_clock_nanosleep so that it fails with -EINTR when a caught
+ * signal interrupts it, even after a handler installed with @c K_SIG_SA_RESTART.
+ */
+#define SYS_TIMER_NO_RESTART 8
+
 /** @cond INTERNAL_HIDDEN */
 /* forward declaration as workaround for time.h */
 struct timespec;
@@ -493,6 +501,10 @@ __syscall int sys_clock_settime(int clock_id, const struct timespec *tp);
  * @retval 0 on success.
  * @retval -EINVAL when an invalid @a clock_id, when @a rqtp contains nanoseconds outside of the
  *         range `[0, 999999999]`, or when @a rqtp contains a negative value.
+ * @retval -EINTR when a caught signal interrupted the sleep. After a handler installed with
+ *         @c K_SIG_SA_RESTART the sleep goes on to its original end instead, unless
+ *         @kconfig{CONFIG_SYS_CLOCK_NANOSLEEP_RESTART} is disabled or @a flags includes
+ *         @ref SYS_TIMER_NO_RESTART.
  */
 __syscall int sys_clock_nanosleep(int clock_id, int flags, const struct timespec *rqtp,
 				  struct timespec *rmtp);
