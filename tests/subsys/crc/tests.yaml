@@ -7,3 +7,14 @@ tests:
     integration_platforms:
       - native_sim
       - ek_ra8m1
+  subsys.crc.userspace:
+    filter: CONFIG_ARCH_HAS_USERSPACE and not CONFIG_CRC_HW_HANDLER
+    tags:
+      - subsys
+      - crc
+      - userspace
+    harness: ztest
+    extra_configs:
+      - CONFIG_TEST_USERSPACE=y
+    integration_platforms:
+      - qemu_cortex_a53/qemu_cortex_a53
