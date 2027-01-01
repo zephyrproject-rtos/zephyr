@@ -308,7 +308,7 @@ static void gt911_pm_state_exit(const struct device *dev, enum pm_state state)
 		/* GPIO expanders may sleep; defer access until the work queue runs. */
 		atomic_set(&data->restore_gpio, 1);
 #ifdef CONFIG_INPUT_GT911_INTERRUPT
-		k_work_submit(&data->work);
+		input_work_submit(&data->work);
 #endif
 	}
 }
