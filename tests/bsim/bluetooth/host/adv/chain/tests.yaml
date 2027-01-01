@@ -15,9 +15,9 @@ tests:
         - tests_scripts/adv_chain.sh
   bluetooth.host.adv.chain.scan_rsp:
     build: false
-    # The nRF5340 network core does not transmit chained scan responses yet
     platform_allow:
       - nrf52_bsim/native
+      - nrf5340bsim/nrf5340/cpunet
     harness_config:
       fixture: bsim_multi_test
       tests_scripts:
@@ -26,9 +26,9 @@ tests:
     required_applications:
       - application: bluetooth.host.adv.chain
   bluetooth.host.adv.chain.scan_rsp_adi:
-    # The nRF5340 network core does not transmit chained scan responses yet
     platform_allow:
       - nrf52_bsim/native
+      - nrf5340bsim/nrf5340/cpunet
     harness_config:
       fixture: bsim_multi_test
       bsim_exe_name: tests_bsim_bluetooth_host_adv_chain_prj_scan_rsp_adi_conf
