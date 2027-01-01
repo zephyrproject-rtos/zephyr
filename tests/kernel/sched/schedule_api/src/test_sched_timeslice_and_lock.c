@@ -644,6 +644,67 @@ ZTEST(threads_scheduling_1cpu, test_sched_coop_kept_on_abort_other_thread)
 }
 
 /**
+ * @brief Verify the scheduler lock holds back a thread that is already ready.
+ *
+ * @details
+ * A higher priority thread that became ready while interrupts were locked has
+ * not run yet when the caller locks the scheduler. It must not run before the
+ * scheduler is unlocked, also not at the next interrupt.
+ *
+ * Test steps:
+ * - Create a higher priority thread that waits for a semaphore.
+ * - With interrupts locked, give the semaphore and lock the scheduler.
+ * - Unlock interrupts and take an interrupt.
+ * - Unlock the scheduler.
+ *
+ * Expected result:
+ * - The higher priority thread does not run before k_sched_unlock(), and runs
+ *   after it.
+ *
+ * @see k_sched_lock()
+ * @see k_sched_unlock()
+ * @see irq_lock()
+ *
+ * @ingroup tests_kernel_sched
+ */
+ZTEST(threads_scheduling_1cpu, test_sched_lock_holds_ready_thread)
+{
+	static struct k_sem sem;
+	static bool waiter_ran;
+	unsigned int key;
+	bool preempted;
+	bool released;
+
+	old_prio = k_thread_priority_get(k_current_get());
+	k_thread_priority_set(k_current_get(), K_PRIO_PREEMPT(5));
+	k_sem_init(&sem, 0, 1);
+	waiter_ran = false;
+
+	k_thread_create(&tthread[0], tstacks[0], STACK_SIZE, halt_waiter_entry, &sem, &waiter_ran,
+			NULL, K_PRIO_PREEMPT(4), 0, K_NO_WAIT);
+	/* let the thread block */
+	k_msleep(10);
+
+	key = irq_lock();
+	k_sem_give(&sem);
+	k_sched_lock();
+	irq_unlock(key);
+	/* an interrupt ends with a pass through the scheduler */
+	irq_offload(halt_interrupt, NULL);
+	preempted = waiter_ran;
+
+	k_sched_unlock();
+	released = waiter_ran;
+
+	/* restore environment */
+	k_thread_abort(&tthread[0]);
+	k_thread_priority_set(k_current_get(), old_prio);
+
+	zassert_false(preempted, "a higher priority thread ran despite k_sched_lock()");
+	zassert_true(released, "the higher priority thread did not run");
+}
+
+/**
  * @brief validate k_wakeup() in some corner scenario
  * @details trigger a timer and after expiration of timer
  * call k_wakeup(), even the thread is not in sleep state neither

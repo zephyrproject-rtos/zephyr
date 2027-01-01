@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 #include <zephyr/kernel.h>
+#include <zephyr/irq_offload.h>
 #include <zephyr/ztest.h>
 
 /*
@@ -238,6 +239,97 @@ ZTEST(suite_preempt_metairq, test_preempt_metairq)
 	k_sem_take(&metairq_sem, K_FOREVER);
 
 	join_participant_threads();
+}
+
+static void wait_and_set_flag(void *sem, void *flag, void *p3)
+{
+	ARG_UNUSED(p3);
+
+	(void)k_sem_take(sem, K_FOREVER);
+	*(volatile bool *)flag = true;
+}
+
+static void empty_isr(const void *arg)
+{
+	ARG_UNUSED(arg);
+}
+
+/**
+ * @brief Verify a meta-IRQ returns to a thread that took the scheduler lock
+ * after the meta-IRQ was selected.
+ *
+ * @details
+ * A meta-IRQ thread that became ready while interrupts were locked is already
+ * selected to run next when the preemptible caller locks the scheduler. It may
+ * still preempt the caller, but must return to it, and not to another ready
+ * thread of higher priority, for as long as the scheduler is locked.
+ *
+ * Test steps:
+ * - Create a meta-IRQ thread and a cooperative thread that wait for a semaphore.
+ * - From a preemptible thread and with interrupts locked, give both semaphores
+ *   and lock the scheduler.
+ * - Unlock interrupts and take an interrupt.
+ * - Unlock the scheduler.
+ *
+ * Expected result:
+ * - The meta-IRQ thread runs before k_sched_unlock(). The cooperative thread
+ *   runs only after it.
+ *
+ * @see k_sched_lock()
+ * @see k_sched_unlock()
+ *
+ * @ingroup tests_kernel_sched
+ */
+ZTEST(suite_preempt_metairq, test_metairq_returns_to_sched_locked_thread)
+{
+	static struct k_sem metairq_go;
+	static struct k_sem coop_go;
+	static volatile bool metairq_ran;
+	static volatile bool coop_ran;
+	int old_prio = k_thread_priority_get(k_current_get());
+	bool metairq_in_lock;
+	bool coop_in_lock;
+	bool coop_after_lock;
+	unsigned int key;
+
+	metairq_ran = false;
+	coop_ran = false;
+	k_sem_init(&metairq_go, 0, 1);
+	k_sem_init(&coop_go, 0, 1);
+
+	k_thread_create(&thread_metairq_thread_id_thread_data, thread_metairq_thread_id_stack_area,
+			K_THREAD_STACK_SIZEOF(thread_metairq_thread_id_stack_area),
+			wait_and_set_flag, &metairq_go, (void *)&metairq_ran, NULL,
+			K_PRIO_COOP(0), 0, K_NO_WAIT);
+	k_thread_create(&thread_coop_thread1_id_thread_data, thread_coop_thread1_id_stack_area,
+			K_THREAD_STACK_SIZEOF(thread_coop_thread1_id_stack_area),
+			wait_and_set_flag, &coop_go, (void *)&coop_ran, NULL,
+			K_PRIO_COOP(1), 0, K_NO_WAIT);
+	/* let both threads block */
+	k_msleep(WAIT_MS);
+	k_thread_priority_set(k_current_get(), K_PRIO_PREEMPT(1));
+
+	key = irq_lock();
+	k_sem_give(&metairq_go);
+	k_sem_give(&coop_go);
+	k_sched_lock();
+	irq_unlock(key);
+	/* an interrupt ends with a pass through the scheduler */
+	irq_offload(empty_isr, NULL);
+	metairq_in_lock = metairq_ran;
+	coop_in_lock = coop_ran;
+
+	k_sched_unlock();
+	coop_after_lock = coop_ran;
+
+	/* restore environment */
+	k_thread_priority_set(k_current_get(), old_prio);
+	k_thread_abort(&thread_metairq_thread_id_thread_data);
+	k_thread_abort(&thread_coop_thread1_id_thread_data);
+
+	zassert_true(metairq_in_lock, "the meta-IRQ thread did not run");
+	zassert_false(coop_in_lock, "the meta-IRQ thread did not return to the caller");
+	zassert_true(coop_after_lock, "the cooperative thread did not run");
 }
 
 ZTEST_SUITE(suite_preempt_metairq, NULL, NULL, NULL, NULL, NULL);
