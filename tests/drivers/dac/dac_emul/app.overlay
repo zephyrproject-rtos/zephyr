@@ -6,6 +6,10 @@
  */
 
 / {
+	zephyr,user {
+		io-channels = <&dac_emul_many 5>;
+	};
+
 	dac_emul0: dac-emulator-0 {
 		compatible = "zephyr,dac-emul";
 		nchannels = <4>;
@@ -23,6 +27,20 @@
 	dac_emul_many: dac-emulator-many {
 		compatible = "zephyr,dac-emul";
 		nchannels = <16>;
+		#io-channel-cells = <1>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		status = "okay";
+
+		channel@5 {
+			reg = <5>;
+			zephyr,resolution = <10>;
+		};
+	};
+
+	/* Driver that does not implement readback */
+	dac_no_readback: dac-no-readback {
+		compatible = "vnd,dac";
 		#io-channel-cells = <1>;
 		status = "okay";
 	};
