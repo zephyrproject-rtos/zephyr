@@ -1103,6 +1103,44 @@ ZTEST(sh, test_shell_log_panic_while_locked)
 #endif
 }
 
+ZTEST(sh, test_shell_log_not_stuck_after_rx)
+{
+#if defined(CONFIG_SHELL_LOG_BACKEND) && defined(CONFIG_LOG_MODE_DEFERRED)
+	const struct shell *sh = shell_backend_dummy_get_ptr();
+
+	/* The shell also gets the ztest output, so drain it first */
+	log_flush();
+	zassert_true(WAIT_FOR(!mpsc_pbuf_is_pending(sh->log_backend->mpsc_buffer), 1000000,
+			      k_msleep(1)));
+	test_shell_reset_state(sh);
+
+	/* With a partly typed command the shell sleeps after each log message */
+	zassert_ok(shell_backend_dummy_push_input(sh, "a", 1));
+	test_shell_wait_for_cmd(sh, "a");
+
+	LOG_INF("rx_log_1");
+	LOG_INF("rx_log_2");
+	log_thread_trigger();
+	test_shell_wait_for_output(sh, "rx_log_1");
+
+	/* Make sure the second message is queued before input arrives */
+	zassert_true(WAIT_FOR(mpsc_pbuf_is_pending(sh->log_backend->mpsc_buffer) &&
+				     !test_shell_output_contains(sh, "rx_log_2"),
+			     1000000, k_msleep(1)));
+
+	/* Input arrives while the second message is still queued */
+	zassert_ok(shell_backend_dummy_push_input(sh, "b", 1));
+
+	zassert_true(WAIT_FOR(test_shell_output_contains(sh, "rx_log_2"), 1000000, k_msleep(1)),
+		     "Queued log message is stuck");
+	test_shell_wait_for_cmd(sh, "ab");
+
+	test_shell_reset_state(sh);
+#else
+	ztest_test_skip();
+#endif
+}
+
 static void *shell_setup(void)
 {
 	const struct shell *sh = shell_backend_dummy_get_ptr();
