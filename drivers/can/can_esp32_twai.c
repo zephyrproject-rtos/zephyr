@@ -118,8 +118,8 @@ static void can_esp32_twai_write_reg32(const struct device *dev, uint8_t reg, ui
 static int can_esp32_twai_set_timing(const struct device *dev, const struct can_timing *timing)
 {
 	struct can_sja1000_data *data = dev->data;
-	uint8_t btr0;
-	uint8_t btr1;
+	uint32_t btr0;
+	uint32_t btr1;
 
 	if (data->common.started) {
 		return -EBUSY;
