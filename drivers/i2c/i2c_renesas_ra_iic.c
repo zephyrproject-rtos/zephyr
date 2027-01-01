@@ -988,6 +988,9 @@ static DEVICE_API(i2c, i2c_ra_iic_driver_api) = {
 	.configure = i2c_ra_iic_configure,
 	.get_config = i2c_ra_iic_get_config,
 	.transfer = i2c_ra_iic_transfer,
+#ifdef CONFIG_I2C_RTIO
+	.iodev_submit = i2c_iodev_submit_fallback,
+#endif /* CONFIG_I2C_RTIO */
 #ifdef CONFIG_I2C_TARGET
 	.target_register = i2c_ra_iic_target_register,
 	.target_unregister = i2c_ra_iic_target_unregister,
