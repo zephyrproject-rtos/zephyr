@@ -245,6 +245,16 @@ static void reschedule_locked(k_spinlock_key_t key)
 	reschedule(&_sched_spinlock, key);
 }
 
+void z_sched_lock_update_cache(void)
+{
+	/* SMP selects the next thread at the context switch instead */
+#ifndef CONFIG_SMP
+	if (_kernel.ready_q.cache != _current) {
+		update_cache(0);
+	}
+#endif /* !CONFIG_SMP */
+}
+
 void z_sched_lock_reschedule(k_spinlock_key_t key)
 {
 	update_cache(0);
