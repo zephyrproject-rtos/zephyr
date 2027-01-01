@@ -4,6 +4,7 @@
 config CLOCK_CONTROL_AGILEX5
 	bool "Agilex5 SoCFPGA clock control driver"
 	default y
-	depends on DT_HAS_INTEL_AGILEX5_CLOCK_ENABLED
+	depends on DT_HAS_INTEL_AGILEX5_CLOCK_ENABLED || DT_HAS_ALTR_AGILEX5_CLOCK_ENABLED
 	help
-	  This option enables the clock driver for Intel Agilex5 SoCFPGA SOC.
+	  Enable the clock driver for Altera/Intel Agilex5 SoCFPGA (also used by
+	  Agilex3, which shares the same clock controller IP).
