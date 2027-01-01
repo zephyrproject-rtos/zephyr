@@ -8,6 +8,7 @@ zephyr_library()
 
 # zephyr-keep-sorted-start
 zephyr_library_sources_ifdef(CONFIG_CRC_AMBIQ crc_ambiq.c)
+zephyr_library_sources_ifdef(CONFIG_CRC_ARCH crc_arch.c)
 zephyr_library_sources_ifdef(CONFIG_CRC_DRIVER_ALIF crc_alif.c)
 zephyr_library_sources_ifdef(CONFIG_CRC_DRIVER_NXP crc_nxp.c)
 zephyr_library_sources_ifdef(CONFIG_CRC_DRIVER_NXP_LPC crc_nxp_lpc.c)
