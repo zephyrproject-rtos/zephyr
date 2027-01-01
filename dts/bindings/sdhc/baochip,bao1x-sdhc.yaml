@@ -1,0 +1,54 @@
+# Copyright (c) 2026 Baochip contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  SD host controller of the uDMA of the Baochip bao1x
+
+  The controller has a clock, a command and four data lines, for cards at
+  3.3 V. It does not detect a card: cd-gpios names a pin with the switch of
+  the socket, if there is one.
+
+  The uDMA moves the data blocks through a buffer, which must be in the
+  IFRAM: memory-regions refers to the IFRAM that holds it.
+
+  The controller waits for a card for at most 1048575 cycles of the SD
+  clock, 42 ms at 25 MHz. A lower max-bus-freq gives a card more time.
+
+compatible: "baochip,bao1x-sdhc"
+
+include: [sdhc.yaml, pinctrl-device.yaml, memory-region.yaml, reset-device.yaml]
+
+properties:
+  reg:
+    required: true
+
+  clocks:
+    required: true
+
+  resets:
+    required: true
+
+  interrupts:
+    required: true
+
+  interrupt-names:
+    required: true
+    description: |
+      "rx" and "tx" for the end of the channels of the uDMA, "eot" for the
+      end of a command and "err" for an error.
+
+  pinctrl-0:
+    required: true
+
+  pinctrl-names:
+    required: true
+
+  memory-regions:
+    required: true
+
+  bus-width:
+    default: 4
+
+  cd-gpios:
+    type: phandle-array
+    description: Card detect pin

@@ -30,6 +30,7 @@ comment "Reset controller Drivers"
 # zephyr-keep-sorted-start
 rsource "Kconfig.arm_scmi"
 rsource "Kconfig.aspeed"
+rsource "Kconfig.bao1x"
 rsource "Kconfig.focaltech"
 rsource "Kconfig.gd32"
 rsource "Kconfig.intel_socfpga"

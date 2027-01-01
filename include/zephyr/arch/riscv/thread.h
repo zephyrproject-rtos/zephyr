@@ -82,6 +82,8 @@ struct _thread_arch {
 #endif
 #ifdef CONFIG_USERSPACE
 	unsigned long priv_stack_start;
+#endif
+#if defined(CONFIG_USERSPACE) && defined(CONFIG_RISCV_PMP)
 	unsigned long u_mode_pmpaddr_regs[CONFIG_PMP_SLOTS];
 	unsigned long u_mode_pmpcfg_regs[CONFIG_PMP_SLOTS / (__riscv_xlen / 8)];
 	unsigned int u_mode_pmp_domain_offset;
