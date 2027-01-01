@@ -57,6 +57,7 @@ _names = [
     'nrfjprog',
     'nrfutil',
     'nsim',
+    'nuclei_openocd',
     'nxp_s32dbg',
     'openfpgaloader',
     'openocd',
