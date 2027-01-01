@@ -240,6 +240,7 @@ SECTION_SUBSEC_FUNC(TEXT, _HandlerModeExit, z_arm_cortex_ar_exit_exc)
 	 * Restore r0-r3, r12, lr, lr_und and spsr_und from the exception stack
 	 * and return to the current thread.
 	 */
+	ldr sp, [sp]
 	pop {r0-r3, r12, lr}
 	rfeia sp!
 
