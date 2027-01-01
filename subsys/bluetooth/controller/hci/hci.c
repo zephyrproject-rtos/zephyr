@@ -146,6 +146,7 @@ static struct dup_entry {
 		uint16_t set_curr:5;
 		struct dup_ext_adv_set {
 			uint8_t data_cmplt:1;
+			uint8_t scan_data_cmplt:1;
 			struct pdu_adv_adi adi;
 		} set[CONFIG_BT_CTLR_DUP_FILTER_ADV_SET_MAX];
 	} adv_mode[DUP_EXT_ADV_MODE_MAX];
@@ -6355,6 +6356,7 @@ static void dup_ext_adv_adi_store(struct dup_ext_adv_mode *dup_mode,
 	adv_set->data_cmplt = (data_status ==
 			       BT_HCI_LE_ADV_EVT_TYPE_DATA_STATUS_COMPLETE) ?
 			      1U : 0U;
+	adv_set->scan_data_cmplt = 0U;
 
 	if (adi) {
 		(void)memcpy(&adv_set->adi, adi, sizeof(*adi));
@@ -6480,6 +6482,7 @@ static inline bool is_dup_or_update(struct dup_entry *dup, uint8_t adv_type,
 				} else {
 					adv_set->data_cmplt = 0U;
 				}
+				adv_set->scan_data_cmplt = 0U;
 
 				return false;
 			} else if (!adv_set->data_cmplt &&
@@ -6559,6 +6562,53 @@ static bool dup_found(uint8_t adv_type, uint8_t addr_type, const uint8_t *addr,
 
 	return false;
 }
+
+#if defined(CONFIG_BT_CTLR_ADV_EXT)
+/* Check a scan response report for duplicates, separately from the advertising
+ * report that dup_found() checked for the same advertising set and DID. A scan
+ * response is a duplicate once it was reported complete.
+ */
+static bool dup_scan_rsp_found(uint8_t addr_type, const uint8_t *addr,
+			       uint8_t adv_mode, const struct pdu_adv_adi *adi,
+			       uint8_t scan_data_status)
+{
+	for (int32_t i = 0; i < dup_count; i++) {
+		struct dup_ext_adv_mode *dup_mode;
+		struct dup_entry *dup;
+
+		dup = &dup_filter[i];
+		if (memcmp(addr, &dup->addr.a.val[0], sizeof(bt_addr_t)) ||
+		    (addr_type != dup->addr.type)) {
+			continue;
+		}
+
+		dup_mode = &dup->adv_mode[adv_mode];
+		for (uint8_t j = 0U; j < dup_mode->set_count; j++) {
+			struct dup_ext_adv_set *adv_set;
+
+			adv_set = &dup_mode->set[j];
+			if ((PDU_ADV_ADI_SID_GET(&adv_set->adi) != PDU_ADV_ADI_SID_GET(adi)) ||
+			    (PDU_ADV_ADI_DID_GET(&adv_set->adi) != PDU_ADV_ADI_DID_GET(adi))) {
+				continue;
+			}
+
+			if (adv_set->scan_data_cmplt) {
+				return true;
+			}
+
+			if (scan_data_status == BT_HCI_LE_ADV_EVT_TYPE_DATA_STATUS_COMPLETE) {
+				adv_set->scan_data_cmplt = 1U;
+			}
+
+			return false;
+		}
+
+		return false;
+	}
+
+	return false;
+}
+#endif /* CONFIG_BT_CTLR_ADV_EXT */
 #endif /* CONFIG_BT_CTLR_DUP_FILTER_LEN > 0 */
 
 #if defined(CONFIG_BT_CTLR_EXT_SCAN_FP)
@@ -7219,6 +7269,8 @@ static void le_ext_adv_report(struct pdu_data *pdu_data,
 	struct node_rx_pdu *node_rx_next;
 	const uint8_t *scan_data = NULL;
 	uint8_t scan_data_status = 0U;
+	bool scan_dup;
+	bool adv_dup;
 	uint8_t direct_addr_type = 0U;
 	uint16_t data_len_total = 0U;
 	uint8_t *direct_addr = NULL;
@@ -7614,11 +7666,27 @@ no_ext_hdr:
 		return;
 	}
 
+	adv_dup = false;
+	scan_dup = false;
+
 #if CONFIG_BT_CTLR_DUP_FILTER_LEN > 0
-	if (adv_addr) {
-		if (dup_scan &&
-		    dup_found(PDU_ADV_TYPE_EXT_IND, adv_addr_type, adv_addr,
-			      (evt_type & BIT_MASK(2)), adi, data_status)) {
+	if (adv_addr && dup_scan) {
+		adv_dup = dup_found(PDU_ADV_TYPE_EXT_IND, adv_addr_type, adv_addr,
+				    (evt_type & BIT_MASK(2)), adi, data_status);
+
+		/* Filter the scan response report separately, so that a complete
+		 * scan response is reported even if the advertising report is a
+		 * duplicate, e.g. after the scan response was once incomplete.
+		 */
+		if (scan_data && adi) {
+			scan_dup = dup_scan_rsp_found(adv_addr_type, adv_addr,
+						      (evt_type & BIT_MASK(2)), adi,
+						      scan_data_status);
+		} else {
+			scan_dup = adv_dup;
+		}
+
+		if (adv_dup && (!scan_data || scan_dup)) {
 			node_rx_extra_list_release(node_rx->rx_ftr.extra);
 			return;
 		}
@@ -7655,31 +7723,43 @@ no_ext_hdr:
 		       sizeof(struct bt_hci_evt_le_ext_advertising_report) -
 		       sizeof(struct bt_hci_evt_le_ext_advertising_info);
 
-	/* If PDU data length less than total data length or PDU data length
-	 * greater than maximum HCI event data length, then fragment.
-	 */
-	if ((data_len < data_len_total) || (data_len > data_len_max)) {
-		ext_adv_data_frag(node_rx_data, evt_type, phy, &sec_phy,
-				  adv_addr_type, adv_addr, direct_addr_type,
-				  direct_addr, rl_idx, &tx_pwr, rssi,
-				  interval_le16, adi, data_len_max,
-				  data_len_total, &data_len, &data, buf,
-				  &evt_buf);
-	}
+	/* Skip the advertising report if it is a duplicate */
+	if (!adv_dup) {
+		/* If PDU data length less than total data length or PDU data
+		 * length greater than maximum HCI event data length, then
+		 * fragment.
+		 */
+		if ((data_len < data_len_total) || (data_len > data_len_max)) {
+			ext_adv_data_frag(node_rx_data, evt_type, phy, &sec_phy,
+					  adv_addr_type, adv_addr, direct_addr_type,
+					  direct_addr, rl_idx, &tx_pwr, rssi,
+					  interval_le16, adi, data_len_max,
+					  data_len_total, &data_len, &data, buf,
+					  &evt_buf);
+		}
 
-	/* Set data status bits */
-	evt_type |= (data_status << 5);
+		/* Set data status bits */
+		evt_type |= (data_status << 5);
 
-	/* Start constructing the adv event for remainder of the PDU data */
-	ext_adv_info_fill(evt_type, phy, sec_phy, adv_addr_type, adv_addr,
-			  direct_addr_type, direct_addr, rl_idx, tx_pwr, rssi,
-			  interval_le16, adi, data_len, data, evt_buf);
+		/* Start constructing the adv event for remainder of the PDU
+		 * data
+		 */
+		ext_adv_info_fill(evt_type, phy, sec_phy, adv_addr_type, adv_addr,
+				  direct_addr_type, direct_addr, rl_idx, tx_pwr, rssi,
+				  interval_le16, adi, data_len, data, evt_buf);
 
-	/* If scan response event to be constructed */
-	if (!scan_data) {
-		node_rx_extra_list_release(node_rx->rx_ftr.extra);
+		/* If scan response event to be constructed */
+		if (!scan_data || scan_dup) {
+			node_rx_extra_list_release(node_rx->rx_ftr.extra);
 
-		return;
+			return;
+		}
+
+		/* Allocate and append as buf fragment the scan response event */
+		evt_buf = bt_buf_get_rx(BT_BUF_EVT, BUF_GET_TIMEOUT);
+		LL_ASSERT_ERR(evt_buf);
+
+		net_buf_frag_add(buf, evt_buf);
 	}
 
 	/* Set scan response bit */
@@ -7687,14 +7767,6 @@ no_ext_hdr:
 
 	/* Clear the data status bits */
 	evt_type &= ~(BIT_MASK(2) << 5);
-
-	/* Allocate, append as buf fragment and construct the scan response
-	 * event.
-	 */
-	evt_buf = bt_buf_get_rx(BT_BUF_EVT, BUF_GET_TIMEOUT);
-	LL_ASSERT_ERR(evt_buf);
-
-	net_buf_frag_add(buf, evt_buf);
 
 	/* If PDU data length less than total data length or PDU data length
 	 * greater than maximum HCI event data length, then fragment.

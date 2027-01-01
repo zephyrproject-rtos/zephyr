@@ -145,9 +145,14 @@ static struct mayfly preemptor_mfy = {0, 0, &preemptor_link, NULL, preemptor_pre
  */
 void real_radio_pkt_tx_set(void *tx_packet);
 
+/* In src/dup_scan_rsp.c */
+void dup_scan_rsp_tx_hook(const void *tx_packet);
+
 void radio_pkt_tx_set(void *tx_packet)
 {
 	const struct pdu_adv *pdu = tx_packet;
+
+	dup_scan_rsp_tx_hook(tx_packet);
 
 	/* The radio ISR of an accepted AUX_CONNECT_REQ sets up the AUX_CONNECT_RSP:
 	 * prepare the preemptor right after that ISR, from the same context.
