@@ -38,6 +38,7 @@ struct i2c_ra_iic_config {
 	uint32_t ctrl_noise_filter_stage;
 	uint32_t ctrl_duty_cycle_percent;
 	uint32_t max_bitrate_supported;
+	k_timeout_t transfer_timeout;
 
 #if CONFIG_I2C_RENESAS_RA_IIC_BUS_RECOVERY
 	struct gpio_dt_spec scl;
@@ -177,6 +178,7 @@ static int i2c_ra_iic_transfer(const struct device *dev, struct i2c_msg *msgs, u
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
+	const struct i2c_ra_iic_config *config = dev->config;
 	struct i2c_ra_iic_data *data = (struct i2c_ra_iic_data *const)dev->data;
 	struct i2c_msg *current, *next, *first;
 	fsp_err_t fsp_err = FSP_SUCCESS;
@@ -298,7 +300,14 @@ static int i2c_ra_iic_transfer(const struct device *dev, struct i2c_msg *msgs, u
 		}
 
 		/* Wait for callback to return. */
-		k_sem_take(&data->complete_sem, K_FOREVER);
+		if (k_sem_take(&data->complete_sem, config->transfer_timeout) != 0) {
+			LOG_ERR("%s: %s timed out.", __func__,
+				(first->flags & I2C_MSG_READ) ? "Read" : "Write");
+			(void)R_IIC_MASTER_Abort(&data->control_ctrl);
+			k_sem_reset(&data->complete_sem);
+			ret = -ETIMEDOUT;
+			goto RELEASE_BUS;
+		}
 
 		/* Handle event msg from callback. */
 		switch (data->ctrl_event) {
@@ -509,7 +518,7 @@ static int i2c_ra_iic_init(const struct device *dev)
 			break;
 		}
 		data->iic_ctrl_ext_cfg.timeout_mode = IIC_MASTER_TIMEOUT_MODE_SHORT;
-		data->iic_ctrl_ext_cfg.timeout_scl_low = IIC_MASTER_TIMEOUT_SCL_LOW_ENABLED;
+		data->iic_ctrl_ext_cfg.timeout_scl_low = IIC_MASTER_TIMEOUT_SCL_LOW_DISABLED;
 
 		data->ctrl_fconfig.p_extend = &data->iic_ctrl_ext_cfg;
 		break;
@@ -1140,6 +1149,7 @@ void iic_eri_isr(const struct device *dev)
 		.ctrl_fall_time_ns = DT_INST_PROP(index, fall_time_ns),                            \
 		.ctrl_duty_cycle_percent = DT_INST_PROP(index, duty_cycle_percent),                \
 		.max_bitrate_supported = DT_INST_PROP(index, max_bitrate_supported),               \
+		.transfer_timeout = I2C_DT_INST_TRANSFER_TIMEOUT(index),                           \
 		IF_ENABLED(CONFIG_I2C_RENESAS_RA_IIC_BUS_RECOVERY,                                 \
 		(                                                                                  \
 			.scl = GPIO_DT_SPEC_INST_GET_OR(index, scl_gpios, { 0 }),                  \
