@@ -7,4 +7,17 @@ config TEST_COUNTER_PM_RUNTIME
 	bool "Test consumer-managed Counter Runtime PM"
 	depends on PM_DEVICE_RUNTIME
 
+config TEST_COUNTER_PM_MCUX_LPIT
+	bool "Test MCUX LPIT shared-module behavior"
+	depends on COUNTER_MCUX_LPIT
+
+config TEST_COUNTER_PM_MCUX_LPIT_SYSTEM
+	bool "Test MCUX LPIT across MCXW70 system power states"
+	depends on TEST_COUNTER_PM_MCUX_LPIT && PM_DEVICE_SYSTEM_MANAGED
+
+config TEST_COUNTER_PM_MCUX_LPIT_POLICY_ONLY
+	bool "Test MCUX LPIT power constraints without Device PM"
+	depends on TEST_COUNTER_PM_MCUX_LPIT && PM && PM_POLICY_DEVICE_CONSTRAINTS
+	depends on !PM_DEVICE
+
 source "Kconfig.zephyr"
