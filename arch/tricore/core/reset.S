@@ -95,6 +95,18 @@ csa_loop:
 	addih	%d15, %d15, hi:__biv
 	mtcr	TRICORE_BIV, %d15
 
+#ifdef CONFIG_INIT_STACKS
+	movh.a	%a2, hi:z_interrupt_stacks
+	lea	%a2, [%a2] lo:z_interrupt_stacks
+	movh.a	%a3, hi:(CONFIG_ISR_STACK_SIZE / 4 - 1)
+	lea	%a3, [%a3] lo:(CONFIG_ISR_STACK_SIZE / 4 - 1)
+	movh	%d15, hi:0xaaaaaaaa
+	addi	%d15, %d15, lo:0xaaaaaaaa
+1:
+	st.w	[%a2+]4, %d15
+	loop	%a3, 1b
+#endif
+
 	/* Set interrupt stack pointer */
 	mov	%d15, lo:(z_interrupt_stacks + CONFIG_ISR_STACK_SIZE)
 	addih	%d15, %d15, hi:(z_interrupt_stacks + CONFIG_ISR_STACK_SIZE)
