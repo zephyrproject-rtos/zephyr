@@ -20,9 +20,9 @@ LOG_MODULE_REGISTER(futaba_sbus, CONFIG_INPUT_LOG_LEVEL);
 
 /* Driver config */
 struct sbus_input_channel {
-	uint32_t sbus_channel;
-	uint32_t type;
-	uint32_t zephyr_code;
+	uint8_t sbus_channel;
+	uint8_t type;
+	uint16_t zephyr_code;
 };
 
 static const struct uart_config uart_cfg_sbus = {
