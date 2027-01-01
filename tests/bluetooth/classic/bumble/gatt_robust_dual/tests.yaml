@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+common:
+  tags:
+    - bluetooth
+  platform_allow:
+    - native_sim
+  harness: ztest
+  timeout: 120
+  sidecar: bumble
+tests:
+  bluetooth.classic.bumble.gatt_robust_dual:
+    sidecar_config:
+      bumble:
+        addresses:
+          - "00:00:01:00:00:01"
+          - "00:00:01:00:00:02"
+        devices:
+          - '--peer_bd_address={addr1} -test=gatt_server::test_01_dual'
+          - '--peer_bd_address={addr0} -test=gatt_client::test_01_dual'

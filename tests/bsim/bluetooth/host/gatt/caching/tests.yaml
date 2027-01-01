@@ -22,6 +22,10 @@ tests:
         - test_scripts/gatt_caching_out_of_sync_no_eatt.sh
         - test_scripts/gatt_caching_deferred_rsp_no_eatt.sh
         - test_scripts/gatt_caching_deferred_rsp_eatt.sh
+        - test_scripts/gatt_caching_second_change_eatt.sh
+        - test_scripts/gatt_caching_second_change_no_eatt.sh
+        - test_scripts/gatt_caching_second_change_other_id_eatt.sh
+        - test_scripts/gatt_caching_second_change_other_id_no_eatt.sh
   bluetooth.host.gatt.caching_psa_overlay:
     harness_config:
       fixture: bsim_multi_test
