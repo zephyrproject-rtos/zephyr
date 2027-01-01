@@ -47,6 +47,10 @@ GDATA(_k_syscall_table)
 # define UNLOCK(unused)
 #endif
 
+#if defined(CONFIG_SYSCALL_RETURN_HOOK)
+GTEXT(z_sig_handle)
+#endif
+
 /**
  *
  * User space entry function
@@ -355,6 +359,18 @@ SECTION_FUNC(TEXT, z_arm_do_syscall)
 
     UNLOCK(ip)
 
+#if defined(CONFIG_SYSCALL_RETURN_HOOK) && defined(CONFIG_SIGNAL)
+    /* the return value and the call's body overwrite r0-r3: kept for a restart */
+    push {r6, r7}
+    ldr r7, =_kernel
+    ldr r7, [r7, #_kernel_offset_to_current]
+    ldr r6, =__thread_sig_user_args_in_OFFSET
+    adds r7, r7, r6
+    stmia r7!, {r0-r3}
+    pop {r6, r7}
+.L_dispatch:
+#endif
+
     /*
      * r0-r5 contain arguments
      * r6 contains call_id
@@ -391,6 +407,9 @@ dispatch_syscall:
     lsls r6, #2
     add r0, r6
     ldr r0, [r0]	/* load table address */
+#ifdef CONFIG_SYSCALL_RETURN_HOOK
+    lsr r6, #2          /* preserve syscall id */
+#endif
     /* swap ip and r0, restore r1 from lr */
     mov r1, ip
     mov ip, r0
@@ -431,12 +450,120 @@ dispatch_syscall:
     lsl r6, #2
     add ip, r6
     ldr ip, [ip]	/* load table address */
+#ifdef CONFIG_SYSCALL_RETURN_HOOK
+    lsr r6, #2          /* preserve syscall id */
+#endif
 
     /* execute function from dispatch table */
     blx ip
 
     /* restore LR */
     ldr lr, [sp,#16]
+#endif
+
+#ifdef CONFIG_SYSCALL_RETURN_HOOK
+    /* restore stack pointer to its original location */
+    pop {r4,r5,ip}
+
+    ldr ip, =K_SYSCALL_K_SIG_ACTION
+    cmp ip, r6
+    beq .L_skip_k_sig_handle
+    ldr ip, =K_SYSCALL_K_SIG_CURRENT
+    cmp ip, r6
+    beq .L_skip_k_sig_handle
+    ldr ip, =K_SYSCALL_K_SIG_RETURN
+    cmp ip, r6
+    beq .L_do_sig_return_restore
+
+    /* nothing to do for this thread: the common case */
+    ldr r1, =_kernel
+    ldr r1, [r1, #_kernel_offset_to_current]
+    ldr r2, =__thread_sig_work_OFFSET
+    ldr r1, [r1, r2]
+    cmp r1, #0
+    beq .L_skip_k_sig_handle
+
+    /* Store LR into privileged stack */
+    str lr, [sp,#4]
+    /* Store R0 (syscall return value) into privileged stack */
+    str r0, [sp,#8]
+    /* Store PC (return address) into privileged stack from R8 */
+    str r8, [sp,#12]
+
+    /* Pass privileged stack to z_sig_handle() */
+    mov r0, sp
+    ldr ip, =z_sig_handle
+    blx ip
+    cmp r0, #0
+    beq .L_do_sig_restore
+
+    /*
+     * z_sig_handle() redirected the return path into the signal trampoline. The trampoline
+     * chain clobbers the callee-saved registers per the ABI and k_sig_return() resumes the
+     * interrupted context without unwinding, so capture them now: at this point they still
+     * hold the interrupted context's values.
+     */
+    ldr r0, =_kernel
+    ldr r0, [r0, #_kernel_offset_to_current]
+    ldr r1, =__thread_sig_user_s_OFFSET
+    add r0, r0, r1
+#if defined(CONFIG_ARMV6_M_ARMV8_M_BASELINE)
+    stmia r0!, {r4-r7}
+    mov r1, r8
+    mov r2, r9
+    mov r3, r10
+    stmia r0!, {r1-r3}
+    mov r1, r11
+    str r1, [r0]
+#else
+    stmia r0, {r4-r11}
+#endif
+    b .L_do_sig_restore
+
+.L_do_sig_return_restore:
+    /* restore the callee-saved registers captured when the trampoline was entered */
+    ldr r0, =_kernel
+    ldr r0, [r0, #_kernel_offset_to_current]
+    ldr r1, =__thread_sig_user_s_OFFSET
+    add r0, r0, r1
+#if defined(CONFIG_ARMV6_M_ARMV8_M_BASELINE)
+    ldmia r0!, {r4-r7}
+    ldmia r0!, {r1-r3}
+    mov r8, r1
+    mov r9, r2
+    mov r10, r3
+    ldr r1, [r0]
+    mov r11, r1
+#else
+    ldmia r0, {r4-r11}
+#endif
+
+.L_do_sig_restore:
+    /* Retore LR from privileged stack */
+    ldr lr, [sp,#4]
+    /* Restore R0 (syscall return value) from privileged stack */
+    ldr r0, [sp,#8]
+    /* Restore PC (return address) from privileged stack into R8 */
+    ldr r8, [sp,#12]
+
+#ifdef CONFIG_SIGNAL
+    /* a restart (arch_sig_restart()): dispatch the call again as it was entered */
+    ldr r1, =_kernel
+    ldr r1, [r1, #_kernel_offset_to_current]
+    ldr r2, =__thread_sig_user_redispatch_OFFSET
+    ldr r3, [r1, r2]
+    cmp r3, #0
+    beq .L_no_redispatch
+    movs r3, #0
+    str r3, [r1, r2]
+    ldr r2, =__thread_sig_user_args_in_OFFSET
+    adds r1, r1, r2
+    ldmia r1, {r0-r3}
+    b .L_dispatch
+.L_no_redispatch:
+#endif
+
+.L_skip_k_sig_handle:
 #endif
 
     LOCK(ip)
@@ -480,14 +607,22 @@ dispatch_syscall:
     /* set stack back to unprivileged stack */
     mov ip, r0
     mov r0, sp
+#ifdef CONFIG_SYSCALL_RETURN_HOOK
+    ldr r0, [r0]
+#else
     ldr r0, [r0,#12]
+#endif
     msr PSP, r0
     /* Restore r0 */
     mov r0, ip
 
 #elif defined(CONFIG_ARMV7_M_ARMV8_M_MAINLINE)
     /* set stack back to unprivileged stack */
+#ifdef CONFIG_SYSCALL_RETURN_HOOK
+    ldr ip, [sp]
+#else
     ldr ip, [sp,#12]
+#endif
     msr PSP, ip
 #endif
 
@@ -614,6 +749,16 @@ z_syscall_exit_race2:
 
     bx ip
 
+#ifdef CONFIG_SIGNAL
+/*
+ * A thread killed in user mode resumes here, in user mode, and enters the kernel to end.
+ */
+GTEXT(z_sig_fault_entry)
+SECTION_FUNC(TEXT, z_sig_fault_entry)
+    ldr r6, =K_SYSCALL_K_SIG_FAULT
+    svc #_SVC_CALL_SYSTEM_CALL
+    b z_sig_fault_entry
+#endif /* CONFIG_SIGNAL */
 
 /*
  * size_t arch_user_string_nlen(const char *s, size_t maxsize, int *err_arg)

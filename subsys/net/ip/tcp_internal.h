@@ -187,6 +187,26 @@ static inline int net_tcp_connect(struct net_context *context,
 #endif
 
 /**
+ * @brief Wait for the connection net_tcp_connect() started
+ *
+ * @param context Network context
+ * @param timeout Connect timeout
+ *
+ * @return 0 on success, < 0 on error
+ */
+#if defined(CONFIG_NET_NATIVE_TCP)
+int net_tcp_connect_wait(struct net_context *context, k_timeout_t timeout);
+#else
+static inline int net_tcp_connect_wait(struct net_context *context, k_timeout_t timeout)
+{
+	ARG_UNUSED(context);
+	ARG_UNUSED(timeout);
+
+	return -EPROTONOSUPPORT;
+}
+#endif
+
+/**
  * @brief Set TCP socket into listening state
  *
  * @param context Network context
