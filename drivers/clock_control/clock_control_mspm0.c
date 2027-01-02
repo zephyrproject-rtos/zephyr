@@ -139,9 +139,11 @@ BUILD_ASSERT(DT_SAME_NODE(DT_HFCLK_CLOCKS_CTRL, DT_HFCLK_IN) ||
 		     DT_SAME_NODE(DT_HFCLK_CLOCKS_CTRL, DT_HFXT),
 	     "Invalid HFCLK source; must be HFCLK_IN or HFXT");
 
+/* This can be either HFXT or HFCLK_IN */
+#define MSPM0_HFCLK_FREQ DT_PROP(DT_HFCLK_CLOCKS_CTRL, clock_frequency)
+
 #if DT_SAME_NODE(DT_HFCLK_CLOCKS_CTRL, DT_HFXT)
 
-#define MSPM0_HFCLK_FREQ      DT_PROP(DT_HFCLK_CLOCKS_CTRL, clock_frequency)
 #define MSPM0_HFXT_STARTUP_US DT_PROP_OR(DT_HFXT, ti_xtal_startup_delay_us, 0)
 #define MSPM0_HFXT_FREQ_MHZ   (MSPM0_HFCLK_FREQ / MHZ(1))
 
@@ -1826,12 +1828,25 @@ static int clock_mspm0_init(const struct device *dev)
 		return ret;
 	}
 
+	/* Park MCLK on SYSOSC during initialization to avoid any conflicts from warm reset */
+	ret = clock_mspm0_configure_mclk(cfg->sysctl, MSPM0_CLOCK_SRC_SYSOSC);
+	if (ret < 0) {
+		return ret;
+	}
+
 #if DT_HFCLK_OKAY
 #if DT_SAME_NODE(DT_HFCLK_CLOCKS_CTRL, DT_HFXT)
 	LOG_DBG("HFCLK booting from HFXT");
 	ret = clock_mspm0_configure_hfclk(cfg->sysctl, MSPM0_CLOCK_SRC_HFXT);
 #else
 	LOG_DBG("HFCLK booting from HFCLK_IN");
+
+	/* USEEXTHFCLK has to go from 0 to 1 but it already may be 1 from warm reset, so clear it */
+	ret = syscon_update_bits(cfg->sysctl, SYSCTL_HSCLKEN_OFFSET, SYSCTL_HSCLKEN_USEEXTHFCLK, 0);
+	if (ret < 0) {
+		return ret;
+	}
+
 	ret = clock_mspm0_configure_hfclk(cfg->sysctl, MSPM0_CLOCK_SRC_HFCLK_IN);
 #endif
 	if (ret < 0) {
