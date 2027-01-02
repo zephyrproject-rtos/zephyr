@@ -407,8 +407,17 @@ struct z_shared_isr_table_entry z_shared_sw_isr_table[];
 #endif
 
 #ifdef CONFIG_DYNAMIC_INTERRUPTS
-void z_isr_install(unsigned int irq, void (*routine)(const void *parameter),
-		   const void *param);
+/**
+ * @brief Install an ISR in the software ISR table at run time.
+ *
+ * @param irq IRQ line number
+ * @param routine Interrupt service routine
+ * @param param ISR parameter
+ *
+ * @retval 0 ISR installed
+ * @retval -EINVAL IRQ line has no entry in the software ISR table
+ */
+int z_isr_install(unsigned int irq, void (*routine)(const void *parameter), const void *param);
 
 #ifdef CONFIG_SHARED_INTERRUPTS
 int z_isr_uninstall(unsigned int irq, void (*routine)(const void *parameter),

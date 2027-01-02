@@ -121,13 +121,25 @@ unsigned int z_get_sw_isr_table_idx(unsigned int irq)
 	const unsigned int level = irq_get_level(irq);
 
 	if (intc != NULL) {
+		const unsigned int window = max_irq_per_aggregator(level);
+
 		local_irq = irq_from_level(irq, level);
-		__ASSERT_NO_MSG(local_irq < max_irq_per_aggregator(level));
+		__ASSERT_NO_MSG(local_irq < window);
+
+		/* A window size of 0 means the size is not set: nothing to check */
+		if ((window != 0U) && (local_irq >= window)) {
+			return IRQ_TABLE_SIZE;
+		}
 
 		table_idx = intc->offset + local_irq;
 	} else {
 		/* irq level must be 1 if no intc entry */
 		__ASSERT(level == 1, "can't find an aggregator to handle irq(%X)", irq);
+
+		if (level != 1) {
+			return IRQ_TABLE_SIZE;
+		}
+
 		table_idx = irq;
 	}
 

@@ -63,11 +63,11 @@ static void rtl8752h_isr_register(void)
 		if (current_isr != expected_zephyr_isr) {
 			if (irq_is_enabled(irq) != 0) {
 				irq_disable(irq);
-				z_isr_install(irq, (void *)current_isr, NULL);
+				(void)z_isr_install(irq, (void *)current_isr, NULL);
 				RamVectorTableUpdate(irq + 16, (IRQ_Fun)_isr_wrapper);
 				irq_enable(irq);
 			} else {
-				z_isr_install(irq, (void *)current_isr, NULL);
+				(void)z_isr_install(irq, (void *)current_isr, NULL);
 				RamVectorTableUpdate(irq + 16, (IRQ_Fun)_isr_wrapper);
 			}
 		}

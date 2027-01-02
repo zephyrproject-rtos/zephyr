@@ -69,16 +69,3 @@ void z_openrisc_handle_irqs(void)
 	z_irq_spurious(NULL);
 #endif
 }
-
-#ifdef CONFIG_DYNAMIC_INTERRUPTS
-int arch_irq_connect_dynamic(unsigned int irq, unsigned int priority,
-			     void (*routine)(const void *parameter),
-			     const void *parameter, uint32_t flags)
-{
-	ARG_UNUSED(flags);
-	ARG_UNUSED(priority);
-
-	z_isr_install(irq, routine, parameter);
-	return irq;
-}
-#endif /* CONFIG_DYNAMIC_INTERRUPTS */

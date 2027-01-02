@@ -347,7 +347,9 @@ int arch_irq_connect_dynamic(unsigned int irq, unsigned int priority,
 	}
 
 #ifdef CONFIG_DYNAMIC_INTERRUPTS
-	z_isr_install(irq, routine, parameter);
+	if (z_isr_install(irq, routine, parameter) != 0) {
+		return -EINVAL;
+	}
 #endif
 
 	/* Set interrupt priority */
