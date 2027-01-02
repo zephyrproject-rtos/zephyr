@@ -14,6 +14,7 @@
 #include <soc_util.h>
 
 #include <adsp_boot.h>
+#include <adsp_clk.h>
 #include <adsp_power.h>
 #include <adsp_memory.h>
 #include <adsp_imr_layout.h>
@@ -51,6 +52,8 @@ __imr void power_init(void)
 }
 
 #ifdef CONFIG_PM
+
+static uint32_t runtime_idle_freq[CONFIG_MP_MAX_NUM_CPUS];
 
 #define L2_INTERRUPT_NUMBER     4
 #define L2_INTERRUPT_MASK       (1<<L2_INTERRUPT_NUMBER)
@@ -353,6 +356,10 @@ void pm_state_set(enum pm_state state, uint8_t substate_id)
 
 	/* Only core 0 handles this state */
 	case PM_STATE_RUNTIME_IDLE:
+		runtime_idle_freq[cpu] = adsp_cpu_clocks_get()[cpu].current_freq;
+		ret = adsp_clock_set_cpu_freq(adsp_cpu_clocks_get()[cpu].lowest_freq);
+		__ASSERT_NO_MSG(ret == 0);
+
 		battr = DSPCS.bootctl[cpu].battr & (~LPSCTL_BATTR_MASK);
 
 		DSPCS.bootctl[cpu].bctl &= ~DSPBR_BCTL_WAITIPPG;
@@ -376,6 +383,7 @@ void pm_state_exit_post_ops(enum pm_state state, uint8_t substate_id)
 {
 	ARG_UNUSED(substate_id);
 	uint32_t cpu = arch_proc_id();
+	int ret;
 
 	if (cpu == 0) {
 		int ret = pm_device_runtime_get(INTEL_ADSP_HST_DOMAIN_DEV);
@@ -412,6 +420,9 @@ void pm_state_exit_post_ops(enum pm_state state, uint8_t substate_id)
 			      CPU_POWERUP_TIMEOUT_USEC, k_busy_wait(HW_STATE_CHECK_DELAY))) {
 			k_panic();
 		}
+
+		ret = adsp_clock_set_cpu_freq(runtime_idle_freq[cpu]);
+		__ASSERT_NO_MSG(ret == 0);
 
 #if CONFIG_ADSP_IDLE_CLOCK_GATING
 		DSPCS.bootctl[cpu].bctl |= DSPBR_BCTL_WAITIPPG;
