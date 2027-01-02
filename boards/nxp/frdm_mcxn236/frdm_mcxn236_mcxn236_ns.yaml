@@ -8,8 +8,8 @@ identifier: frdm_mcxn236/mcxn236/ns
 name: NXP FRDM-MCXN236 (Non-Secure)
 type: mcu
 arch: arm
-ram: 160
-flash: 432
+ram: 36
+flash: 128
 toolchain:
   - zephyr
   - gnuarmemb
