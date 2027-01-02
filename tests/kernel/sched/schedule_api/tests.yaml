@@ -16,6 +16,13 @@ tests:
     filter: not CONFIG_SCHED_MULTIQ
     extra_configs:
       - CONFIG_TIMESLICING=n
+  kernel.scheduler.cached_metairq:
+    filter: not CONFIG_SMP
+    extra_configs:
+      - CONFIG_NUM_METAIRQ_PRIORITIES=1
+      - CONFIG_TIMESLICING=y
+      - CONFIG_TIMESLICE_PER_THREAD=y
+      - CONFIG_ZTEST_STACK_SIZE=2048
   kernel.scheduler.slice_perthread:
     filter: not CONFIG_SCHED_MULTIQ
     extra_configs:

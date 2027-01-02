@@ -18,6 +18,7 @@
 #include <zephyr/spinlock.h>
 #include <zephyr/sys/barrier.h>
 #include <wait_q.h>
+#include <metairq.h>
 #include <timeslicing.h>
 
 /*
@@ -46,6 +47,12 @@ static inline uint32_t cpu_mask_range(int first, int last)
 
 	return (uint32_t)GENMASK(last, first) & CPU_MASK_ALL;
 }
+
+/* Recheck the thread in the ready queue cache against the scheduler lock
+ * that _current just took. Scheduler spinlock held. Only uniprocessor
+ * builds have a ready queue cache and define this function, in sched.c.
+ */
+void z_sched_revalidate_cache(void);
 
 #ifdef CONFIG_SMP
 
@@ -138,6 +145,18 @@ static inline void z_smp_clear_halting(struct k_thread *thread)
 static inline void z_smp_swap_ok_set(bool ok)
 {
 	_current_cpu->swap_ok = ok;
+}
+
+/* The scheduler lock of _current needs no bookkeeping when it is taken or
+ * dropped: the next thread is selected, and the thread a MetaIRQ thread
+ * returns to recorded, at the context switch.
+ */
+static inline void z_sched_lock_revalidate(void)
+{
+}
+
+static inline void z_sched_unlock_metairq_withdraw(void)
+{
 }
 
 /* In SMP, the irq_lock() is a spinlock which is implicitly released
@@ -303,6 +322,24 @@ static inline void z_smp_clear_halting(struct k_thread *thread)
 static inline void z_smp_swap_ok_set(bool ok)
 {
 	ARG_UNUSED(ok);
+}
+
+static inline void z_sched_lock_revalidate(void)
+{
+	if (unlikely(_kernel.ready_q.cache != _current)) {
+		z_sched_revalidate_cache();
+	}
+}
+
+/* An IRQ-locked caller may drop the scheduler lock before the cached
+ * MetaIRQ thread runs. Withdraw the record that made _current the thread
+ * it returns to. Scheduler spinlock held.
+ */
+static inline void z_sched_unlock_metairq_withdraw(void)
+{
+	if (thread_is_preemptible(_current) != 0) {
+		z_metairq_preempted_clear(_current);
+	}
 }
 
 static inline void z_smp_swap_prepare(struct k_thread *new_thread, bool release_global_lock)
