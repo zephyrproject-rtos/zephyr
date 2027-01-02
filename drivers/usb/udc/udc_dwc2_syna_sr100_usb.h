@@ -37,7 +37,7 @@ static inline int syna_sr100_usb_init_caps(const struct device *dev)
 {
 	struct udc_data *data = dev->data;
 
-	data->caps.hs = true;
+	data->caps.hs = IS_ENABLED(CONFIG_UDC_DRIVER_HIGH_SPEED_SUPPORT_ENABLED);
 
 	return 0;
 }

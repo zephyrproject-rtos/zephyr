@@ -297,7 +297,8 @@ static int udc_skeleton_driver_preinit(const struct device *dev)
 
 	data->caps.rwup = true;
 	data->caps.mps0 = UDC_MPS0_64;
-	if (config->speed_idx == 2) {
+	if (config->speed_idx == 2 &&
+	    IS_ENABLED(CONFIG_UDC_DRIVER_HIGH_SPEED_SUPPORT_ENABLED)) {
 		data->caps.hs = true;
 		mps = 1024;
 	}

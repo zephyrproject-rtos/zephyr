@@ -83,7 +83,7 @@ static inline int esp32_usb_otg_hs_caps(const struct device *dev)
 {
 	struct udc_data *data = dev->data;
 
-	data->caps.hs = true;
+	data->caps.hs = IS_ENABLED(CONFIG_UDC_DRIVER_HIGH_SPEED_SUPPORT_ENABLED);
 
 	return 0;
 }
