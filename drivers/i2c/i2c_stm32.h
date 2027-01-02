@@ -170,6 +170,12 @@ int i2c_stm32_transaction(const struct device *dev,
  */
 int i2c_stm32_runtime_configure(const struct device *dev, uint32_t config);
 
+/* Speed part of the i2c_configure() word for the devicetree clock-frequency */
+uint32_t i2c_stm32_dt_speed_config(const struct device *dev);
+
+/* Bitrate in Hz selected by the current configuration, 0 if the speed is not valid */
+uint32_t i2c_stm32_get_bitrate(const struct device *dev);
+
 #ifdef CONFIG_I2C_TARGET
 int i2c_stm32_target_register(const struct device *dev, struct i2c_target_config *config);
 int i2c_stm32_target_unregister(const struct device *dev, struct i2c_target_config *config);
