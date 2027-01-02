@@ -1,0 +1,9 @@
+tests:
+  arch.arm.smccc.hvc:
+    platform_allow:
+      - qemu_cortex_a7
+    integration_platforms:
+      - qemu_cortex_a7
+    tags:
+      - arm
+      - smc
