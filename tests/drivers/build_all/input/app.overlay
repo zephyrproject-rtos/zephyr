@@ -333,6 +333,13 @@
 				touch-late-release;
 				prox-timeout-20s;
 			};
+
+			axs15231b@13 {
+				compatible = "axs,axs15231b-touch";
+				reg = <0x13>;
+				screen-width = <320>;
+				screen-height = <480>;
+			};
 		};
 
 		spi@2 {

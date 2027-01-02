@@ -1,0 +1,31 @@
+# Copyright (c) 2026 ha_display project.
+# SPDX-License-Identifier: Apache-2.0
+
+config INPUT_AXS15231B
+	bool "AXS15231B touch driver (I2C polling)"
+	default y
+	depends on DT_HAS_AXS_AXS15231B_TOUCH_ENABLED
+	select I2C
+	select INPUT_TOUCH
+	help
+	  Enable driver for the touch controller built into the AXS15231B
+	  panel, polled over I2C at address 0x3B (no INT pin wired up).
+
+config INPUT_AXS15231B_PRESS_FILTER_RADIUS
+	int "Repeated press suppression radius (pixels)"
+	depends on INPUT_AXS15231B
+	default 20
+	range 0 1000
+	help
+	  While a touch slot stays pressed without a release, suppress further
+	  press reports while the point remains within this radius of the last
+	  reported press point. Set to 0 to disable the filter.
+
+config INPUT_AXS15231B_TOUCH_FILTER_CNT
+	int "Consecutive touch samples required before press"
+	depends on INPUT_AXS15231B
+	default 2
+	range 1 100
+	help
+	  Number of consecutive samples at the same point required before the
+	  driver reports a press. Set to 1 to disable the filter.
