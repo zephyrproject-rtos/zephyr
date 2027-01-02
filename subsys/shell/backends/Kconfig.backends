@@ -525,6 +525,13 @@ config SHELL_PROMPT_SSH
 	help
 	  Displayed prompt name for SSH backend.
 
+module = SHELL_BACKEND_SSH
+default-timeout = 100
+source "subsys/shell/Kconfig.template.shell_log_queue_timeout"
+
+default-size = 512
+source "subsys/shell/Kconfig.template.shell_log_queue_size"
+
 module = SHELL_SSH
 module-str = SSH shell backend
 source "subsys/logging/Kconfig.template.log_config"
