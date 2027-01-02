@@ -176,6 +176,41 @@
 		status = "disabled";
 	};
 
+	/* 16 single-channel PWM nodes: pwm0-3 @ 0xfd8b0000, pwm4-7 @ 0xfebd0000,
+	 * pwm8-11 @ 0xfebe0000 and pwm12-15 @ 0xfebf0000, 0x10 bytes per channel.
+	 */
+	pwm0: pwm@fd8b0000 {
+		compatible = "rockchip,rk3588-pwm";
+		reg = <0xfd8b0000 0x10>;
+		#pwm-cells = <3>;
+		clock-frequency = <24000000>;
+		status = "disabled";
+	};
+
+	pwm1: pwm@fd8b0010 {
+		compatible = "rockchip,rk3588-pwm";
+		reg = <0xfd8b0010 0x10>;
+		#pwm-cells = <3>;
+		clock-frequency = <24000000>;
+		status = "disabled";
+	};
+
+	pwm2: pwm@fd8b0020 {
+		compatible = "rockchip,rk3588-pwm";
+		reg = <0xfd8b0020 0x10>;
+		#pwm-cells = <3>;
+		clock-frequency = <24000000>;
+		status = "disabled";
+	};
+
+	pwm3: pwm@fd8b0030 {
+		compatible = "rockchip,rk3588-pwm";
+		reg = <0xfd8b0030 0x10>;
+		#pwm-cells = <3>;
+		clock-frequency = <24000000>;
+		status = "disabled";
+	};
+
 	gmac0: ethernet@fe1b0000 {
 		compatible = "rockchip,rk3588-gmac", "snps,dwmac";
 		reg = <0xfe1b0000 0x10000>;
@@ -367,6 +402,102 @@
 		interrupts = <GIC_SPI 338 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
 		reg-shift = <2>;
 		/* Supply clock-frequency or clocks and current-speed before enabling. */
+		status = "disabled";
+	};
+
+	pwm4: pwm@febd0000 {
+		compatible = "rockchip,rk3588-pwm";
+		reg = <0xfebd0000 0x10>;
+		#pwm-cells = <3>;
+		clock-frequency = <24000000>;
+		status = "disabled";
+	};
+
+	pwm5: pwm@febd0010 {
+		compatible = "rockchip,rk3588-pwm";
+		reg = <0xfebd0010 0x10>;
+		#pwm-cells = <3>;
+		clock-frequency = <24000000>;
+		status = "disabled";
+	};
+
+	pwm6: pwm@febd0020 {
+		compatible = "rockchip,rk3588-pwm";
+		reg = <0xfebd0020 0x10>;
+		#pwm-cells = <3>;
+		clock-frequency = <24000000>;
+		status = "disabled";
+	};
+
+	pwm7: pwm@febd0030 {
+		compatible = "rockchip,rk3588-pwm";
+		reg = <0xfebd0030 0x10>;
+		#pwm-cells = <3>;
+		clock-frequency = <24000000>;
+		status = "disabled";
+	};
+
+	pwm8: pwm@febe0000 {
+		compatible = "rockchip,rk3588-pwm";
+		reg = <0xfebe0000 0x10>;
+		#pwm-cells = <3>;
+		clock-frequency = <24000000>;
+		status = "disabled";
+	};
+
+	pwm9: pwm@febe0010 {
+		compatible = "rockchip,rk3588-pwm";
+		reg = <0xfebe0010 0x10>;
+		#pwm-cells = <3>;
+		clock-frequency = <24000000>;
+		status = "disabled";
+	};
+
+	pwm10: pwm@febe0020 {
+		compatible = "rockchip,rk3588-pwm";
+		reg = <0xfebe0020 0x10>;
+		#pwm-cells = <3>;
+		clock-frequency = <24000000>;
+		status = "disabled";
+	};
+
+	pwm11: pwm@febe0030 {
+		compatible = "rockchip,rk3588-pwm";
+		reg = <0xfebe0030 0x10>;
+		#pwm-cells = <3>;
+		clock-frequency = <24000000>;
+		status = "disabled";
+	};
+
+	pwm12: pwm@febf0000 {
+		compatible = "rockchip,rk3588-pwm";
+		reg = <0xfebf0000 0x10>;
+		#pwm-cells = <3>;
+		clock-frequency = <24000000>;
+		status = "disabled";
+	};
+
+	pwm13: pwm@febf0010 {
+		compatible = "rockchip,rk3588-pwm";
+		reg = <0xfebf0010 0x10>;
+		#pwm-cells = <3>;
+		clock-frequency = <24000000>;
+		status = "disabled";
+	};
+
+	pwm14: pwm@febf0020 {
+		compatible = "rockchip,rk3588-pwm";
+		reg = <0xfebf0020 0x10>;
+		#pwm-cells = <3>;
+		clock-frequency = <24000000>;
+		status = "disabled";
+	};
+
+	pwm15: pwm@febf0030 {
+		compatible = "rockchip,rk3588-pwm";
+		reg = <0xfebf0030 0x10>;
+		#pwm-cells = <3>;
+		clock-frequency = <24000000>;
 		status = "disabled";
 	};
 

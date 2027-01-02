@@ -1,0 +1,38 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+title: Rockchip RK3588 PWM channel
+
+description: |
+  Rockchip RK3588 "v3" PWM channel.
+
+  Each devicetree node represents one of the 16 PWM channels (pwm0..pwm15).
+  The period and duty registers hold input clock cycles (no prescaler), and
+  the CTRL lock bit makes period, duty and polarity updates take effect
+  together at the next period boundary.
+
+  The input clock frequency is currently provided through clock-frequency;
+  after reset the RK3588 PWM clocks default to the 24 MHz oscillator.
+
+compatible: "rockchip,rk3588-pwm"
+
+include: [pwm-controller.yaml, pinctrl-device.yaml, base.yaml]
+
+properties:
+  "#pwm-cells":
+    const: 3
+
+  reg:
+    required: true
+
+  clock-frequency:
+    type: int
+    required: true
+    description: |
+      Input clock frequency of the PWM channel in Hz. After reset the RK3588
+      PWM clock is the 24 MHz oscillator.
+
+pwm-cells:
+  - channel
+  - period
+  - flags
