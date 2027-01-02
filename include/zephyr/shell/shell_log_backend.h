@@ -80,12 +80,20 @@ int z_shell_log_backend_output_func(uint8_t *data, size_t length, void *ctx);
 	LOG_OUTPUT_DEFINE(_name##_log_output, z_shell_log_backend_output_func,\
 			  _buf, _size); \
 	static struct shell_log_backend_control_block _name##_control_block; \
+	static void _name##_mpsc_buffer_notify_drop( \
+		const struct mpsc_pbuf_buffer *buffer, \
+		const union mpsc_pbuf_generic *packet) \
+	{ \
+		ARG_UNUSED(buffer); \
+		ARG_UNUSED(packet); \
+		log_backend_dropped(&_name##_backend, 1U); \
+	} \
 	static uint32_t __aligned(Z_LOG_MSG_ALIGNMENT) \
 			_name##_buf[(_queue_size) / sizeof(uint32_t)]; \
 	const struct mpsc_pbuf_buffer_config _name##_mpsc_buffer_config = { \
 		.buf = _name##_buf, \
 		.size = ARRAY_SIZE(_name##_buf), \
-		.notify_drop = NULL, \
+		.notify_drop = _name##_mpsc_buffer_notify_drop, \
 		.get_wlen = log_msg_generic_get_wlen, \
 		.flags = MPSC_PBUF_MODE_OVERWRITE, \
 	}; \
