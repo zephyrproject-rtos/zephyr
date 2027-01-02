@@ -92,13 +92,9 @@ static int wg_work_reschedule(struct k_work_delayable *dwork, k_timeout_t delay)
 
 NET_PKT_SLAB_DEFINE(decrypted_pkts, WG_BUF_COUNT);
 
-#if defined(CONFIG_NET_BUF_FIXED_DATA_SIZE)
+/* Always fixed size: each buffer must hold a whole WireGuard message */
 NET_BUF_POOL_FIXED_DEFINE(msg_pool, WG_BUF_COUNT,
 			  WG_MAX_BUF_SIZE, 0, NULL);
-#else
-NET_BUF_POOL_VAR_DEFINE(msg_pool, WG_BUF_COUNT,
-			WG_MAX_BUF_SIZE, 0, NULL);
-#endif
 
 static const uint8_t zero_key[WG_PUBLIC_KEY_LEN];
 
@@ -1264,7 +1260,7 @@ static int interface_send(struct net_if *iface, struct net_pkt *pkt)
 	const struct dummy_driver_api *api;
 	struct wg_keypair *keypair;
 	struct wg_peer *peer;
-	size_t pkt_len, copied, padded_len;
+	size_t pkt_len, copied, padded_len, total_len;
 	int ret;
 
 	if (ctx->attached_to == NULL) {
@@ -1343,6 +1339,13 @@ static int interface_send(struct net_if *iface, struct net_pkt *pkt)
 
 	pkt_len = net_pkt_get_len(pkt);
 	padded_len = ROUND_UP(pkt_len, 16U);
+	total_len = sizeof(hdr) + padded_len + WG_AUTHTAG_LEN;
+
+	if (total_len > WG_MAX_BUF_SIZE) {
+		NET_DBG("Packet length %zu too long to encrypt", pkt_len);
+		vpn_stats_update_invalid_packet_len(ctx);
+		return -EMSGSIZE;
+	}
 
 	buf = net_buf_alloc(&msg_pool, BUF_ALLOC_TIMEOUT);
 	if (buf == NULL) {
@@ -1436,9 +1439,8 @@ static int interface_send(struct net_if *iface, struct net_pkt *pkt)
 	net_sin(net_sad(&src_addr))->sin_port = net_htons(ctx->wg_ctx->port);
 
 	/* Create a new packet and send it to the control interface */
-	ret = create_packet(iface, net_sad(&src_addr), net_sad(&peer->endpoint),
-			    buf->data, sizeof(hdr) + padded_len + WG_AUTHTAG_LEN,
-			    0, 0, &pkt_encrypted);
+	ret = create_packet(iface, net_sad(&src_addr), net_sad(&peer->endpoint), buf->data,
+			    total_len, 0, 0, &pkt_encrypted);
 
 	/* We do not need the temp buffer any more */
 	net_buf_unref(buf);

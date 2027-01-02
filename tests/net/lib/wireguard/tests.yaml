@@ -5,6 +5,14 @@ tests:
       - net
       - wireguard
     depends_on: netif
+  net.wireguard.small_buf:
+    platform_allow: native_sim
+    tags:
+      - net
+      - wireguard
+    depends_on: netif
+    extra_configs:
+      - CONFIG_WIREGUARD_BUF_LEN=1328
   net.wireguard.workq:
     platform_allow: native_sim
     tags:
@@ -13,3 +21,11 @@ tests:
     depends_on: netif
     extra_configs:
       - CONFIG_WIREGUARD_WORKQ_STACK_SIZE=2048
+  net.wireguard.variable_buf:
+    platform_allow: native_sim
+    tags:
+      - net
+      - wireguard
+    depends_on: netif
+    extra_configs:
+      - CONFIG_NET_BUF_VARIABLE_DATA_SIZE=y

@@ -50,7 +50,10 @@
 #define PKT_ALLOC_WAIT_TIME K_MSEC(100U)
 #define BUF_ALLOC_TIMEOUT PKT_ALLOC_WAIT_TIME
 
-#define WG_MTU 1420U
+/* Leave room in a buffer for the transport header and auth tag (16 bytes
+ * each). The payload is padded to a multiple of 16 bytes.
+ */
+#define WG_MTU MIN(1420U, ROUND_DOWN(CONFIG_WIREGUARD_BUF_LEN - 32U, 16U))
 
 /* 5.4.2 First Message: Initiator to Responder */
 struct msg_handshake_init {
