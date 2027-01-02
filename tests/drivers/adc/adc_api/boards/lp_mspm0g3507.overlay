@@ -11,6 +11,10 @@
 	zephyr,user {
 		io-channels = <&adc0 4>, <&adc0 5>;
 	};
+
+	chosen {
+		zephyr,system-timer-companion = &counterg0;
+	};
 };
 
 &adc0 {
@@ -18,6 +22,7 @@
 	pinctrl-names = "default";
 	#address-cells = <1>;
 	#size-cells = <0>;
+	zephyr,pm-device-runtime-auto;
 	status = "okay";
 
 	channel@4 {
@@ -37,4 +42,16 @@
 		zephyr,acquisition-time = <ADC_ACQ_TIME(ADC_ACQ_TIME_MICROSECONDS, 5)>;
 		zephyr,resolution = <12>;
 	};
+};
+
+&counterg0 {
+	wakeup-source;
+	status = "okay";
+};
+
+&timg0 {
+	clocks = <&ckm MSPM0_CLOCK_LFCLK>;
+	wakeup-source;
+	ti,clk-prescaler = <0>;
+	status = "okay";
 };
