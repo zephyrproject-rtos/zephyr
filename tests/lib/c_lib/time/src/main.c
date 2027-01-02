@@ -7,6 +7,11 @@
 #include <zephyr/ztest.h>
 #include <time.h>
 
+/**
+ * @brief Test that time() advances with the system clock
+ *
+ * @ingroup libc_api
+ */
 ZTEST(libc_time, test_time_passing)
 {
 	time_t time_initial_unaligned;
@@ -41,6 +46,11 @@ ZTEST(libc_time, test_time_passing)
 	}
 }
 
+/**
+ * @brief Test that time() stores the result through its parameter
+ *
+ * @ingroup libc_api
+ */
 ZTEST(libc_time, test_time_param)
 {
 	time_t time_result;
