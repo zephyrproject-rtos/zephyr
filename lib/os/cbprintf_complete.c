@@ -906,7 +906,7 @@ static char *encode_float(double value,
 	 */
 	if (expo == BIT_MASK(EXPONENT_BITS)) {
 		if (fract == 0) {
-			if (isupper((unsigned char)c) != 0) {
+			if (isupper((int)(unsigned char)c) != 0) {
 				buf[0] = 'I';
 				buf[1] = 'N';
 				buf[2] = 'F';
@@ -918,7 +918,7 @@ static char *encode_float(double value,
 				buf += 3;
 			}
 		} else {
-			if (isupper((unsigned char)c) != 0) {
+			if (isupper((int)(unsigned char)c) != 0) {
 				buf[0] = 'N';
 				buf[1] = 'A';
 				buf[2] = 'N';
@@ -1006,7 +1006,7 @@ static char *encode_float(double value,
 		 * for a and X for A.
 		 */
 		struct conversion aconv = {
-			.specifier = isupper((unsigned char)c) != 0 ? 'X' : 'x',
+			.specifier = isupper((int)(unsigned char)c) != 0 ? 'X' : 'x',
 		};
 		const char *spe = *bpe;
 		char *sp = bps + (spe - bps);
@@ -1827,7 +1827,7 @@ int z_cbvprintf_impl(cbprintf_cb __out, void *ctx, const char *fp,
 					++cp;
 				}
 			} else {
-				while (isdigit((unsigned char)*cp) != 0) {
+				while (isdigit((int)(unsigned char)*cp) != 0) {
 					OUTC(*cp);
 					++cp;
 				}
@@ -1849,7 +1849,7 @@ int z_cbvprintf_impl(cbprintf_cb __out, void *ctx, const char *fp,
 						OUTC('0');
 					}
 				}
-				while (isdigit((unsigned char)*cp) != 0) {
+				while (isdigit((int)(unsigned char)*cp) != 0) {
 					OUTC(*cp);
 					++cp;
 				}
