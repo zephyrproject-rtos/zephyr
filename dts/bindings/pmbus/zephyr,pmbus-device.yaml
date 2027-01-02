@@ -1,0 +1,56 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Linumiz
+#
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Generic PMBus device.
+
+  The node gives the address and the number of pages of the device. What
+  the device provides, such as a sensor, is described by child nodes whose
+  reg is the page they belong to. Their drivers probe the device.
+
+  Example:
+
+    &pmbus0 {
+      pmbus-device@40 {
+        compatible = "zephyr,pmbus-device";
+        reg = <0x40>;
+        pages = <2>;
+        #address-cells = <1>;
+        #size-cells = <0>;
+
+        sensor@0 {
+          compatible = "zephyr,pmbus-sensor";
+          reg = <0>;
+        };
+
+        sensor@1 {
+          compatible = "zephyr,pmbus-sensor";
+          reg = <1>;
+        };
+      };
+    };
+
+compatible: "zephyr,pmbus-device"
+
+include: base.yaml
+
+on-bus: pmbus
+
+properties:
+  reg:
+    required: true
+    description: Address of the device on the PMBus
+
+  pages:
+    type: int
+    default: 1
+    description: |
+      Number of pages of the device, 1 if it has no PAGE command. A device
+      with a single page is accessed without the PAGE command.
+
+  "#address-cells":
+    const: 1
+
+  "#size-cells":
+    const: 0
