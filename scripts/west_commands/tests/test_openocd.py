@@ -6,7 +6,7 @@ import argparse
 from unittest.mock import MagicMock, patch
 
 import pytest
-from conftest import RC_GDB, RC_OPENOCD
+from conftest import RC_GDB, RC_KERNEL_ELF, RC_OPENOCD
 
 from runners.openocd import OpenOcdBinaryRunner
 
@@ -223,3 +223,25 @@ def test_gdb_init(
 
     cmd = check_call_ignore_sigint.call_args[0][0]
     assert cmd[-len(expected_tail) :] == expected_tail
+
+
+#
+# 'west load' writes the ELF into RAM and resumes at its entry point instead
+# of resetting, which would run whatever the reset vector points at.
+#
+
+
+@patch('runners.openocd.elf_entry_point', return_value=0x80000000)
+@patch('runners.openocd.OpenOcdBinaryRunner.ensure_output')
+@patch('runners.openocd.OpenOcdBinaryRunner.check_call')
+@patch('runners.core.ZephyrBinaryRunner.require', side_effect=require_patch)
+def test_load(require, check_call, ensure_output, elf_entry_point, runner_config):
+    OpenOcdBinaryRunner(runner_config).run('load')
+
+    cmd = check_call.call_args[0][0]
+    assert cmd[cmd.index('-c targets') + 1 :] == [
+        '-c', 'reset init',
+        '-c', f'load_image {RC_KERNEL_ELF}',
+        '-c', 'resume 0x0000000080000000',
+        '-c', 'shutdown',
+    ]  # fmt: skip
