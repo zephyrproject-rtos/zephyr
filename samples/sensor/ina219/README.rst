@@ -27,7 +27,8 @@ Building and Running
 
 .. zephyr-app-commands::
    :zephyr-app: samples/sensor/ina219
-   :board: blackpill_f411ce
+   :board: adafruit_qt_py_rp2040
+   :shield: adafruit_ina219
    :goals: build flash
 
 Sample Output
