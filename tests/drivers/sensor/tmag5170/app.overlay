@@ -1,0 +1,16 @@
+/*
+ * Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+&spi0 {
+	status = "okay";
+
+	tmag5170: tmag5170@0 {
+		compatible = "ti,tmag5170";
+		reg = <0>;
+		spi-max-frequency = <1000000>;
+		operating-mode = <2>;
+		enable-temperature-channel;
+	};
+};
