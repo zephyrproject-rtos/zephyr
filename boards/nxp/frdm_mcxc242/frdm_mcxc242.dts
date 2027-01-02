@@ -29,6 +29,7 @@
 		sw1 = &user_button_3;
 		accel0 = &fxls8974;
 		pwm-0 = &tpm1;
+		die-temp0 = &temp0;
 	};
 
 	chosen {
@@ -222,5 +223,9 @@ zephyr_udc0: &usb {
 };
 
 &crc {
+	status = "okay";
+};
+
+&temp0 {
 	status = "okay";
 };
