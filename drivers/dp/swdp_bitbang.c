@@ -259,7 +259,7 @@ static int sw_input_sequence(const struct device *dev, uint32_t count,
 	struct sw_cfg_data *sw_data = dev->data;
 	unsigned int key;
 	uint32_t val = 0U; /* current byte */
-	uint32_t n = 8U; /* bit counter */
+	uint32_t n = 0U; /* bit counter */
 	uint32_t bit;
 
 	LOG_DBG("reading %u bits", count);
@@ -267,15 +267,15 @@ static int sw_input_sequence(const struct device *dev, uint32_t count,
 
 	pin_swdio_out_disable(dev);
 	while (count--) {
-		if (n == 0U) {
+		if (n == 8U) {
 			*data++ = val;
 			val = 0;
-			n = 8U;
+			n = 0U;
 		}
 		SW_READ_BIT(dev, bit, sw_data->clock_delay);
 		LOG_DBG("Read bit: %d", bit);
-		val = (val << 1 | bit);
-		n--;
+		val |= bit << n;
+		n++;
 	}
 
 	*data = val; /* write last byte */

@@ -642,12 +642,12 @@ static uint16_t dap_swdp_sequence(struct dap_link_context *const ctx,
 	for (size_t i = 0; i < count; ++i) {
 		input = *request_data & BIT(7);
 		num_cycles = *request_data & BIT_MASK(7);
-		num_bytes = (num_cycles + 7) >> 3; /* rounded up to full bytes */
 
 		if (num_cycles == 0) {
 			num_cycles = 64;
 		}
 
+		num_bytes = (num_cycles + 7) >> 3; /* rounded up to full bytes */
 		request_data += 1;
 
 		if (input) {
