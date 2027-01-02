@@ -7,7 +7,8 @@ config XLNX_SDHC
 	depends on DT_HAS_XLNX_VERSAL_8_9A_ENABLED || DT_HAS_ARASAN_SDHCI_8_9A_ENABLED
 	select SDHC_SUPPORTS_NATIVE_MODE
 	select SDHC_SUPPORTS_UHS
-	select EVENTS
+	select SDHC_STANDARD_CORE
+	select SDHC_STANDARD_CORE_IO_ACCESSORS if DT_HAS_ARASAN_SDHCI_8_9A_ENABLED
 	select CLOCK_CONTROL
 	select CLOCK_CONTROL_FIXED_RATE_CLOCK
 	help
@@ -23,13 +24,15 @@ choice XLNX_SDHC_TRANSFER_MODE
 config XLNX_SDHC_ADMA2
 	bool "ADMA2"
 	help
-	  Transfer data with the controller's ADMA2 engine.
+	  Transfer data with the controller's ADMA2 engine. Data in a buffer
+	  that the engine cannot use is transferred through the Buffer Data
+	  Port.
 
 config XLNX_SDHC_PIO
 	bool "PIO"
 	help
-	  Transfer data through the Buffer Data Port by polling. Required on
-	  Zynq-7000, where ADMA2 is not yet supported.
+	  Transfer data through the Buffer Data Port. Required on Zynq-7000,
+	  where ADMA2 is not yet supported.
 
 endchoice
 
