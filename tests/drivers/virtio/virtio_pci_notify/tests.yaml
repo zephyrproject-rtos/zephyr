@@ -1,0 +1,26 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+tests:
+  drivers.virtio.pci.notify:
+    platform_allow:
+      - native_sim
+      - native_sim/native/64
+    tags:
+      - drivers
+      - virtio
+  drivers.virtio.pci.notify.no_assert:
+    extra_configs:
+      - CONFIG_ASSERT=n
+      - CONFIG_SPIN_VALIDATE=n
+    platform_allow:
+      - native_sim
+      - native_sim/native/64
+    tags:
+      - drivers
+  drivers.virtio.pci.notify.helper:
+    platform_allow:
+      - qemu_x86_64
+    tags:
+      - drivers
+      - virtio
