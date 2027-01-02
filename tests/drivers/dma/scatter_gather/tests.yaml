@@ -40,6 +40,8 @@ tests:
       - lp_mspm0g3519
       - lp_mspm0l2228
       - lp_am13e230
+      - frdm_mcxw70
+      - mcxw72_evk
     filter: dt_nodelabel_enabled("tst_dma0")
     integration_platforms:
       - intel_adsp/cavs25
