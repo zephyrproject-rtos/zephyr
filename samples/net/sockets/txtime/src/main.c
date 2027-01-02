@@ -38,10 +38,13 @@ LOG_MODULE_REGISTER(net_txtime_sample, LOG_LEVEL_DBG);
 #define THREAD_PRIORITY K_PRIO_COOP(8)
 #define WAIT_PERIOD (1 * MSEC_PER_SEC)
 #define MAX_MSG_LEN 64
+#define STOP_TIMEOUT K_MSEC(CONFIG_NET_SOCKET_MAX_SEND_WAIT + \
+			    CONFIG_NET_SAMPLE_PACKET_INTERVAL + 2 * MSEC_PER_SEC)
 
 static char txtime_str[MAX_MSG_LEN];
 
 static struct k_sem quit_lock;
+static atomic_t stopping;
 static struct net_mgmt_event_callback mgmt_cb;
 static struct net_mgmt_event_callback dhcpv4_cb;
 
@@ -144,6 +147,10 @@ static void rx(void *p1, void *p2, void *p3)
 	while (true) {
 		len += recvfrom(data->sock, recv_buf, sizeof(recv_buf), 0,
 				&src, &addr_len);
+		if (atomic_get(&stopping) != 0) {
+			break;
+		}
+
 		if (!(len % (100 * 1024))) {
 			LOG_DBG("Received %zd kb data", len / 1024);
 		}
@@ -198,7 +205,7 @@ static void tx(void *p1, void *p2, void *p3)
 		 sizeof(txtime_str) - print_offset, "%"PRIx64, (uint64_t)txtime);
 	io_vector[0].iov_len = sizeof(txtime_str);
 
-	while (1) {
+	while (atomic_get(&stopping) == 0) {
 		*(net_time_t *)CMSG_DATA(cmsg) = txtime + delay;
 
 		ret = sendmsg(data->sock, &msg, 0);
@@ -500,6 +507,14 @@ static void set_qbv_params(struct net_if *iface)
 	}
 }
 
+static void stop_thread(k_tid_t thread, int sock)
+{
+	if ((sock >= 0 && shutdown(sock, SHUT_RD) < 0) ||
+	    k_thread_join(thread, STOP_TIMEOUT) != 0) {
+		k_thread_abort(thread);
+	}
+}
+
 static int cmd_sample_quit(const struct shell *sh,
 			  size_t argc, char *argv[])
 {
@@ -655,8 +670,9 @@ int main(void)
 
 	LOG_INF("Stopping...");
 
-	k_thread_abort(tx_tid);
-	k_thread_abort(rx_tid);
+	(void)atomic_set(&stopping, 1);
+	stop_thread(tx_tid, -1);
+	stop_thread(rx_tid, peer_data.sock);
 
 	if (peer_data.sock >= 0) {
 		(void)close(peer_data.sock);

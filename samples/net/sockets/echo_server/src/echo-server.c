@@ -15,6 +15,8 @@ LOG_MODULE_REGISTER(net_echo_server_sample, LOG_LEVEL_DBG);
 #include <errno.h>
 #include <zephyr/shell/shell.h>
 
+#include <zephyr/posix/sys/socket.h>
+
 #include <zephyr/net/net_core.h>
 #include <zephyr/net/tls_credentials.h>
 
@@ -44,9 +46,13 @@ struct k_mem_domain app_domain;
 APP_DMEM struct configs conf = {
 	.ipv4 = {
 		.proto = "IPv4",
+		.udp.sock = -1,
+		.tcp.sock = -1,
 	},
 	.ipv6 = {
 		.proto = "IPv6",
+		.udp.sock = -1,
+		.tcp.sock = -1,
 	},
 };
 
@@ -68,9 +74,36 @@ static void start_udp_and_tcp(void)
 	}
 }
 
+void stop_thread(k_tid_t thread, const atomic_t *published)
+{
+	k_timepoint_t end = sys_timepoint_calc(STOP_TIMEOUT);
+	bool shut = false;
+
+	do {
+		int sock = atomic_get(published);
+
+		if (sock >= 0) {
+			if (shutdown(sock, SHUT_RD) == 0) {
+				shut = true;
+			} else if (!shut) {
+				break;
+			}
+		}
+
+		if (k_thread_join(thread, STOP_RETRY) == 0) {
+			return;
+		}
+	} while (!sys_timepoint_expired(end));
+
+	k_thread_abort(thread);
+}
+
 static void stop_udp_and_tcp(void)
 {
 	LOG_INF("Stopping...");
+
+	(void)atomic_set(&conf.ipv4.stopping, 1);
+	(void)atomic_set(&conf.ipv6.stopping, 1);
 
 	if (IS_ENABLED(CONFIG_NET_UDP)) {
 		stop_udp();

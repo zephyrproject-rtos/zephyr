@@ -29,14 +29,14 @@ LOG_MODULE_DECLARE(net_echo_server_sample, LOG_LEVEL_DBG);
 K_THREAD_STACK_ARRAY_DEFINE(tcp4_handler_stack, CONFIG_NET_SAMPLE_NUM_HANDLERS,
 			    STACK_SIZE);
 static struct k_thread tcp4_handler_thread[CONFIG_NET_SAMPLE_NUM_HANDLERS];
-static APP_BMEM bool tcp4_handler_in_use[CONFIG_NET_SAMPLE_NUM_HANDLERS];
+static APP_BMEM bool tcp4_handler_started[CONFIG_NET_SAMPLE_NUM_HANDLERS];
 #endif
 
 #if defined(CONFIG_NET_IPV6)
 K_THREAD_STACK_ARRAY_DEFINE(tcp6_handler_stack, CONFIG_NET_SAMPLE_NUM_HANDLERS,
 			    STACK_SIZE);
 static struct k_thread tcp6_handler_thread[CONFIG_NET_SAMPLE_NUM_HANDLERS];
-static APP_BMEM bool tcp6_handler_in_use[CONFIG_NET_SAMPLE_NUM_HANDLERS];
+static APP_BMEM bool tcp6_handler_started[CONFIG_NET_SAMPLE_NUM_HANDLERS];
 #endif
 
 static void process_tcp4(void);
@@ -72,16 +72,17 @@ static int start_tcp_proto(struct data *data,
 			   socklen_t bind_addrlen)
 {
 	int optval;
+	int sock;
 	int ret;
 
 #if defined(CONFIG_NET_SOCKETS_SOCKOPT_TLS)
-	data->tcp.sock = socket(bind_addr->sa_family, SOCK_STREAM,
-				IPPROTO_TLS_1_2);
+	sock = socket(bind_addr->sa_family, SOCK_STREAM,
+		      IPPROTO_TLS_1_2);
 #else
-	data->tcp.sock = socket(bind_addr->sa_family, SOCK_STREAM,
-				IPPROTO_TCP);
+	sock = socket(bind_addr->sa_family, SOCK_STREAM,
+		      IPPROTO_TCP);
 #endif
-	if (data->tcp.sock < 0) {
+	if (sock < 0) {
 		LOG_ERR("Failed to create TCP socket (%s): %d", data->proto,
 			errno);
 		return -errno;
@@ -95,7 +96,7 @@ static int start_tcp_proto(struct data *data,
 #endif
 	};
 
-	ret = setsockopt(data->tcp.sock, SOL_TLS, TLS_SEC_TAG_LIST,
+	ret = setsockopt(sock, SOL_TLS, TLS_SEC_TAG_LIST,
 			 sec_tag_list, sizeof(sec_tag_list));
 	if (ret < 0) {
 		LOG_ERR("Failed to set TCP secure option (%s): %d", data->proto,
@@ -107,7 +108,7 @@ static int start_tcp_proto(struct data *data,
 	if (bind_addr->sa_family == AF_INET6) {
 		/* Prefer IPv6 temporary addresses */
 		optval = IPV6_PREFER_SRC_PUBLIC;
-		(void)setsockopt(data->tcp.sock, IPPROTO_IPV6,
+		(void)setsockopt(sock, IPPROTO_IPV6,
 				 IPV6_ADDR_PREFERENCES,
 				 &optval, sizeof(optval));
 
@@ -116,23 +117,27 @@ static int start_tcp_proto(struct data *data,
 		 * IPv4 using another socket
 		 */
 		optval = 1;
-		(void)setsockopt(data->tcp.sock, IPPROTO_IPV6, IPV6_V6ONLY,
+		(void)setsockopt(sock, IPPROTO_IPV6, IPV6_V6ONLY,
 				 &optval, sizeof(optval));
 	}
 
-	ret = bind(data->tcp.sock, bind_addr, bind_addrlen);
+	ret = bind(sock, bind_addr, bind_addrlen);
 	if (ret < 0) {
 		LOG_ERR("Failed to bind TCP socket (%s): %d", data->proto,
 			errno);
-		return -errno;
+		ret = -errno;
+		(void)close(sock);
+		return ret;
 	}
 
-	ret = listen(data->tcp.sock, MAX_CLIENT_QUEUE);
+	ret = listen(sock, MAX_CLIENT_QUEUE);
 	if (ret < 0) {
 		LOG_ERR("Failed to listen on TCP socket (%s): %d",
 			data->proto, errno);
 		ret = -errno;
 	}
+
+	(void)atomic_set(&data->tcp.sock, sock);
 
 	return ret;
 }
@@ -141,13 +146,15 @@ static void handle_data(void *ptr1, void *ptr2, void *ptr3)
 {
 	int slot = POINTER_TO_INT(ptr1);
 	struct data *data = ptr2;
-	bool *in_use = ptr3;
+	int sock;
 	int offset = 0;
 	int received;
 	int client;
 	int ret;
 
-	client = data->tcp.accepted[slot].sock;
+	ARG_UNUSED(ptr3);
+
+	client = atomic_get(&data->tcp.accepted[slot].sock);
 
 	do {
 		received = recv(client,
@@ -205,19 +212,20 @@ static void handle_data(void *ptr1, void *ptr2, void *ptr3)
 #endif
 	} while (true);
 
-	*in_use = false;
-
-	(void)close(client);
-
-	data->tcp.accepted[slot].sock = -1;
+	sock = atomic_set(&data->tcp.accepted[slot].sock, -1);
+	if (sock >= 0) {
+		(void)close(sock);
+	}
 }
 
-static int get_free_slot(struct data *data)
+static int get_free_slot(struct data *ctx, struct k_thread *threads,
+			 const bool *started)
 {
 	int i;
 
 	for (i = 0; i < CONFIG_NET_SAMPLE_NUM_HANDLERS; i++) {
-		if (data->tcp.accepted[i].sock < 0) {
+		if (atomic_get(&ctx->tcp.accepted[i].sock) < 0 &&
+		    (!started[i] || k_thread_join(&threads[i], K_NO_WAIT) == 0)) {
 			return i;
 		}
 	}
@@ -235,21 +243,37 @@ static int process_tcp(struct data *data)
 	LOG_INF("Waiting for TCP connection on port %d (%s)...",
 		MY_PORT, data->proto);
 
-	client = accept(data->tcp.sock, (struct sockaddr *)&client_addr,
+	if (atomic_get(&data->stopping) != 0) {
+		return -ECANCELED;
+	}
+
+	client = accept(atomic_get(&data->tcp.sock), (struct sockaddr *)&client_addr,
 			&client_addr_len);
+	if (client < 0 && atomic_get(&data->stopping) != 0) {
+		return -ECANCELED;
+	}
+
 	if (client < 0) {
 		LOG_ERR("%s accept error (%d)", data->proto, -errno);
 		return -errno;
 	}
 
-	slot = get_free_slot(data);
+	slot = -1;
+#if defined(CONFIG_NET_IPV6)
+	if (client_addr.sin_family == AF_INET6) {
+		slot = get_free_slot(data, tcp6_handler_thread, tcp6_handler_started);
+	}
+#endif
+#if defined(CONFIG_NET_IPV4)
+	if (client_addr.sin_family == AF_INET) {
+		slot = get_free_slot(data, tcp4_handler_thread, tcp4_handler_started);
+	}
+#endif
 	if (slot < 0) {
 		LOG_ERR("Cannot accept more connections");
 		close(client);
 		return 0;
 	}
-
-	data->tcp.accepted[slot].sock = client;
 
 	LOG_INF("TCP (%s): Accepted connection", data->proto);
 
@@ -257,18 +281,20 @@ static int process_tcp(struct data *data)
 
 #if defined(CONFIG_NET_IPV6)
 	if (client_addr.sin_family == AF_INET6) {
-		tcp6_handler_in_use[slot] = true;
+		(void)atomic_set(&data->tcp.accepted[slot].sock, client);
 
 		k_thread_create(
 			&tcp6_handler_thread[slot],
 			tcp6_handler_stack[slot],
 			K_THREAD_STACK_SIZEOF(tcp6_handler_stack[slot]),
 			handle_data,
-			INT_TO_POINTER(slot), data, &tcp6_handler_in_use[slot],
+			INT_TO_POINTER(slot), data, NULL,
 			THREAD_PRIORITY,
 			IS_ENABLED(CONFIG_USERSPACE) ? K_USER |
 						       K_INHERIT_PERMS : 0,
-			K_NO_WAIT);
+			K_FOREVER);
+		tcp6_handler_started[slot] = true;
+		k_thread_start(&tcp6_handler_thread[slot]);
 
 		if (IS_ENABLED(CONFIG_THREAD_NAME)) {
 			char name[MAX_NAME_LEN];
@@ -281,18 +307,20 @@ static int process_tcp(struct data *data)
 
 #if defined(CONFIG_NET_IPV4)
 	if (client_addr.sin_family == AF_INET) {
-		tcp4_handler_in_use[slot] = true;
+		(void)atomic_set(&data->tcp.accepted[slot].sock, client);
 
 		k_thread_create(
 			&tcp4_handler_thread[slot],
 			tcp4_handler_stack[slot],
 			K_THREAD_STACK_SIZEOF(tcp4_handler_stack[slot]),
 			handle_data,
-			INT_TO_POINTER(slot), data, &tcp4_handler_in_use[slot],
+			INT_TO_POINTER(slot), data, NULL,
 			THREAD_PRIORITY,
 			IS_ENABLED(CONFIG_USERSPACE) ? K_USER |
 						       K_INHERIT_PERMS : 0,
-			K_NO_WAIT);
+			K_FOREVER);
+		tcp4_handler_started[slot] = true;
+		k_thread_start(&tcp4_handler_thread[slot]);
 
 		if (IS_ENABLED(CONFIG_THREAD_NAME)) {
 			char name[MAX_NAME_LEN];
@@ -329,7 +357,9 @@ static void process_tcp4(void)
 		}
 	}
 
-	quit();
+	if (ret != -ECANCELED) {
+		quit();
+	}
 }
 
 static void process_tcp6(void)
@@ -355,7 +385,9 @@ static void process_tcp6(void)
 		}
 	}
 
-	quit();
+	if (ret != -ECANCELED) {
+		quit();
+	}
 }
 
 static void print_stats(struct k_work *work)
@@ -384,15 +416,8 @@ void start_tcp(void)
 	int i;
 
 	for (i = 0; i < CONFIG_NET_SAMPLE_NUM_HANDLERS; i++) {
-		conf.ipv6.tcp.accepted[i].sock = -1;
-		conf.ipv4.tcp.accepted[i].sock = -1;
-
-#if defined(CONFIG_NET_IPV4)
-		tcp4_handler_in_use[i] = false;
-#endif
-#if defined(CONFIG_NET_IPV6)
-		tcp6_handler_in_use[i] = false;
-#endif
+		(void)atomic_set(&conf.ipv6.tcp.accepted[i].sock, -1);
+		(void)atomic_set(&conf.ipv4.tcp.accepted[i].sock, -1);
 	}
 
 #if defined(CONFIG_NET_IPV6)
@@ -428,45 +453,56 @@ void start_tcp(void)
 
 void stop_tcp(void)
 {
+	int sock;
 	int i;
 
-	/* Not very graceful way to close a thread, but as we may be blocked
-	 * in accept or recv call it seems to be necessary
-	 */
-
 	if (IS_ENABLED(CONFIG_NET_IPV6)) {
-		k_thread_abort(tcp6_thread_id);
-		if (conf.ipv6.tcp.sock >= 0) {
-			(void)close(conf.ipv6.tcp.sock);
+		stop_thread(tcp6_thread_id, &conf.ipv6.tcp.sock);
+		sock = atomic_get(&conf.ipv6.tcp.sock);
+		if (sock >= 0) {
+			(void)close(sock);
 		}
 
 		for (i = 0; i < CONFIG_NET_SAMPLE_NUM_HANDLERS; i++) {
 #if defined(CONFIG_NET_IPV6)
-			if (tcp6_handler_in_use[i] == true) {
-				k_thread_abort(&tcp6_handler_thread[i]);
+			sock = atomic_set(&conf.ipv6.tcp.accepted[i].sock, -1);
+			if (tcp6_handler_started[i] && sock < 0) {
+				(void)k_thread_join(&tcp6_handler_thread[i], K_FOREVER);
+			} else if (tcp6_handler_started[i]) {
+				atomic_t taken = ATOMIC_INIT(sock);
+
+				stop_thread(&tcp6_handler_thread[i], &taken);
+			}
+
+			if (sock >= 0) {
+				(void)close(sock);
 			}
 #endif
-			if (conf.ipv6.tcp.accepted[i].sock >= 0) {
-				(void)close(conf.ipv6.tcp.accepted[i].sock);
-			}
 		}
 	}
 
 	if (IS_ENABLED(CONFIG_NET_IPV4)) {
-		k_thread_abort(tcp4_thread_id);
-		if (conf.ipv4.tcp.sock >= 0) {
-			(void)close(conf.ipv4.tcp.sock);
+		stop_thread(tcp4_thread_id, &conf.ipv4.tcp.sock);
+		sock = atomic_get(&conf.ipv4.tcp.sock);
+		if (sock >= 0) {
+			(void)close(sock);
 		}
 
 		for (i = 0; i < CONFIG_NET_SAMPLE_NUM_HANDLERS; i++) {
 #if defined(CONFIG_NET_IPV4)
-			if (tcp4_handler_in_use[i] == true) {
-				k_thread_abort(&tcp4_handler_thread[i]);
+			sock = atomic_set(&conf.ipv4.tcp.accepted[i].sock, -1);
+			if (tcp4_handler_started[i] && sock < 0) {
+				(void)k_thread_join(&tcp4_handler_thread[i], K_FOREVER);
+			} else if (tcp4_handler_started[i]) {
+				atomic_t taken = ATOMIC_INIT(sock);
+
+				stop_thread(&tcp4_handler_thread[i], &taken);
+			}
+
+			if (sock >= 0) {
+				(void)close(sock);
 			}
 #endif
-			if (conf.ipv4.tcp.accepted[i].sock >= 0) {
-				(void)close(conf.ipv4.tcp.accepted[i].sock);
-			}
 		}
 	}
 }

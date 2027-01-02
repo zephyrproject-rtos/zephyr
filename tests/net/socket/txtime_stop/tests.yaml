@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+common:
+  depends_on: netif
+  platform_allow:
+    - native_sim
+    - native_sim/native/64
+  integration_platforms:
+    - native_sim
+tests:
+  net.socket.txtime_stop:
+    tags:
+      - net
+      - socket
+  net.socket.txtime_stop.packet:
+    extra_configs:
+      - CONFIG_NET_SOCKETS_PACKET=y
+      - CONFIG_NET_SAMPLE_PACKET_SOCKET=y
+    tags:
+      - net
+      - socket

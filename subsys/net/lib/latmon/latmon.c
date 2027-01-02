@@ -88,6 +88,9 @@ static bool abort_monitor;
 /* Synchronization */
 static K_SEM_DEFINE(latmon_done, 0, 1);
 static K_SEM_DEFINE(monitor_done, 0, 1);
+static K_SEM_DEFINE(xfer_stop, 0, 1);
+
+#define XFER_STOP_TIMEOUT K_MSEC(CONFIG_NET_SOCKET_MAX_SEND_WAIT + 2 * MSEC_PER_SEC)
 
 static ssize_t send_net_data(int latmus, const void *buf, size_t count)
 {
@@ -230,11 +233,32 @@ static void xfer_thread_func(void *p1, void *p2, void *p3)
 {
 	int latmus = *(int *)p1;
 	struct latmon_data sample;
+	int ret;
+	struct k_poll_event events[] = {
+		K_POLL_EVENT_INITIALIZER(K_POLL_TYPE_SEM_AVAILABLE,
+					 K_POLL_MODE_NOTIFY_ONLY, &xfer_stop),
+		K_POLL_EVENT_INITIALIZER(K_POLL_TYPE_MSGQ_DATA_AVAILABLE,
+					 K_POLL_MODE_NOTIFY_ONLY, &xfer_msgq),
+	};
 
 	LOG_INF("Transfer thread priority: %d", XFER_THREAD_PRIORITY);
 
 	for (;;) {
-		if (k_msgq_get(&xfer_msgq, &sample, K_FOREVER) != 0) {
+		ARRAY_FOR_EACH(events, i) {
+			events[i].state = K_POLL_STATE_NOT_READY;
+		}
+
+		ret = k_poll(events, ARRAY_SIZE(events), K_FOREVER);
+		if (ret != 0) {
+			LOG_ERR("Failed to wait for sample data (%d)", ret);
+			break;
+		}
+
+		if (k_sem_count_get(&xfer_stop) != 0) {
+			break;
+		}
+
+		if (k_msgq_get(&xfer_msgq, &sample, K_NO_WAIT) != 0) {
 			LOG_ERR("Failed to get sample data to transfer");
 			continue;
 		}
@@ -248,6 +272,8 @@ static void xfer_thread_func(void *p1, void *p2, void *p3)
 
 static void start_xfer_thread(int *latmus)
 {
+	k_sem_reset(&xfer_stop);
+	k_msgq_purge(&xfer_msgq);
 	k_thread_create(&xfer_thread, xfer_thread_stack, XFER_THREAD_STACK_SIZE,
 			xfer_thread_func, latmus, NULL, NULL,
 			XFER_THREAD_PRIORITY, 0, K_MSEC(10));
@@ -255,7 +281,11 @@ static void start_xfer_thread(int *latmus)
 
 static void abort_xfer_thread(void)
 {
-	k_thread_abort(&xfer_thread);
+	k_sem_give(&xfer_stop);
+
+	if (k_thread_join(&xfer_thread, XFER_STOP_TIMEOUT) != 0) {
+		k_thread_abort(&xfer_thread);
+	}
 }
 
 static int measure(uint32_t *delta, struct latmon_message *msg,

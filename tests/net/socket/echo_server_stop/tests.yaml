@@ -1,0 +1,28 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+common:
+  depends_on: netif
+  platform_allow:
+    - native_sim
+    - native_sim/native/64
+  integration_platforms:
+    - native_sim
+tests:
+  net.socket.echo_server_stop:
+    tags:
+      - net
+      - socket
+  net.socket.echo_server_stop.setup:
+    extra_configs:
+      - CONFIG_ECHO_STOP_SETUP=y
+    tags:
+      - net
+      - socket
+  net.socket.echo_server_stop.stuck:
+    extra_configs:
+      - CONFIG_ECHO_STOP_STUCK=y
+      - CONFIG_NET_SOCKET_MAX_SEND_WAIT=500
+    tags:
+      - net
+      - socket
