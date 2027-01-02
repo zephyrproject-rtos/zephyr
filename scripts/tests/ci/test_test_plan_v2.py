@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-FileCopyrightText: Copyright (c) 2026 Silicon Laboratories Inc.
 # SPDX-License-Identifier: Apache-2.0
 
 """Tests for scripts/ci/test_plan_v2.py.
@@ -1081,6 +1082,38 @@ class TestBoardStrategy:
         calls, handled = s.analyze(["boards/shields/my_shield/Kconfig.shield"])
         assert calls == []
         assert handled == set()
+
+
+# ---------------------------------------------------------------------------
+# DriverCompatStrategy compat extraction
+# ---------------------------------------------------------------------------
+
+
+class TestDriverCompatStrategy:
+    """Unit tests for DriverCompatStrategy._extract_compats."""
+
+    def test_extract_compats(self, tmp_zephyr):
+        files = {
+            "dts/bindings/input/adc-keys.yaml": 'compatible: "adc-keys"\n',
+            "dts/bindings/intc/sifive,plic-1.0.0.yaml": 'compatible: "sifive,plic-1.0.0"\n',
+            "dts/bindings/adc/acme,adc-XX.yaml": 'compatible: "acme,adc-XX"\n',
+            "drivers/input/input_adc_keys.c": "#define DT_DRV_COMPAT adc_keys\n",
+            "drivers/intc/intc_plic.c": "#define DT_DRV_COMPAT sifive_plic_1_0_0\n",
+            "drivers/adc/adc_acme_xx.c": "#define DT_DRV_COMPAT acme_adc_xx\n",
+            "drivers/gpio/gpio_no_binding.c": "#define DT_DRV_COMPAT acme_gpio_no_binding\n",
+        }
+        for rel_path, content in files.items():
+            path = tmp_zephyr / rel_path
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content)
+
+        s = tp.DriverCompatStrategy(zephyr_base=str(tmp_zephyr))
+        assert s._extract_compats([f for f in files if f.startswith("drivers/")]) == {
+            "adc-keys": {"drivers/input/input_adc_keys.c"},
+            "sifive,plic-1.0.0": {"drivers/intc/intc_plic.c"},
+            "acme,adc-XX": {"drivers/adc/adc_acme_xx.c"},
+            "acme,gpio-no-binding": {"drivers/gpio/gpio_no_binding.c"},
+        }
 
 
 # ---------------------------------------------------------------------------
