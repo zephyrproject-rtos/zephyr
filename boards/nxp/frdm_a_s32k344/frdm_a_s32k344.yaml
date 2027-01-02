@@ -1,0 +1,15 @@
+# Copyright 2023 NXP
+# SPDX-License-Identifier: Apache-2.0
+
+identifier: frdm_a_s32k344
+name: NXP FRDM-A-S32K344
+type: mcu
+arch: arm
+ram: 512
+flash: 4048
+toolchain:
+  - zephyr
+supported:
+  - netif:eth
+  - ptp_clock
+vendor: nxp
