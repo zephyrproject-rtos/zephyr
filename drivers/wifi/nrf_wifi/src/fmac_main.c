@@ -586,6 +586,57 @@ static enum op_band get_nrf_wifi_op_band(void)
 	return BAND_ALL;
 }
 
+#ifndef CONFIG_NRF70_RADIO_TEST
+#define NRF_WIFI_RX_REFILL_RETRY_MS 100
+
+static void nrf_wifi_rx_refill_schedule(struct nrf_wifi_ctx_zep *rpu_ctx_zep)
+{
+	k_spinlock_key_t key = k_spin_lock(&rpu_ctx_zep->rx_refill_lock);
+
+	if (!rpu_ctx_zep->rx_refill_stopped) {
+		k_work_schedule(&rpu_ctx_zep->rx_refill_work, K_MSEC(NRF_WIFI_RX_REFILL_RETRY_MS));
+	}
+	k_spin_unlock(&rpu_ctx_zep->rx_refill_lock, key);
+}
+
+static void nrf_wifi_rx_refill_work_fn(struct k_work *work)
+{
+	struct k_work_delayable *dwork = k_work_delayable_from_work(work);
+	struct nrf_wifi_ctx_zep *rpu_ctx_zep =
+		CONTAINER_OF(dwork, struct nrf_wifi_ctx_zep, rx_refill_work);
+
+	/* With every RX descriptor waiting for a refill no RX event arrives,
+	 * so keep retrying until nrf_wifi has refilled them all. The device
+	 * context stays valid: teardown stops scheduling and drains this work first.
+	 */
+	if (rpu_ctx_zep->rpu_ctx && nrf_wifi_fmac_rx_refill_retry(rpu_ctx_zep->rpu_ctx)) {
+		nrf_wifi_rx_refill_schedule(rpu_ctx_zep);
+	}
+}
+
+static void nrf_wifi_rx_refill_deferred(void *os_dev_ctx)
+{
+	nrf_wifi_rx_refill_schedule(os_dev_ctx);
+}
+
+static void nrf_wifi_rx_refill_start(struct nrf_wifi_ctx_zep *rpu_ctx_zep)
+{
+	k_work_init_delayable(&rpu_ctx_zep->rx_refill_work, nrf_wifi_rx_refill_work_fn);
+	rpu_ctx_zep->rx_refill_stopped = false;
+}
+
+/* Before the FMAC device context is freed: no new retry, and none running. */
+static void nrf_wifi_rx_refill_stop(struct nrf_wifi_ctx_zep *rpu_ctx_zep)
+{
+	struct k_work_sync sync;
+	k_spinlock_key_t key = k_spin_lock(&rpu_ctx_zep->rx_refill_lock);
+
+	rpu_ctx_zep->rx_refill_stopped = true;
+	k_spin_unlock(&rpu_ctx_zep->rx_refill_lock, key);
+	k_work_cancel_delayable_sync(&rpu_ctx_zep->rx_refill_work, &sync);
+}
+#endif /* !CONFIG_NRF70_RADIO_TEST */
+
 enum nrf_wifi_status nrf_wifi_fmac_dev_add_zep(struct nrf_wifi_drv_priv_zep *drv_priv_zep)
 {
 	enum nrf_wifi_status status = NRF_WIFI_STATUS_FAIL;
@@ -616,6 +667,9 @@ enum nrf_wifi_status nrf_wifi_fmac_dev_add_zep(struct nrf_wifi_drv_priv_zep *drv
 	rpu_ctx_zep = &drv_priv_zep->rpu_ctx_zep;
 
 	rpu_ctx_zep->drv_priv_zep = drv_priv_zep;
+#ifndef CONFIG_NRF70_RADIO_TEST
+	nrf_wifi_rx_refill_start(rpu_ctx_zep);
+#endif /* !CONFIG_NRF70_RADIO_TEST */
 
 #ifdef CONFIG_NRF70_RADIO_TEST
 	rpu_ctx = nrf_wifi_rt_fmac_dev_add(drv_priv_zep->fmac_priv, rpu_ctx_zep);
@@ -703,6 +757,9 @@ enum nrf_wifi_status nrf_wifi_fmac_dev_add_zep(struct nrf_wifi_drv_priv_zep *drv
 	return status;
 err:
 	if (rpu_ctx) {
+#ifndef CONFIG_NRF70_RADIO_TEST
+		nrf_wifi_rx_refill_stop(rpu_ctx_zep);
+#endif /* !CONFIG_NRF70_RADIO_TEST */
 		nrf_wifi_fmac_dev_rem(rpu_ctx);
 		rpu_ctx_zep->rpu_ctx = NULL;
 	}
@@ -717,6 +774,8 @@ enum nrf_wifi_status nrf_wifi_fmac_dev_rem_zep(struct nrf_wifi_drv_priv_zep *drv
 #ifdef CONFIG_NRF70_RADIO_TEST
 	nrf_wifi_rt_fmac_dev_deinit(rpu_ctx_zep->rpu_ctx);
 #else
+	/* The retry uses the device context that is about to be freed. */
+	nrf_wifi_rx_refill_stop(rpu_ctx_zep);
 	nrf_wifi_sys_fmac_dev_deinit(rpu_ctx_zep->rpu_ctx);
 #endif /* CONFIG_NRF70_RADIO_TEST */
 
@@ -806,6 +865,7 @@ static int nrf_wifi_drv_main_zep(const struct device *dev)
 	callbk_fns.scan_start_callbk_fn = nrf_wifi_event_proc_scan_start_zep;
 	callbk_fns.scan_done_callbk_fn = nrf_wifi_event_proc_scan_done_zep;
 	callbk_fns.reg_change_callbk_fn = reg_change_callbk_fn;
+	callbk_fns.rx_refill_deferred_callbk_fn = nrf_wifi_rx_refill_deferred;
 	callbk_fns.event_get_reg = nrf_wifi_event_get_reg_zep;
 #ifdef CONFIG_NET_L2_WIFI_MGMT
 	callbk_fns.disp_scan_res_callbk_fn = nrf_wifi_event_proc_disp_scan_res_zep;

@@ -60,11 +60,20 @@ static void *zep_shim_mem_alloc(size_t size)
 	return k_heap_aligned_alloc(wifi_ctrl_pool, WORD_SIZE, size_aligned, K_FOREVER);
 }
 
-static void *zep_shim_data_mem_alloc(size_t size)
+static void *zep_shim_data_mem_alloc_timeout(size_t size, k_timeout_t timeout)
 {
 	size_t size_aligned = ROUND_UP(size, 4);
 
-	return k_heap_aligned_alloc(wifi_data_pool, WORD_SIZE, size_aligned, K_FOREVER);
+	return k_heap_aligned_alloc(wifi_data_pool, WORD_SIZE, size_aligned, timeout);
+}
+
+static void *zep_shim_data_mem_alloc(size_t size)
+{
+	/* Do not wait: RX buffer refills run in event context with the HAL RX lock
+	 * held, and only that context releases data memory. Waiting there deadlocks
+	 * the driver once the pool is exhausted or fragmented; callers handle NULL.
+	 */
+	return zep_shim_data_mem_alloc_timeout(size, K_NO_WAIT);
 }
 
 static void *zep_shim_mem_zalloc(size_t size)
@@ -298,22 +307,27 @@ struct nwb {
 #endif
 };
 
-static void *zep_shim_nbuf_alloc(unsigned int size)
+static struct nwb *zep_shim_nbuf_alloc_timeout(unsigned int size, k_timeout_t timeout)
 {
+	k_timepoint_t end = sys_timepoint_calc(timeout);
 	struct nwb *nbuff;
 
-	nbuff = (struct nwb *)zep_shim_data_mem_zalloc(sizeof(struct nwb));
+	nbuff = zep_shim_data_mem_alloc_timeout(sizeof(struct nwb), timeout);
 
 	if (!nbuff) {
 		return NULL;
 	}
 
-	nbuff->priv = zep_shim_data_mem_zalloc(size);
+	memset(nbuff, 0, sizeof(struct nwb));
+
+	nbuff->priv = zep_shim_data_mem_alloc_timeout(size, sys_timepoint_timeout(end));
 
 	if (!nbuff->priv) {
 		zep_shim_data_mem_free(nbuff);
 		return NULL;
 	}
+
+	memset(nbuff->priv, 0, size);
 
 	nbuff->data = (unsigned char *)nbuff->priv;
 	nbuff->tail = nbuff->data;
@@ -322,6 +336,11 @@ static void *zep_shim_nbuf_alloc(unsigned int size)
 	nbuff->next = NULL;
 
 	return nbuff;
+}
+
+static void *zep_shim_nbuf_alloc(unsigned int size)
+{
+	return zep_shim_nbuf_alloc_timeout(size, K_NO_WAIT);
 }
 
 static void zep_shim_nbuf_free(void *nbuf)
@@ -486,7 +505,9 @@ void *net_pkt_to_nbuf_zc(struct net_pkt *pkt)
 		return NULL;
 	}
 
-	nbuff = zep_shim_nbuf_alloc(NRF_WIFI_EXTRA_TX_HEADROOM); /* Just for headers */
+	/* Just for headers */
+	nbuff = zep_shim_nbuf_alloc_timeout(NRF_WIFI_EXTRA_TX_HEADROOM,
+					    K_MSEC(CONFIG_NRF_WIFI_TX_ALLOC_TIMEOUT_MS));
 	if (!nbuff) {
 		return NULL;
 	}
@@ -528,7 +549,10 @@ void *net_pkt_to_nbuf(struct net_pkt *pkt)
 
 	len = net_pkt_get_len(pkt);
 
-	nbuff = zep_shim_nbuf_alloc(len + 100);
+	/* No driver lock is held here, so waiting for TX done to free memory is safe
+	 * and throttles the sender; the packet is dropped if the wait times out.
+	 */
+	nbuff = zep_shim_nbuf_alloc_timeout(len + 100, K_MSEC(CONFIG_NRF_WIFI_TX_ALLOC_TIMEOUT_MS));
 
 	if (!nbuff) {
 		return NULL;

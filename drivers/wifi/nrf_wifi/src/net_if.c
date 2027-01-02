@@ -407,7 +407,9 @@ int nrf_wifi_if_send(const struct device *dev,
 		goto out;
 	}
 
-	/* Allocate packet before locking mutex (blocks until allocation success) */
+	/* Allocate packet before locking mutex: waits up to CONFIG_NRF_WIFI_TX_ALLOC_TIMEOUT_MS
+	 * for data pool memory; NULL is dropped below.
+	 */
 	nbuf = net_pkt_to_nbuf(pkt);
 
 	ret = k_mutex_lock(&vif_ctx_zep->vif_lock, K_FOREVER);

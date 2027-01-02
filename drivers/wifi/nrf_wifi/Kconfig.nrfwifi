@@ -669,6 +669,16 @@ config NRF_WIFI_DATA_HEAP_SIZE
 
 endif
 
+config NRF_WIFI_TX_ALLOC_TIMEOUT_MS
+	int "TX packet wait for data memory (ms)"
+	default 1000
+	help
+	  How long a TX packet, including EAPOL frames, waits for data memory
+	  before it is dropped with -ENOMEM. The wait throttles the sender while
+	  TX done events free memory. Other data allocations never wait: they
+	  can run in the driver's event context, which is the only context that
+	  releases data memory.
+
 if NETWORKING
 
 # Finetune defaults for certain system components used by the driver
