@@ -65,3 +65,5 @@ if(DEFINED LLVM_TOOLCHAIN_PATH)
     zephyr_link_libraries(-L${_hex_picolibc_dir})
   endif()
 endif()
+
+zephyr_link_libraries_ifdef(CONFIG_LTO -Wl,-mllvm,-hexagon-small-data-threshold=0)

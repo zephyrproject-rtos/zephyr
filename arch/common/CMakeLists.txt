@@ -119,6 +119,7 @@ if(CONFIG_GEN_ISR_TABLES)
   )
 
   add_dependencies(isr_tables zephyr_generated_headers)
+  set_property(TARGET isr_tables PROPERTY LTO 0)
   target_link_libraries(isr_tables zephyr_interface)
   zephyr_library_link_libraries(isr_tables)
 

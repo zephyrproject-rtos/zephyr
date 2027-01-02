@@ -276,6 +276,8 @@ config HEXAGON
 	select ARCH_HAS_THREAD_PRIV_STACK_SPACE_GET if USERSPACE
 	select MEM_DOMAIN_HAS_THREAD_LIST if USERSPACE
 	select THREAD_LOCAL_STORAGE if USERSPACE
+	select ARCH_HAS_ISR_TABLES_LOCAL_DECLARATION
+	select ARCH_DIRECT_ISR_IN_SW_ISR_TABLE
 	select CPU_HAS_MMU
 	select BARRIER_OPERATIONS_ARCH
 	select USE_SWITCH
@@ -642,12 +644,13 @@ config ISR_TABLES_LOCAL_DECLARATION_SUPPORTED
 	# List of currently supported architectures
 	depends on ARCH_HAS_ISR_TABLES_LOCAL_DECLARATION
 	# List of currently supported toolchains
-	depends on "$(ZEPHYR_TOOLCHAIN_VARIANT)" = "zephyr" || "$(ZEPHYR_TOOLCHAIN_VARIANT)" = "gnuarmemb" || "$(ZEPHYR_TOOLCHAIN_VARIANT)" = "llvm" || TOOLCHAIN_SUPPORTS_ISR_TABLES_LOCAL_DECLARATION
+	depends on "$(ZEPHYR_TOOLCHAIN_VARIANT)" = "zephyr" || "$(ZEPHYR_TOOLCHAIN_VARIANT)" = "gnuarmemb" || "$(ZEPHYR_TOOLCHAIN_VARIANT)" = "llvm" || "$(ZEPHYR_TOOLCHAIN_VARIANT)" = "hexagon" || TOOLCHAIN_SUPPORTS_ISR_TABLES_LOCAL_DECLARATION
 
 config ISR_TABLES_LOCAL_DECLARATION
 	bool "ISR tables created locally and placed by linker"
 	depends on ISR_TABLES_LOCAL_DECLARATION_SUPPORTED
-	depends on GEN_IRQ_VECTOR_TABLE
+	depends on GEN_IRQ_VECTOR_TABLE || !ARCH_HAS_DIRECT_INTERRUPTS || \
+		ARCH_DIRECT_ISR_IN_SW_ISR_TABLE
 	help
 	  Enable new scheme of interrupt tables generation.
 	  This is totally different generator that would create tables entries locally
@@ -993,6 +996,13 @@ config ARCH_HAS_DIRECT_INTERRUPTS
 	  ARCH_ISR_DIRECT_FOOTER() and ARCH_ISR_DIRECT_PM() hooks they expand
 	  to. It is a prerequisite for any code using IRQ_DIRECT_CONNECT() or
 	  ISR_DIRECT_DECLARE().
+
+config ARCH_DIRECT_ISR_IN_SW_ISR_TABLE
+	bool
+	help
+	  This option is selected by architectures whose IRQ_DIRECT_CONNECT()
+	  adds the ISR to the software ISR table. Direct interrupts then need
+	  no vector table when ISR tables are declared locally.
 
 config ARCH_HAS_SEMIHOST
 	bool
