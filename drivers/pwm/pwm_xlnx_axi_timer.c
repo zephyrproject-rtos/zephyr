@@ -188,7 +188,7 @@ static DEVICE_API(pwm, xlnx_axi_timer_driver_api) = {
 	XLNX_AXI_TIMER_ASSERT_PROP_VAL(n, xlnx_one_timer_only, 0,	\
 				   "xlnx,one-timer-only must be 0 for pwm"); \
 									\
-	static struct xlnx_axi_timer_config xlnx_axi_timer_config_##n = { \
+	static const struct xlnx_axi_timer_config xlnx_axi_timer_config_##n = { \
 		.base = DT_INST_REG_ADDR(n),				\
 		.freq = DT_INST_PROP(n, clock_frequency),		\
 		.cycles_max =						\

@@ -596,7 +596,7 @@ static DEVICE_API(pwm, ti_ehrpwm_api) = {
 	PINCTRL_DT_INST_DEFINE(n);                                                                 \
 	TI_EHRPWM_DEFINE_CLK_SUBSYS(n);                                                            \
 	TI_EHRPWM_IRQ_INIT(n);                                                                     \
-	static struct ti_ehrpwm_cfg ti_ehrpwm_config_##n = {                                       \
+	static const struct ti_ehrpwm_cfg ti_ehrpwm_config_##n = {                                 \
 		DEVICE_MMIO_ROM_INIT(DT_DRV_INST(n)),                                              \
 		.clock_dev = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR(n)),                                \
 		.clock_subsys = ti_ehrpwm_clk_subsys_##n,                                          \

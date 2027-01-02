@@ -324,7 +324,7 @@ static DEVICE_API(pwm, ti_ecap_api) = {
 			    DEVICE_DT_INST_GET(n), DT_INST_IRQ(n, flags));                         \
 		irq_enable(DT_INST_IRQN(n));                                                       \
 	}                                                                                          \
-	static struct ti_ecap_cfg ti_ecap_config_##n = {                                           \
+	static const struct ti_ecap_cfg ti_ecap_config_##n = {                                     \
 		DEVICE_MMIO_ROM_INIT(DT_DRV_INST(n)),                                              \
 		.clock_dev = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR(n)),                                \
 		.clock_subsys = ti_ecap_clk_subsys_##n,                                          \
