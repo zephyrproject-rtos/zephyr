@@ -1,0 +1,12 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Linumiz
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Flash region of the Infineon eCT flash controller.
+
+  Each region is a flash device with its own write and erase block size. It
+  holds one 'soc-nv-flash' compatible child node.
+
+compatible: "infineon,ect-flash-region"
+
+include: base.yaml

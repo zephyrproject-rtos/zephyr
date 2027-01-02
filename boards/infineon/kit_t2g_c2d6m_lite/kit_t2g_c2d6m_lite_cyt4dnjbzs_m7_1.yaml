@@ -9,12 +9,13 @@ name: KIT T2G_C2D6M LITE (M7_1)
 type: mcu
 arch: arm
 ram: 256
-flash: 3168
+flash: 2912
 toolchain:
   - zephyr
   - gnuarmemb
 supported:
   - counter
+  - flash
   - gpio
   - pwm
   - uart
