@@ -1,0 +1,41 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/gpio/gpio.h>
+
+/ {
+	int_gpio: int-gpio {
+		compatible = "zephyr,gpio-emul";
+		gpio-controller;
+		#gpio-cells = <2>;
+		ngpios = <1>;
+		rising-edge;
+		falling-edge;
+	};
+
+	i2c-expander-bus {
+		compatible = "vnd,i2c-expander-bus";
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		expander0: gpio@20 {
+			compatible = "nxp,pca9554";
+			reg = <0x20>;
+			gpio-controller;
+			#gpio-cells = <2>;
+			ngpios = <8>;
+			int-gpios = <&int_gpio 0 GPIO_ACTIVE_LOW>;
+		};
+
+		expander1: gpio@21 {
+			compatible = "nxp,pca9554";
+			reg = <0x21>;
+			gpio-controller;
+			#gpio-cells = <2>;
+			ngpios = <8>;
+			int-gpios = <&int_gpio 0 GPIO_ACTIVE_LOW>;
+		};
+	};
+};
