@@ -116,6 +116,43 @@
 				reg = <0xb>;
 				status = "okay";
 			};
+
+			test_i2c_tlv320aic3104: tlv320aic3104@c {
+				compatible = "ti,tlv320aic3104";
+				reg = <0xc>;
+				reset-gpios = <&test_gpio 0 0>;
+				clocks = <&test_mclk>;
+				clock-names = "mclk";
+				status = "okay";
+			};
+
+			test_i2c_tlv320aic3106: tlv320aic3106@d {
+				compatible = "ti,tlv320aic3106";
+				reg = <0xd>;
+				reset-gpios = <&test_gpio 0 0>;
+				status = "okay";
+			};
+
+			test_i2c_tlv320aic3104_supplies: tlv320aic3104@e {
+				compatible = "ti,tlv320aic3104";
+				reg = <0xe>;
+				iovdd-supply = <&npm1300_ldo1>;
+				avdd-supply = <&npm1300_ldo1>;
+				drvdd-supply = <&npm1300_ldo1>;
+				dvdd-supply = <&npm1300_ldo1>;
+				status = "okay";
+			};
+
+			test_i2c_npm1300: pmic@f {
+				compatible = "nordic,npm1300";
+				reg = <0xf>;
+
+				regulators {
+					compatible = "nordic,npm1300-regulator";
+
+					npm1300_ldo1: LDO1 {};
+				};
+			};
 		};
 
 		test_gpio: gpio@deadbeef {
