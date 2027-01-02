@@ -12,5 +12,6 @@ toolchain:
   - gnuarmemb
 supported:
   - i2s
+  - spi
   - uart
 vendor: nxp
