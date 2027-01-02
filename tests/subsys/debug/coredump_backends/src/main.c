@@ -343,6 +343,53 @@ ZTEST(coredump_backends, test_coredump_6_partition_end)
 	zassert_equal(coredump_query(COREDUMP_QUERY_HAS_STORED_DUMP, NULL), 0);
 	zassert_ok(coredump_cmd(COREDUMP_CMD_ERASE_STORED_DUMP, NULL));
 }
+
+static void check_stored_reason(unsigned int reason)
+{
+	struct coredump_hdr_t hdr;
+	struct coredump_cmd_copy_arg copy = {
+		.buffer = (uint8_t *)&hdr,
+		.length = sizeof(hdr),
+	};
+
+	check_error();
+	zassert_equal(coredump_cmd(COREDUMP_CMD_VERIFY_STORED_DUMP, NULL), 1);
+	zassert_equal(coredump_cmd(COREDUMP_CMD_COPY_STORED_DUMP, &copy), sizeof(hdr));
+	zassert_equal(hdr.reason, reason);
+}
+
+ZTEST(coredump_backends, test_coredump_7_repeated_crashes)
+{
+	bool preserve = IS_ENABLED(CONFIG_DEBUG_COREDUMP_BACKEND_FLASH_PARTITION_NO_OVERWRITE);
+	uint8_t *payload = dump_partition() + FLASH_HEADER_SIZE;
+
+	zassert_ok(coredump_cmd(COREDUMP_CMD_ERASE_STORED_DUMP, NULL));
+
+	/* Seed a different reason so that replacement is observable. */
+	coredump(K_ERR_KERNEL_PANIC, NULL, NULL);
+	check_stored_reason(K_ERR_KERNEL_PANIC);
+	for (int i = 0; i < 2; i++) {
+		raise_coredump();
+		check_stored_reason(preserve ? K_ERR_KERNEL_PANIC : K_ERR_KERNEL_OOPS);
+	}
+
+	/* A valid header alone must not protect a corrupt payload. */
+	payload[0] ^= 1;
+	zassert_equal(coredump_cmd(COREDUMP_CMD_VERIFY_STORED_DUMP, NULL), 0);
+	coredump(K_ERR_KERNEL_PANIC, NULL, NULL);
+	check_stored_reason(K_ERR_KERNEL_PANIC);
+
+	zassert_ok(coredump_cmd(COREDUMP_CMD_INVALIDATE_STORED_DUMP, NULL));
+	zassert_equal(coredump_query(COREDUMP_QUERY_HAS_STORED_DUMP, NULL), 0);
+	raise_coredump();
+	check_stored_reason(K_ERR_KERNEL_OOPS);
+
+	zassert_ok(coredump_cmd(COREDUMP_CMD_ERASE_STORED_DUMP, NULL));
+	zassert_equal(coredump_query(COREDUMP_QUERY_HAS_STORED_DUMP, NULL), 0);
+	coredump(K_ERR_KERNEL_PANIC, NULL, NULL);
+	check_stored_reason(K_ERR_KERNEL_PANIC);
+	zassert_ok(coredump_cmd(COREDUMP_CMD_ERASE_STORED_DUMP, NULL));
+}
 #endif
 
 ZTEST_SUITE(coredump_backends, NULL, raise_coredump, NULL, NULL, NULL);

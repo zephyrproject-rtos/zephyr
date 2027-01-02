@@ -157,6 +157,12 @@ Libraries / Subsystems
     (:kconfig:option:`CONFIG_BT_VOICE_OVER_HCI`), so a Classic application can process
     call audio in the host without a PCM connection to the controller. See :ref:`bt_sco`.
 
+* Debugging
+
+  * The :ref:`coredump` flash backend can now preserve the first valid dump until it is
+    erased or invalidated. This avoids repeated flash writes and erases during a crash loop.
+    By default, each crash still replaces the stored dump.
+
 * Display
 
   * Display timings can be read and set at runtime with

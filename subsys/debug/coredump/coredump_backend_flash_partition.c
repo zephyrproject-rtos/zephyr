@@ -76,6 +76,9 @@ static struct {
 	int				error;
 } backend_ctx;
 
+/* A skipped capture must ignore output even if a query reopens the partition. */
+static bool skip_dump;
+
 /* Buffer used in stream flash context */
 static uint8_t stream_flash_buf[FLASH_BUF_SIZE];
 
@@ -106,17 +109,14 @@ struct flash_hdr_t {
 	int		error;
 } __packed;
 
-
 /**
- * @brief Open the flash partition.
+ * @brief Open the flash partition with flash_sem held.
  *
  * @return Same as flash_area_open().
  */
-static int partition_open(void)
+static int partition_open_locked(void)
 {
 	int ret;
-
-	(void)k_sem_take(&flash_sem, FLASH_BACKEND_SEM_TIMEOUT);
 
 	ret = flash_area_open(FLASH_PARTITION_ID, &backend_ctx.flash_area);
 	if (ret != 0) {
@@ -127,6 +127,13 @@ static int partition_open(void)
 	}
 
 	return ret;
+}
+
+static int partition_open(void)
+{
+	(void)k_sem_take(&flash_sem, FLASH_BACKEND_SEM_TIMEOUT);
+
+	return partition_open_locked();
 }
 
 /**
@@ -401,7 +408,29 @@ static void coredump_flash_backend_start(void)
 	size_t offset, header_size;
 	int ret;
 
-	ret = partition_open();
+	if (IS_ENABLED(CONFIG_DEBUG_COREDUMP_BACKEND_FLASH_PARTITION_NO_OVERWRITE)) {
+		skip_dump = true;
+
+		/* The fault may have interrupted a user of the partition. */
+		ret = k_sem_take(&flash_sem, K_NO_WAIT);
+		if (ret == 0) {
+			ret = partition_open_locked();
+		}
+		if (ret != 0) {
+			backend_ctx.error = ret;
+			return;
+		}
+
+		ret = verify_stored_dump();
+		if (ret != 0) {
+			backend_ctx.error = ret < 0 ? ret : 0;
+			partition_close();
+			return;
+		}
+		backend_ctx.error = 0;
+	} else {
+		ret = partition_open();
+	}
 
 	if ((ret == 0) && !IS_ENABLED(CONFIG_STREAM_FLASH_ERASE)) {
 		/*
@@ -438,6 +467,8 @@ static void coredump_flash_backend_start(void)
 		LOG_ERR("Cannot start coredump!");
 		backend_ctx.error = ret;
 		partition_close();
+	} else if (IS_ENABLED(CONFIG_DEBUG_COREDUMP_BACKEND_FLASH_PARTITION_NO_OVERWRITE)) {
+		skip_dump = false;
 	}
 }
 
@@ -457,7 +488,7 @@ static void coredump_flash_backend_end(void)
 		.hdr_version = HDR_VER,
 	};
 
-	if (backend_ctx.flash_area == NULL) {
+	if (skip_dump || backend_ctx.flash_area == NULL) {
 		return;
 	}
 
@@ -506,7 +537,7 @@ static void coredump_flash_backend_buffer_output(uint8_t *buf, size_t buflen)
 	uint8_t *ptr = buf;
 	uint8_t tmp_buf[FLASH_BUF_SIZE];
 
-	if ((backend_ctx.error != 0) || (backend_ctx.flash_area == NULL)) {
+	if (skip_dump || (backend_ctx.error != 0) || (backend_ctx.flash_area == NULL)) {
 		return;
 	}
 

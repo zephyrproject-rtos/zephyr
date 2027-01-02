@@ -150,6 +150,14 @@ endchoice
 
 if DEBUG_COREDUMP_BACKEND_FLASH_PARTITION
 
+config DEBUG_COREDUMP_BACKEND_FLASH_PARTITION_NO_OVERWRITE
+	bool "Preserve the first valid coredump"
+	help
+	  Avoid repeated flash erases and writes during a crash loop. Before
+	  each capture, read and verify the stored dump. Leave the partition
+	  untouched if the dump is valid or the partition is busy or unreadable.
+	  Erase or invalidate a valid dump to allow a new capture.
+
 config DEBUG_COREDUMP_FLASH_CHUNK_SIZE
 	int "Chunk size for flash write operations"
 	default 64
