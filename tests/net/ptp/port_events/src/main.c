@@ -69,6 +69,7 @@ static int64_t last_pdelay_t4;
 static ptp_timeinterval last_pdelay_correction_resp;
 static ptp_timeinterval last_pdelay_correction_fup;
 static struct ptp_port *timestamp_cb_port;
+static struct ptp_port *last_added_port;
 static struct net_if_timestamp_cb *last_timestamp_handle;
 static net_if_timestamp_callback_t last_timestamp_cb;
 
@@ -283,7 +284,7 @@ void ptp_clock_state_decision_req(void)
 
 void ptp_clock_port_add(struct ptp_port *port)
 {
-	ARG_UNUSED(port);
+	last_added_port = port;
 }
 
 struct ptp_port *ptp_clock_port_from_iface(struct net_if *iface)
@@ -571,6 +572,7 @@ static void reset_fakes(void)
 	last_pdelay_correction_resp = 0;
 	last_pdelay_correction_fup = 0;
 	timestamp_cb_port = NULL;
+	last_added_port = NULL;
 	last_timestamp_handle = NULL;
 	last_timestamp_cb = NULL;
 	fake_random_value = 0;
@@ -1363,7 +1365,7 @@ ZTEST(ptp_port_events, test_management_response_port_data_set)
 	port.port_ds.log_sync_interval = -2;
 	port.port_ds.delay_mechanism = PTP_DM_P2P;
 	port.port_ds.log_min_pdelay_req_interval = -3;
-	port.port_ds.version = 0x12;
+	port.port_ds.version = 0x02;
 
 	data = get_data_set(&port, PTP_MGMT_PORT_DATA_SET, sizeof(*data));
 
@@ -1376,7 +1378,26 @@ ZTEST(ptp_port_events, test_management_response_port_data_set)
 	zassert_equal(data->log_sync_interval, -2, "wrong logSyncInterval");
 	zassert_equal(data->delay_mechanism, PTP_DM_P2P, "wrong delayMechanism");
 	zassert_equal(data->log_min_pdelay_req_interval, -3, "wrong logMinPdelayReqInterval");
-	zassert_equal(data->version, 0x12, "wrong versionNumber");
+	zassert_equal(data->version, 0x02, "wrong versionNumber");
+}
+
+ZTEST(ptp_port_events, test_management_response_version_of_initialized_port)
+{
+	struct net_if_dev eth_if_dev = {.l2 = &NET_L2_GET_NAME(ETHERNET)};
+	struct net_if eth_iface = {.if_dev = &eth_if_dev};
+	const struct ptp_tlv_port_ds *data;
+	const uint8_t *version;
+
+	ptp_port_init(&eth_iface, NULL);
+	zassert_not_null(last_added_port, "port should be initialized");
+
+	/* Only the major version: the upper 4 bits are reserved */
+	data = get_data_set(last_added_port, PTP_MGMT_PORT_DATA_SET, sizeof(*data));
+	zassert_equal(data->version, 0x02, "wrong versionNumber in PORT_DATA_SET");
+
+	/* The TLV has a pad byte, because its length must be even */
+	version = get_data_set(last_added_port, PTP_MGMT_VERSION_NUMBER, 2);
+	zassert_equal(version[0], 0x02, "wrong versionNumber in VERSION_NUMBER");
 }
 
 ZTEST(ptp_port_events, test_management_response_port_state_values)

@@ -266,7 +266,7 @@ ZTEST(ptp_tlv_mgmt, test_port_data_set_is_sent_in_network_order)
 		0xfe,                                           /* logSyncInterval */
 		2,                                              /* delayMechanism */
 		0xfd,                                           /* logMinPdelayReqInterval */
-		0x12,                                           /* versionNumber */
+		0x02,                                           /* versionNumber */
 	};
 	const struct ptp_tlv_port_ds data = {
 		.id = {.clk_id = {{1, 2, 3, 4, 5, 6, 7, 8}}, .port_number = 0x0102},
@@ -278,7 +278,7 @@ ZTEST(ptp_tlv_mgmt, test_port_data_set_is_sent_in_network_order)
 		.log_sync_interval = -2,
 		.delay_mechanism = PTP_DM_P2P,
 		.log_min_pdelay_req_interval = -3,
-		.version = 0x12,
+		.version = 0x02,
 	};
 
 	BUILD_ASSERT(sizeof(data) == sizeof(wire));

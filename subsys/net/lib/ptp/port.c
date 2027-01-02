@@ -286,7 +286,7 @@ static void port_ds_init(struct ptp_port *port)
 	ds->log_sync_interval		= CONFIG_PTP_SYNC_LOG_INTERVAL;
 	ds->delay_mechanism		= CONFIG_PTP_DELAY_MECHANISM;
 	ds->log_min_pdelay_req_interval = CONFIG_PTP_MIN_PDELAY_REQ_LOG_INTERVAL;
-	ds->version			= PTP_VERSION;
+	ds->version			= PTP_MAJOR_VERSION;
 	ds->delay_asymmetry		= 0;
 }
 
