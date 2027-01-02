@@ -168,7 +168,8 @@ class HardwareMap:
                 if not self.options.platform:
                     self.options.platform = []
                     for d in self.duts:
-                        if d.connected and d.platform != 'unknown':
+                        if (d.connected and d.platform != 'unknown'
+                                and not d.pre_programmed):
                             self.options.platform.append(d.platform)
 
             elif self.options.device_serial:
@@ -278,6 +279,7 @@ class HardwareMap:
             run_with_fixture_only = dut.get('run_with_fixture_only', False)
             connected = dut.get('connected') and ((serial or serial_pty) is not None)
             west_flash_cmd = dut.get('west_flash_cmd', "")
+            pre_programmed = dut.get('pre_programmed', False)
             if not connected:
                 continue
             for plat in platforms:
@@ -300,7 +302,8 @@ class HardwareMap:
                               flash_timeout=flash_timeout,
                               flash_with_test=flash_with_test,
                               run_with_fixture_only=run_with_fixture_only,
-                              west_flash_cmd=west_flash_cmd)
+                              west_flash_cmd=west_flash_cmd,
+                              pre_programmed=pre_programmed)
                 new_dut.fixtures = fixtures
                 new_dut.counter = 0
                 self.duts.append(new_dut)

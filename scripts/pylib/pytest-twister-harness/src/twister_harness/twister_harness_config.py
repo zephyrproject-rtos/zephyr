@@ -50,6 +50,7 @@ class DeviceConfig:
     extra_test_args: str = ''
     west_flash_cmd: str = ''
     dut_number: int = 0
+    pre_programmed: bool = False
 
     def __post_init__(self):
         build_dir = self.current_build_dir or self.build_dir
@@ -160,6 +161,7 @@ class TwisterHarnessConfig:
                 post_flash_script=get_path(config.option.post_flash_script) or get_path(dut.post_flash_script),
                 fixtures=config.option.fixtures or test_params.twister_fixtures or dut.fixtures,
                 extra_test_args=config.option.extra_test_args or test_params.extra_test_args,
+                pre_programmed=dut.pre_programmed,
             )
             devices.append(device)
 

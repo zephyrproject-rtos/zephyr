@@ -71,6 +71,25 @@ def test_if_test_config_file_is_used(tmp_path: Path):
     assert device.serial_configs[1].port == '/dev/ttyACM0'
 
 
+def test_pre_programmed_device_is_propagated(tmp_path: Path):
+    content = textwrap.dedent("""
+        device_type: hardware
+        platform: sample/board/name
+        duts:
+        - platform: sample/board/name
+          serial: /dev/ttyACM0
+          pre_programmed: true
+    """)
+    twister_config = tmp_path / 'twister_config.yaml'
+    twister_config.write_text(content)
+
+    config = create_mock_config_with_defaults()
+    config.option.twister_config = str(twister_config)
+    twister_harness_config = TwisterHarnessConfig.create(config)
+
+    assert twister_harness_config.devices[0].pre_programmed
+
+
 def test_if_probe_id_overrides_id(tmp_path: Path):
     content = textwrap.dedent("""
         device_type: hardware

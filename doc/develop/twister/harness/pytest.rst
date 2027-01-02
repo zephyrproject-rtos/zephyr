@@ -99,6 +99,11 @@ required_devices: <list of required device entries> (default empty)
 
         It uses same mechanism as :ref:`required_applications <required_applications>`.
 
+    pre_programmed: <boolean> (optional, defaults to false)
+        Reserve the required DUT and connect to it without flashing an
+        application. The image must already be programmed on the device.
+        This option cannot be combined with ``application``.
+
     path: <string> (optional)
         Directory path where Twister should search for the application
         specified in ``application``. Can be an absolute path or a path

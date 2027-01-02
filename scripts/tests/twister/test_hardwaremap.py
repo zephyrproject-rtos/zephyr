@@ -211,6 +211,28 @@ def test_hardwaremap_discover(
     assert sorted(expected_platforms) == sorted(mocked_hm.options.platform)
 
 
+def test_hardwaremap_discover_excludes_pre_programmed_candidates():
+    options = mock.Mock()
+    options.generate_hardware_map = None
+    options.device_testing = True
+    options.hardware_map = 'hwmap.yaml'
+    options.platform = []
+    options.fixture = []
+
+    hardware_map = HardwareMap(options=options)
+    primary = DUT(platform='primary', id=1, serial='s1',
+                  product='primary', connected=True)
+    monitor = DUT(platform='monitor', id=2, serial='s2',
+                  product='monitor', connected=True, pre_programmed=True)
+    hardware_map.load = mock.Mock(side_effect=lambda _: setattr(
+        hardware_map, 'duts', [primary, monitor]))
+
+    assert hardware_map.discover() == 1
+    assert options.platform == ['primary']
+    assert hardware_map.duts == [primary, monitor]
+    assert monitor.pre_programmed
+
+
 def test_hardwaremap_summary(capfd, mocked_hm):
     selected_platforms = ['p0', 'p1', 'p6', 'p7']
 
