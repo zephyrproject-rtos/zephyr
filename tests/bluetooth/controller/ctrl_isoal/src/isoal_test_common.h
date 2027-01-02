@@ -7,6 +7,7 @@
 #ifndef _ISOAL_TEST_COMMON_H_
 #define _ISOAL_TEST_COMMON_H_
 
+#include <stddef.h>
 
 #define TEST_RX_PDU_PAYLOAD_MAX      (40)
 #define TEST_RX_PDU_SIZE             (TEST_RX_PDU_PAYLOAD_MAX + 2)
@@ -66,10 +67,11 @@ struct rx_sdu_frag_buffer {
 
 
 struct tx_pdu_meta_buffer {
-	struct node_tx_iso node_tx;
-	union{
-		struct pdu_iso pdu;
-		uint8_t pdu_payload[TEST_TX_PDU_PAYLOAD_MAX];
+	union {
+		struct node_tx_iso node_tx;
+		/* Storage for the node and the PDU in its flexible array member */
+		uint8_t storage[offsetof(struct node_tx_iso, pdu) + sizeof(struct pdu_iso) +
+				TEST_TX_PDU_PAYLOAD_MAX];
 	};
 };
 

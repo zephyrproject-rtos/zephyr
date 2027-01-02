@@ -5,49 +5,41 @@
  */
 
 /**
- * @brief Generic double buffer data structure header.
+ * @brief Generic double buffer state.
  *
- * The structure may be used as a header for any kind of data structure that requires
- * double buffering.
+ * The structure tracks which element of a double buffer is in use. The user keeps the elements
+ * in an array of DOUBLE_BUFFER_SIZE and accesses them by the indexes that the functions return.
  */
 struct dbuf_hdr {
 	/* The current element that is in use. */
 	uint8_t volatile first;
 	/* Last enqueued element. It will be used after buffer is swapped. */
 	uint8_t last;
-	/* Size in a bytes of a single element stored in double buffer. */
-	uint8_t elem_size;
-	/* Pointer for actual buffer memory. Its size should be 2 times @p elem_size. */
-	uint8_t data[];
 };
 
 /**
  * @brief Allocate element in double buffer.
  *
- * The function provides pointer to new element that may be modified by the user.
- * For consecutive calls it always returns the same pointer until buffer is swapped
+ * The function provides index of new element that may be modified by the user.
+ * For consecutive calls it always returns the same index until buffer is swapped
  * by dbuf_latest_get operation.
  *
  * @param hdr Pointer to double buffer header.
- * @param idx Pointer to return new element index.
  *
- * @return Pointer to new element memory.
+ * @return Index of new element.
  */
-void *dbuf_alloc(struct dbuf_hdr *hdr, uint8_t *idx);
+uint8_t dbuf_alloc(struct dbuf_hdr *hdr);
 
 /**
- * @brief Provides pointer to last allocated element.
- *
- * If it is called before dbuf_alloc it will return pointer to memory that was recently
- * enqueued.
+ * @brief Provides index of last enqueued element.
  *
  * @param hdr Pointer to double buffer header.
  *
- * @return Pointer to last allocated element.
+ * @return Index of last enqueued element.
  */
-static inline void *dbuf_peek(struct dbuf_hdr *hdr)
+static inline uint8_t dbuf_peek(const struct dbuf_hdr *hdr)
 {
-	return &hdr->data[hdr->last * hdr->elem_size];
+	return hdr->last;
 }
 
 /**
@@ -68,30 +60,30 @@ static inline void dbuf_enqueue(struct dbuf_hdr *hdr, uint8_t idx)
  * If it points to a different index than member first, then buffer will be
  * swapped and @p is_modified will be set to true.
  *
- * Pointer to latest element is returned.
+ * Index of latest element is returned.
  *
  * @param[in] hdr Pointer to double buffer header.
  * @param[out] is_modified Pointer to return information if buffer was swapped.
  *
- * @return Pointer to latest enqueued buffer element.
+ * @return Index of latest enqueued buffer element.
  */
-void *dbuf_latest_get(struct dbuf_hdr *hdr, uint8_t *is_modified);
+uint8_t dbuf_latest_get(struct dbuf_hdr *hdr, uint8_t *is_modified);
 
 /**
- * @brief Returns pointer to the current element, the one after last swap operation.
+ * @brief Returns index of the current element, the one after last swap operation.
  *
- * The function provides access to element that is pointed by member first of dbuf_hrd.
+ * The function provides index of element that is pointed by member first of dbuf_hdr.
  * Returned value always points to latest one, that was swapped after most recent call to
- * dbuf_latest_get. The pointer will be the same as the one pointed by last if the dbuf_alloc
+ * dbuf_latest_get. The index will be the same as the one stored in last if the dbuf_alloc
  * is not called after last dbuf_latest_get call.
  *
  * @param hdr Pointer to double buffer header.
 
- * @return Pointer to element after last buffer swap.
+ * @return Index of element after last buffer swap.
  */
-static inline void *dbuf_curr_get(struct dbuf_hdr *hdr)
+static inline uint8_t dbuf_curr_get(const struct dbuf_hdr *hdr)
 {
-	return &hdr->data[hdr->first * hdr->elem_size];
+	return hdr->first;
 }
 
 /**

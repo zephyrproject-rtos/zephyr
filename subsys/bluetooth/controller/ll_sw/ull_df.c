@@ -630,9 +630,9 @@ bool ull_df_conn_cfg_is_not_enabled(struct lll_df_conn_rx_cfg *rx_cfg)
 	 * configuration.
 	 */
 	if (dbuf_is_modified(&rx_cfg->hdr)) {
-		rx_params = dbuf_peek(&rx_cfg->hdr);
+		rx_params = &rx_cfg->params[dbuf_peek(&rx_cfg->hdr)];
 	} else {
-		rx_params = dbuf_curr_get(&rx_cfg->hdr);
+		rx_params = &rx_cfg->params[dbuf_curr_get(&rx_cfg->hdr)];
 	}
 
 	return !rx_params->is_enabled;
@@ -877,7 +877,8 @@ uint8_t ll_df_set_conn_cte_rx_params(uint16_t handle, uint8_t sampling_enable,
 	cfg_rx->is_initialized = 1U;
 	params_buf_hdr = &cfg_rx->hdr;
 
-	params_rx = dbuf_alloc(params_buf_hdr, &params_idx);
+	params_idx = dbuf_alloc(params_buf_hdr);
+	params_rx = &cfg_rx->params[params_idx];
 
 	if (!sampling_enable) {
 		params_rx->is_enabled = false;

@@ -210,17 +210,33 @@ static isoal_status_t custom_source_pdu_write_test(struct isoal_pdu_buffer *pdu_
 /* Fake function */
 FAKE_VALUE_FUNC(isoal_status_t, source_pdu_emit_test, struct node_tx_iso *, const uint16_t);
 
-FAKE_VOID_FUNC(source_pdu_emit_test_handler, struct node_tx_iso, struct pdu_iso);
+/* Values of the emitted node and its PDU that the tests check */
+struct emitted_pdu_info {
+	uint64_t payload_count;
+	uint8_t sdu_fragments;
+	uint8_t ll_id;
+	uint8_t len;
+};
+
+FAKE_VOID_FUNC(source_pdu_emit_test_handler, struct emitted_pdu_info);
 
 /* Customized routine for fake function */
 static isoal_status_t custom_source_pdu_emit_test(struct node_tx_iso *node_tx,
 						  const uint16_t handle)
 {
+	const struct pdu_iso *pdu;
+
 	isoal_test_debug_trace_func_call(__func__, "IN");
 
 	zassert_not_null(node_tx);
 	zassert_not_null(node_tx->pdu);
-	source_pdu_emit_test_handler(*node_tx, *((struct pdu_iso *)node_tx->pdu));
+	pdu = (const struct pdu_iso *)node_tx->pdu;
+	source_pdu_emit_test_handler((struct emitted_pdu_info){
+		.payload_count = node_tx->payload_count,
+		.sdu_fragments = node_tx->sdu_fragments,
+		.ll_id = pdu->ll_id,
+		.len = pdu->len,
+	});
 
 	isoal_test_debug_print_tx_pdu(node_tx);
 
@@ -243,7 +259,7 @@ static isoal_status_t custom_source_pdu_emit_test(struct node_tx_iso *node_tx,
 			  source_pdu_emit_test_fake.arg0_##_typ);                                  \
 	zassert_equal(_payload_count,                                                              \
 		      source_pdu_emit_test_handler_fake.arg0_##_typ.payload_count,                 \
-		      "\t\t%llu != %u",                                                            \
+		      "\t\t%llu != %llu",                                                          \
 		      _payload_count,                                                              \
 		      source_pdu_emit_test_handler_fake.arg0_##_typ.payload_count);                \
 	zassert_equal(_sdu_fragments,                                                              \
@@ -252,15 +268,15 @@ static isoal_status_t custom_source_pdu_emit_test(struct node_tx_iso *node_tx,
 		      _sdu_fragments,                                                              \
 		      source_pdu_emit_test_handler_fake.arg0_##_typ.sdu_fragments);                \
 	zassert_equal(_ll_id,                                                                      \
-		      source_pdu_emit_test_handler_fake.arg1_##_typ.ll_id,                         \
+		      source_pdu_emit_test_handler_fake.arg0_##_typ.ll_id,                         \
 		      "\t\t%u != %u",                                                              \
 		      _ll_id,                                                                      \
-		      source_pdu_emit_test_handler_fake.arg1_##_typ.ll_id);                        \
+		      source_pdu_emit_test_handler_fake.arg0_##_typ.ll_id);                        \
 	zassert_equal(_length,                                                                     \
-		      source_pdu_emit_test_handler_fake.arg1_##_typ.len,                           \
+		      source_pdu_emit_test_handler_fake.arg0_##_typ.len,                           \
 		      "\t\t%u != %u",                                                              \
 		      _length,                                                                     \
-		      source_pdu_emit_test_handler_fake.arg1_##_typ.len);                          \
+		      source_pdu_emit_test_handler_fake.arg0_##_typ.len);                          \
 	zassert_equal(bt_iso_handle(_handle),                                                      \
 		      source_pdu_emit_test_fake.arg1_##_typ,                                       \
 		      "\t\t%08x != %08x",                                                          \
