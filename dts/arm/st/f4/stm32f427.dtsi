@@ -91,17 +91,21 @@
 			sai1_a: sai1a@40015804 {
 				reg = <0x40015804 0x20>;
 				dmas = <&dma2 1 0 (STM32_DMA_16BITS | STM32_DMA_PRIORITY_HIGH) 0>;
-				#address-cells = <1>;
-				#size-cells = <0>;
 				status = "disabled";
+
+				sai1_a_mclk: mclk {
+					#clock-cells = <0>;
+				};
 			};
 
 			sai1_b: sai1b@40015824 {
 				reg = <0x40015824 0x20>;
 				dmas = <&dma2 5 0 (STM32_DMA_16BITS | STM32_DMA_PRIORITY_HIGH) 0>;
-				#address-cells = <1>;
-				#size-cells = <0>;
 				status = "disabled";
+
+				sai1_b_mclk: mclk {
+					#clock-cells = <0>;
+				};
 			};
 		};
 

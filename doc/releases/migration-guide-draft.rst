@@ -411,6 +411,11 @@ Boards
   The drivers report an enabled SCB without an enabled mode child, ``clocks`` or ``dmas`` on an
   SCB node, and a legacy compatible on an SCB with an enabled child at build time.
 
+* On :zephyr:board:`stm32n6570_dk`, the WM8904 MCLK is now read from the SAI1_A MCLK output instead
+  of a fixed 11.294117 MHz clock, so applications using the codec must enable
+  :kconfig:option:`CONFIG_I2S`. Call :c:func:`i2s_configure` on ``sai1_a`` before
+  :c:func:`audio_codec_configure`, otherwise the codec fails with ``-EAGAIN``.
+
 Device Drivers and Devicetree
 *****************************
 
@@ -860,6 +865,14 @@ I2S
   its value is ignored, so a board or application that set ``dma-names = "tx"`` or ``"rx"`` can
   remove it. The sub-block's ``dmas`` property must now hold exactly one DMA channel. Switching a
   sub-block to the other direction drops the blocks still queued for the previous one.
+
+* The kernel clock of the STM32 SAI is now chosen by the board instead of the SoC devicetree. The
+  SoC ``sai`` nodes only describe the bus clock (``sai_ck``), so boards and applications that
+  enable a SAI node must add the kernel clock (``sai_ker_ck``, and ``sai_b_ker_ck`` where the SAI
+  has a dedicated one for sub-block B) to its ``clocks`` and ``clock-names`` properties, for
+  example ``clocks = <&rcc STM32_CLOCK(APB2, 21)>, <&rcc STM32_SRC_PLLSAI1_P SAI1_SEL(0)>;``
+  and ``clock-names = "sai_ck", "sai_ker_ck";``.
+  The driver logs a warning when an enabled SAI has no kernel clock.
 
 I3C
 ===
