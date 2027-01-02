@@ -1280,6 +1280,11 @@ if(CONFIG_USERSPACE)
   if(CONFIG_PICOLIBC)
     set(LIBC_PART -l libc.a z_libc_partition)
   endif()
+  if("${COMPILER}" STREQUAL "clang" AND DEFINED LIBC_PART)
+    # compiler-rt keeps the soft-float rounding mode in its bss, and a user
+    # thread's floating-point arithmetic reads it
+    list(APPEND LIBC_PART -l libclang_rt.builtins.a z_libc_partition)
+  endif()
 
   add_custom_command(
     OUTPUT ${APP_SMEM_UNALIGNED_LD}
