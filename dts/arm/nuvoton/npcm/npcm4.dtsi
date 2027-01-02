@@ -39,6 +39,11 @@
 			i3c-prescaler = <1>; /* I3C_CLK runs at 96MHz */
 		};
 
+		qspi_fiu0: quad-fiu@40020000 {
+			/* Shared flash Direct Read Access window */
+			ranges = <0x0 0x70000000 0x10000000>;
+		};
+
 		pwm0: pwm@40080000 {
 			compatible = "nuvoton,npcm-pwm";
 			reg = <0x40080000 0x1000>;
