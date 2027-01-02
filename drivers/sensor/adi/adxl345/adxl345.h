@@ -66,6 +66,9 @@
 #define ADXL345_COMPLEMENT_MASK(x) GENMASK(15, (x))
 #define ADXL345_COMPLEMENT         0xfc00
 
+/* Two sample periods at the slowest supported rate (12.5 Hz), plus margin */
+#define ADXL345_DATA_RDY_TIMEOUT_MS 200
+
 #define ADXL345_MAX_FIFO_SIZE      32
 
 #define ADXL345_INT_ENABLE 0x2Eu
