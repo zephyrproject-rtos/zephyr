@@ -75,6 +75,13 @@ BUILD_ASSERT(((CONFIG_SPI_ESP32_DMA_BUF_SIZE % 4U) == 0U) &&
 /* Chunks this short on the wire end before their interrupt would be handled */
 #define SPI_ESP32_CHUNK_POLL_US 32U
 
+/* Longest chunk sent from the FIFO on a controller with DMA */
+#ifdef SOC_GDMA_SUPPORTED
+#define SPI_ESP32_FIFO_CHUNK_SIZE SOC_SPI_MAXIMUM_BUFFER_SIZE
+#else
+#define SPI_ESP32_FIFO_CHUNK_SIZE 0
+#endif
+
 #if CONFIG_PM
 static void spi_esp32_pm_policy_state_lock_get(const struct device *dev)
 {
@@ -239,10 +246,10 @@ static void spi_esp32_dma_tx_start(const struct device *dev, uint8_t *buf, size_
 /* Set up one hardware transaction and start it on the wire */
 static int IRAM_ATTR spi_esp32_transfer_bits_start(const struct device *dev, uint8_t *tx_buf,
 						   uint8_t *rx_buf, size_t bit_len,
-						   bool cs_keep_active)
+						   bool cs_keep_active, bool dma)
 {
 	struct spi_esp32_data *data = dev->data;
-	const struct spi_esp32_config *cfg = dev->config;
+	__maybe_unused const struct spi_esp32_config *cfg = dev->config;
 	spi_hal_context_t *hal = &data->hal;
 	spi_hal_dev_config_t *hal_dev = &data->dev_config;
 	spi_hal_trans_config_t *hal_trans = &data->trans_config;
@@ -272,7 +279,12 @@ static int IRAM_ATTR spi_esp32_transfer_bits_start(const struct device *dev, uin
 #if defined(SOC_GDMA_SUPPORTED)
 	int err;
 
-	if (cfg->dma_enabled && hal_trans->rcv_buffer) {
+	if (cfg->dma_enabled && !dma) {
+		spi_ll_dma_rx_enable(hal->hw, 0);
+		spi_ll_dma_tx_enable(hal->hw, 0);
+	}
+
+	if (dma && hal_trans->rcv_buffer) {
 		sys_cache_data_flush_and_invd_range(hal_trans->rcv_buffer, len_bytes);
 		err = spi_esp32_gdma_config(dev, SPI_DMA_RX, hal_trans->rcv_buffer, len_bytes);
 		if (err) {
@@ -280,7 +292,7 @@ static int IRAM_ATTR spi_esp32_transfer_bits_start(const struct device *dev, uin
 		}
 	}
 
-	if (cfg->dma_enabled && hal_trans->send_buffer) {
+	if (dma && hal_trans->send_buffer) {
 		sys_cache_data_flush_range(hal_trans->send_buffer, len_bytes);
 		err = spi_esp32_gdma_config(dev, SPI_DMA_TX, hal_trans->send_buffer, len_bytes);
 		if (err) {
@@ -288,7 +300,7 @@ static int IRAM_ATTR spi_esp32_transfer_bits_start(const struct device *dev, uin
 		}
 	}
 
-	if (cfg->dma_enabled && hal_trans->rcv_buffer) {
+	if (dma && hal_trans->rcv_buffer) {
 		spi_ll_dma_rx_fifo_reset(hal->hw);
 		spi_ll_infifo_full_clr(hal->hw);
 		spi_ll_dma_rx_enable(hal->hw, 1);
@@ -299,7 +311,7 @@ static int IRAM_ATTR spi_esp32_transfer_bits_start(const struct device *dev, uin
 		}
 	}
 
-	if (cfg->dma_enabled && hal_trans->send_buffer) {
+	if (dma && hal_trans->send_buffer) {
 		spi_ll_dma_tx_fifo_reset(hal->hw);
 		spi_ll_outfifo_empty_clr(hal->hw);
 		spi_ll_dma_tx_enable(hal->hw, 1);
@@ -313,7 +325,7 @@ static int IRAM_ATTR spi_esp32_transfer_bits_start(const struct device *dev, uin
 		}
 	}
 
-	if (cfg->dma_enabled) {
+	if (dma) {
 		/* Enable SDO/SDI data lines AFTER DMA is configured.
 		 * For full-duplex RX-only DMA, the caller allocates a zero-filled TX buffer.
 		 */
@@ -321,17 +333,17 @@ static int IRAM_ATTR spi_esp32_transfer_bits_start(const struct device *dev, uin
 					 hal_trans->rcv_buffer != NULL);
 	}
 
-	prepare_data = !cfg->dma_enabled;
+	prepare_data = !dma;
 #else /* !SOC_GDMA_SUPPORTED - ESP32/ESP32-S2 integrated SPI-DMA */
 	/*
 	 * For ESP32/ESP32-S2, DMA is integrated into the SPI peripheral.
 	 * Use spi_dma_ll_* functions to control it.
 	 */
-	if (cfg->dma_enabled && hal_trans->rcv_buffer) {
+	if (dma && hal_trans->rcv_buffer) {
 		spi_esp32_dma_rx_start(dev, hal_trans->rcv_buffer, len_bytes);
 	}
 #if defined(CONFIG_SOC_SERIES_ESP32)
-	else if (cfg->dma_enabled && !hal_dev->half_duplex) {
+	else if (dma && !hal_dev->half_duplex) {
 		/* ESP32: RX DMA channel must be running for TX-only full-duplex
 		 * transfers, otherwise DMA does not operate correctly.
 		 */
@@ -340,16 +352,16 @@ static int IRAM_ATTR spi_esp32_transfer_bits_start(const struct device *dev, uin
 	}
 #endif
 
-	if (cfg->dma_enabled && hal_trans->send_buffer) {
+	if (dma && hal_trans->send_buffer) {
 		spi_esp32_dma_tx_start(dev, hal_trans->send_buffer, len_bytes);
 	}
 
-	if (cfg->dma_enabled) {
+	if (dma) {
 		spi_hal_enable_data_line(hal->hw, hal_trans->send_buffer != NULL,
 					 hal_trans->rcv_buffer != NULL);
 	}
 
-	prepare_data = !cfg->dma_enabled;
+	prepare_data = !dma;
 #endif /* SOC_GDMA_SUPPORTED */
 
 	if (prepare_data) {
@@ -360,6 +372,8 @@ static int IRAM_ATTR spi_esp32_transfer_bits_start(const struct device *dev, uin
 						  (hal_trans->rcv_buffer != NULL)),
 					 hal_trans->rcv_buffer != NULL);
 	}
+
+	data->chunk_dma = dma;
 
 	/* send data */
 	spi_ll_master_select_cs(hal->hw, hal_dev->cs_pin_id);
@@ -372,11 +386,11 @@ static int IRAM_ATTR spi_esp32_transfer_bits_start(const struct device *dev, uin
 static void IRAM_ATTR spi_esp32_transfer_bits_end(const struct device *dev, uint8_t *rx_buf)
 {
 	struct spi_esp32_data *data = dev->data;
-	const struct spi_esp32_config *cfg = dev->config;
+	__maybe_unused const struct spi_esp32_config *cfg = dev->config;
 	spi_hal_trans_config_t *hal_trans = &data->trans_config;
 
 #if defined(SOC_GDMA_SUPPORTED)
-	if (cfg->dma_enabled) {
+	if (data->chunk_dma) {
 		if (hal_trans->rcv_buffer) {
 			dma_stop(cfg->dma_dev, cfg->dma_rx_ch);
 			/* Invalidate cache for the RX buffer so the CPU reads fresh
@@ -392,7 +406,7 @@ static void IRAM_ATTR spi_esp32_transfer_bits_end(const struct device *dev, uint
 	}
 #endif
 
-	if (!cfg->dma_enabled && (rx_buf != NULL)) {
+	if (!data->chunk_dma && (rx_buf != NULL)) {
 		/* read data */
 		spi_ll_read_buffer(data->hal.hw, rx_buf, hal_trans->rx_bitlen);
 	}
@@ -402,9 +416,11 @@ static int IRAM_ATTR spi_esp32_transfer_bits(const struct device *dev, uint8_t *
 					     uint8_t *rx_buf, size_t bit_len, bool cs_keep_active)
 {
 	struct spi_esp32_data *data = dev->data;
+	const struct spi_esp32_config *cfg = dev->config;
 	int err;
 
-	err = spi_esp32_transfer_bits_start(dev, tx_buf, rx_buf, bit_len, cs_keep_active);
+	err = spi_esp32_transfer_bits_start(dev, tx_buf, rx_buf, bit_len, cs_keep_active,
+					    cfg->dma_enabled);
 	if (err != 0) {
 		return err;
 	}
@@ -599,7 +615,7 @@ static int IRAM_ATTR spi_esp32_transfer_bitstream_start(const struct device *dev
 		spi_esp32_frames_to_bitstream(tx, ctx->tx_buf, frames, word_size, data->dfs, lsb);
 	}
 
-	err = spi_esp32_transfer_bits_start(dev, tx, rx, bit_len, cs_keep_active);
+	err = spi_esp32_transfer_bits_start(dev, tx, rx, bit_len, cs_keep_active, cfg->dma_enabled);
 	if (err != 0) {
 		return err;
 	}
@@ -749,6 +765,7 @@ static int IRAM_ATTR spi_esp32_transfer_start(const struct device *dev)
 	uint8_t *tx_temp = NULL;
 	uint8_t *tx = (uint8_t *)ctx->tx_buf;
 	size_t dma_len_rx = MIN(ctx->rx_len * data->dfs, SPI_DMA_MAX_BUFFER_SIZE);
+	bool dma = cfg->dma_enabled;
 	int err = 0;
 
 	if (packed && cfg->dma_enabled && (CONFIG_SPI_ESP32_DMA_BUF_SIZE == 0)) {
@@ -796,7 +813,12 @@ static int IRAM_ATTR spi_esp32_transfer_start(const struct device *dev)
 		return spi_esp32_transfer_bitstream_start(dev, transfer_len_frames, cs_keep_active);
 	}
 
-	if (cfg->dma_enabled) {
+	/* A chunk that fits in the FIFO is not worth a DMA setup */
+	if ((SPI_ESP32_FIFO_CHUNK_SIZE != 0) && (transfer_len_bytes <= SPI_ESP32_FIFO_CHUNK_SIZE)) {
+		dma = false;
+	}
+
+	if (dma) {
 		if (ctx->tx_buf && !esp_ptr_dma_capable((uint32_t *)&ctx->tx_buf[0])) {
 			tx = spi_esp32_tx_copy(dev, ctx->tx_buf, transfer_len_bytes);
 			if (tx == NULL) {
@@ -832,7 +854,7 @@ static int IRAM_ATTR spi_esp32_transfer_start(const struct device *dev)
 
 	err = spi_esp32_transfer_bits_start(dev, (tx_temp != NULL) ? tx_temp : tx,
 					    (rx_temp != NULL) ? rx_temp : ctx->rx_buf, bit_len,
-					    cs_keep_active);
+					    cs_keep_active, dma);
 	if (err != 0) {
 		goto free;
 	}
