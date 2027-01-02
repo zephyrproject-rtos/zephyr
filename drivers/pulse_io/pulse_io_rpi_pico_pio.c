@@ -5,7 +5,7 @@
  */
 
 /*
- * Pulse IO backend on a Raspberry Pi RP2040/RP2350 PIO state machine.
+ * Pulse IO backend on Raspberry Pi RP2040/RP2350 PIO state machines.
  *
  * One devicetree node is one channel (index 0), TX only, SYMBOL and CELL mode.
  * Every symbol (or every non-empty half of a cell) becomes one 32-bit word for
@@ -43,7 +43,9 @@
 
 LOG_MODULE_REGISTER(pulse_io_rpi_pico_pio, CONFIG_PULSE_IO_LOG_LEVEL);
 
-#define PULSE_IO_PIO_CHANNEL_HANDLE ((struct pulse_io_channel *)1)
+#define PULSE_IO_PIO_TX_HANDLE ((struct pulse_io_channel *)1)
+
+#define PIO_TX_CHANNEL 0U
 
 /*
  * Cycle accounting of the transmit program (see pio_tx below), all in PIO
@@ -86,14 +88,14 @@ LOG_MODULE_REGISTER(pulse_io_rpi_pico_pio, CONFIG_PULSE_IO_LOG_LEVEL);
  */
 RPI_PICO_PIO_DEFINE_PROGRAM(pio_tx, 0, 2, 0x6001, 0x603f, 0x0042);
 
-struct pio_tx_config {
+struct pio_config {
 	const struct device *piodev;
-	const struct device *dma_dev;
 	const struct pinctrl_dev_config *pcfg;
-	uint32_t *buf;
-	size_t buf_words;
-	uint32_t dma_channel;
-	uint8_t pin;
+	const struct device *tx_dma_dev;
+	uint32_t *tx_buf;
+	size_t tx_buf_words;
+	uint32_t tx_dma_channel;
+	uint8_t tx_pin;
 };
 
 struct pio_tx_data {
@@ -116,11 +118,15 @@ struct pio_tx_data {
 	size_t sm;
 };
 
-static bool channel_valid(const struct device *dev, struct pulse_io_channel *chan)
-{
-	struct pio_tx_data *data = dev->data;
+struct pio_data {
+	struct pio_tx_data tx;
+};
 
-	return (chan == PULSE_IO_PIO_CHANNEL_HANDLE) && (atomic_get(&data->in_use) != 0);
+static bool tx_channel_valid(const struct device *dev, struct pulse_io_channel *chan)
+{
+	struct pio_data *data = dev->data;
+
+	return (chan == PULSE_IO_PIO_TX_HANDLE) && (atomic_get(&data->tx.in_use) != 0);
 }
 
 static bool is_canceled(struct pio_tx_data *data)
@@ -133,23 +139,22 @@ static bool is_canceled(struct pio_tx_data *data)
 	return canceled;
 }
 
-static int dma_halt(const struct pio_tx_config *config)
+static int dma_halt(const struct device *dma_dev, uint32_t dma_channel)
 {
 	struct dma_status status;
 
-	(void)dma_stop(config->dma_dev, config->dma_channel);
+	(void)dma_stop(dma_dev, dma_channel);
 
 	/* dma_stop() only requests the abort; a busy channel ignores dma_start(). */
 	for (int i = 0; i < 1000; i++) {
-		if ((dma_get_status(config->dma_dev, config->dma_channel, &status) != 0) ||
-		    !status.busy) {
+		if ((dma_get_status(dma_dev, dma_channel, &status) != 0) || !status.busy) {
 			return 0;
 		}
 
 		k_busy_wait(1);
 	}
 
-	LOG_ERR("DMA channel %u is still busy 1 ms after dma_stop()", config->dma_channel);
+	LOG_ERR("DMA channel %u is still busy 1 ms after dma_stop()", dma_channel);
 
 	return -EIO;
 }
@@ -199,25 +204,26 @@ static int sm_reset(PIO pio, uint sm, uint offset, const pio_sm_config *sm_confi
  * Returns -EIO if the DMA channel did not stop (the rest is restored anyway)
  * or if the configuration was rejected (the state machine stays disabled).
  *
- * Caller holds data->lock.
+ * Caller holds the TX lock.
  */
 static int sm_restore_idle(const struct device *dev)
 {
-	const struct pio_tx_config *config = dev->config;
-	struct pio_tx_data *data = dev->data;
+	const struct pio_config *config = dev->config;
+	struct pio_data *data = dev->data;
+	struct pio_tx_data *tx = &data->tx;
 	PIO pio = pio_rpi_pico_get_pio(config->piodev);
 	int ret;
 
-	hw_clear_bits(&pio->ctrl, 1U << data->sm);
-	ret = dma_halt(config);
+	hw_clear_bits(&pio->ctrl, 1U << tx->sm);
+	ret = dma_halt(config->tx_dma_dev, config->tx_dma_channel);
 
-	pio_sm_set_pins_with_mask64(pio, data->sm, data->idle_high ? BIT64(config->pin) : 0U,
-				    BIT64(config->pin));
-	if (sm_reset(pio, data->sm, data->offset, &data->sm_config) != PICO_OK) {
+	pio_sm_set_pins_with_mask64(pio, tx->sm, tx->idle_high ? BIT64(config->tx_pin) : 0U,
+				    BIT64(config->tx_pin));
+	if (sm_reset(pio, tx->sm, tx->offset, &tx->sm_config) != PICO_OK) {
 		return -EIO;
 	}
 
-	hw_set_bits(&pio->ctrl, 1U << data->sm);
+	hw_set_bits(&pio->ctrl, 1U << tx->sm);
 
 	return ret;
 }
@@ -234,13 +240,14 @@ static int sm_restore_idle(const struct device *dev)
  */
 static void sm_force_idle(const struct device *dev)
 {
-	const struct pio_tx_config *config = dev->config;
-	struct pio_tx_data *data = dev->data;
+	const struct pio_config *config = dev->config;
+	struct pio_data *data = dev->data;
+	struct pio_tx_data *tx = &data->tx;
 	PIO pio = pio_rpi_pico_get_pio(config->piodev);
 
-	hw_clear_bits(&pio->ctrl, 1U << data->sm);
-	pio_sm_set_pins_with_mask64(pio, data->sm, data->idle_high ? BIT64(config->pin) : 0U,
-				    BIT64(config->pin));
+	hw_clear_bits(&pio->ctrl, 1U << tx->sm);
+	pio_sm_set_pins_with_mask64(pio, tx->sm, tx->idle_high ? BIT64(config->tx_pin) : 0U,
+				    BIT64(config->tx_pin));
 }
 
 /*
@@ -250,16 +257,17 @@ static void sm_force_idle(const struct device *dev)
  */
 static void cancel_transmit(const struct device *dev)
 {
-	struct pio_tx_data *data = dev->data;
-	k_spinlock_key_t key = k_spin_lock(&data->run_lock);
+	struct pio_data *data = dev->data;
+	struct pio_tx_data *tx = &data->tx;
+	k_spinlock_key_t key = k_spin_lock(&tx->run_lock);
 
-	if (data->running) {
-		data->canceled = true;
+	if (tx->running) {
+		tx->canceled = true;
 		sm_force_idle(dev);
-		k_sem_give(&data->done);
+		k_sem_give(&tx->done);
 	}
 
-	k_spin_unlock(&data->run_lock, key);
+	k_spin_unlock(&tx->run_lock, key);
 }
 
 /* The frame is over when the FIFO is empty and the program waits in "out pins". */
@@ -288,18 +296,18 @@ static void pio_tx_dma_callback(const struct device *dma_dev, void *user_data, u
 				int status)
 {
 	const struct device *dev = user_data;
-	struct pio_tx_data *data = dev->data;
+	struct pio_data *data = dev->data;
 
 	ARG_UNUSED(dma_dev);
 	ARG_UNUSED(channel);
 
-	data->dma_status = status;
-	k_sem_give(&data->done);
+	data->tx.dma_status = status;
+	k_sem_give(&data->tx.done);
 }
 
-static int pio_tx_get_capabilities(const struct device *dev, struct pulse_io_caps *caps)
+static int pio_get_capabilities(const struct device *dev, struct pulse_io_caps *caps)
 {
-	const struct pio_tx_config *config = dev->config;
+	const struct pio_config *config = dev->config;
 	uint32_t clk_hz = clock_get_hz(clk_sys);
 
 	/*
@@ -314,14 +322,14 @@ static int pio_tx_get_capabilities(const struct device *dev, struct pulse_io_cap
 	 */
 	*caps = (struct pulse_io_caps){
 		.tx_min_chunk_symbols = PIO_TX_FIFO_DEPTH,
-		.tx_max_streaming = (config->buf_words - 1U) / 2U,
+		.tx_max_streaming = (config->tx_buf_words - 1U) / 2U,
 		.modes = PULSE_IO_MODE_SYMBOL | PULSE_IO_MODE_CELL,
 		.min_tick_ns = DIV_ROUND_UP(NSEC_PER_SEC, clk_hz),
 		.max_tick_ns = NSEC_PER_SEC,
 		.max_duration_ticks = PIO_TX_MAX_COUNT,
 		.cell_duty_bits = 16,
 		.tx_loop_max = 0,
-		.tx_channel_mask = BIT(0),
+		.tx_channel_mask = BIT(PIO_TX_CHANNEL),
 		.num_channels = 1,
 		.supports_tx = true,
 	};
@@ -329,41 +337,41 @@ static int pio_tx_get_capabilities(const struct device *dev, struct pulse_io_cap
 	return 0;
 }
 
-static int pio_tx_channel_get(const struct device *dev, uint8_t channel_idx,
-			      struct pulse_io_channel **chan)
+static int pio_channel_get(const struct device *dev, uint8_t channel_idx,
+			   struct pulse_io_channel **chan)
 {
-	struct pio_tx_data *data = dev->data;
+	struct pio_data *data = dev->data;
 
-	if (channel_idx != 0U) {
-		return -ENODEV;
+	if (channel_idx == PIO_TX_CHANNEL) {
+		if (!atomic_cas(&data->tx.in_use, 0, 1)) {
+			return -EBUSY;
+		}
+
+		*chan = PULSE_IO_PIO_TX_HANDLE;
+
+		return 0;
 	}
 
-	if (!atomic_cas(&data->in_use, 0, 1)) {
-		return -EBUSY;
-	}
-
-	*chan = PULSE_IO_PIO_CHANNEL_HANDLE;
-
-	return 0;
+	return -ENODEV;
 }
 
-static int pio_tx_channel_release(const struct device *dev, struct pulse_io_channel *chan)
+static int pio_channel_release(const struct device *dev, struct pulse_io_channel *chan)
 {
-	struct pio_tx_data *data = dev->data;
+	struct pio_data *data = dev->data;
 
-	if (!channel_valid(dev, chan)) {
-		return -EINVAL;
+	if (tx_channel_valid(dev, chan)) {
+		cancel_transmit(dev);
+
+		k_mutex_lock(&data->tx.lock, K_FOREVER);
+		data->tx.configured = false;
+		k_mutex_unlock(&data->tx.lock);
+
+		atomic_set(&data->tx.in_use, 0);
+
+		return 0;
 	}
 
-	cancel_transmit(dev);
-
-	k_mutex_lock(&data->lock, K_FOREVER);
-	data->configured = false;
-	k_mutex_unlock(&data->lock);
-
-	atomic_set(&data->in_use, 0);
-
-	return 0;
+	return -EINVAL;
 }
 
 /*
@@ -389,17 +397,13 @@ static bool cycles_to_count(uint64_t cycles, uint32_t *count)
 	return true;
 }
 
-static int pio_tx_channel_configure(const struct device *dev, struct pulse_io_channel *chan,
-				    const struct pulse_io_config *cfg)
+static int pio_tx_channel_configure(const struct device *dev, const struct pulse_io_config *cfg)
 {
-	struct pio_tx_data *data = dev->data;
+	struct pio_data *data = dev->data;
+	struct pio_tx_data *tx = &data->tx;
 	uint32_t clk_hz = clock_get_hz(clk_sys);
 	uint64_t period_cycles;
 	int ret;
-
-	if (!channel_valid(dev, chan)) {
-		return -EINVAL;
-	}
 
 	if (((cfg->mode != PULSE_IO_MODE_SYMBOL) && (cfg->mode != PULSE_IO_MODE_CELL)) ||
 	    (cfg->dir != PULSE_IO_DIR_TX) || cfg->carrier_en) {
@@ -412,29 +416,43 @@ static int pio_tx_channel_configure(const struct device *dev, struct pulse_io_ch
 		return -EINVAL;
 	}
 
-	k_mutex_lock(&data->lock, K_FOREVER);
+	k_mutex_lock(&tx->lock, K_FOREVER);
 
 	period_cycles = ticks_to_cycles(cfg->cell_period_ticks, clk_hz, cfg->resolution_hz);
 
 	if ((cfg->mode == PULSE_IO_MODE_CELL) &&
 	    ((period_cycles < PIO_TX_OVERHEAD_CYCLES) || (period_cycles > PIO_TX_MAX_COUNT))) {
 		LOG_ERR("cell period of %u ticks is out of range", cfg->cell_period_ticks);
-		k_mutex_unlock(&data->lock);
+		k_mutex_unlock(&tx->lock);
 		return -EINVAL;
 	}
 
-	data->resolution_hz = cfg->resolution_hz;
-	data->clk_hz = clk_hz;
-	data->period_cycles = (uint32_t)period_cycles;
-	data->cell_mode = (cfg->mode == PULSE_IO_MODE_CELL);
-	data->cell_period = cfg->cell_period_ticks;
-	data->idle_high = cfg->idle_high;
+	tx->resolution_hz = cfg->resolution_hz;
+	tx->clk_hz = clk_hz;
+	tx->period_cycles = (uint32_t)period_cycles;
+	tx->cell_mode = (cfg->mode == PULSE_IO_MODE_CELL);
+	tx->cell_period = cfg->cell_period_ticks;
+	tx->idle_high = cfg->idle_high;
 	ret = sm_restore_idle(dev);
-	data->configured = (ret == 0);
+	tx->configured = (ret == 0);
 
-	k_mutex_unlock(&data->lock);
+	k_mutex_unlock(&tx->lock);
 
 	return ret;
+}
+
+static int pio_channel_configure(const struct device *dev, struct pulse_io_channel *chan,
+				 const struct pulse_io_config *cfg)
+{
+	if (cfg == NULL) {
+		return -EINVAL;
+	}
+
+	if (tx_channel_valid(dev, chan)) {
+		return pio_tx_channel_configure(dev, cfg);
+	}
+
+	return -EINVAL;
 }
 
 /* word = (count << 1) | level */
@@ -510,11 +528,12 @@ static int cells_to_words(const struct pio_tx_data *data, uint32_t *buf,
 	return 0;
 }
 
-static int pio_tx_transmit_sync(const struct device *dev, struct pulse_io_channel *chan,
-				const struct pulse_io_tx_req *req, k_timeout_t timeout)
+static int pio_transmit_sync(const struct device *dev, struct pulse_io_channel *chan,
+			     const struct pulse_io_tx_req *req, k_timeout_t timeout)
 {
-	const struct pio_tx_config *config = dev->config;
-	struct pio_tx_data *data = dev->data;
+	const struct pio_config *config = dev->config;
+	struct pio_data *pdata = dev->data;
+	struct pio_tx_data *data = &pdata->tx;
 	PIO pio = pio_rpi_pico_get_pio(config->piodev);
 	k_timepoint_t deadline;
 	k_spinlock_key_t key;
@@ -523,7 +542,7 @@ static int pio_tx_transmit_sync(const struct device *dev, struct pulse_io_channe
 	bool canceled;
 	int ret;
 
-	if (!channel_valid(dev, chan)) {
+	if (!tx_channel_valid(dev, chan)) {
 		return -EINVAL;
 	}
 
@@ -558,19 +577,19 @@ static int pio_tx_transmit_sync(const struct device *dev, struct pulse_io_channe
 	 */
 	if (data->cell_mode) {
 		/* Worst case two words per cell (high and low half), plus the terminator. */
-		if (req->count > (config->buf_words - 1U) / 2U) {
+		if (req->count > (config->tx_buf_words - 1U) / 2U) {
 			ret = -ENOMEM;
 			goto out;
 		}
 
-		ret = cells_to_words(data, config->buf, req->cells, req->count, &words);
+		ret = cells_to_words(data, config->tx_buf, req->cells, req->count, &words);
 	} else {
-		if (req->count > (config->buf_words - 1U)) {
+		if (req->count > (config->tx_buf_words - 1U)) {
 			ret = -ENOMEM;
 			goto out;
 		}
 
-		ret = symbols_to_words(data, config->buf, req->symbols, req->count, &words);
+		ret = symbols_to_words(data, config->tx_buf, req->symbols, req->count, &words);
 	}
 
 	if (ret != 0) {
@@ -578,10 +597,10 @@ static int pio_tx_transmit_sync(const struct device *dev, struct pulse_io_channe
 	}
 
 	/* The terminator parks the line at idle if the FIFO runs dry. */
-	config->buf[words++] = data->idle_high ? 1U : 0U;
+	config->tx_buf[words++] = data->idle_high ? 1U : 0U;
 
 	struct dma_block_config block = {
-		.source_address = (uintptr_t)config->buf,
+		.source_address = (uintptr_t)config->tx_buf,
 		.dest_address = (uintptr_t)&pio->txf[data->sm],
 		.block_size = words * sizeof(uint32_t),
 		.source_addr_adj = DMA_ADDR_ADJ_INCREMENT,
@@ -600,7 +619,7 @@ static int pio_tx_transmit_sync(const struct device *dev, struct pulse_io_channe
 		.dma_callback = pio_tx_dma_callback,
 	};
 
-	ret = dma_config(config->dma_dev, config->dma_channel, &dma_cfg);
+	ret = dma_config(config->tx_dma_dev, config->tx_dma_channel, &dma_cfg);
 	if (ret < 0) {
 		LOG_ERR("dma_config failed: %d", ret);
 		goto out;
@@ -614,7 +633,7 @@ static int pio_tx_transmit_sync(const struct device *dev, struct pulse_io_channe
 	data->canceled = false;
 	k_spin_unlock(&data->run_lock, key);
 
-	ret = dma_start(config->dma_dev, config->dma_channel);
+	ret = dma_start(config->tx_dma_dev, config->tx_dma_channel);
 	if (ret < 0) {
 		LOG_ERR("dma_start failed: %d", ret);
 		goto finish;
@@ -694,9 +713,8 @@ out:
 	return ret;
 }
 
-static int pio_tx_receive_sync(const struct device *dev, struct pulse_io_channel *chan,
-			       const struct pulse_io_rx_req *req, size_t *count,
-			       k_timeout_t timeout)
+static int pio_receive_sync(const struct device *dev, struct pulse_io_channel *chan,
+			    const struct pulse_io_rx_req *req, size_t *count, k_timeout_t timeout)
 {
 	ARG_UNUSED(dev);
 	ARG_UNUSED(chan);
@@ -707,42 +725,43 @@ static int pio_tx_receive_sync(const struct device *dev, struct pulse_io_channel
 	return -ENOTSUP;
 }
 
-static int pio_tx_stop(const struct device *dev, struct pulse_io_channel *chan)
+static int pio_stop(const struct device *dev, struct pulse_io_channel *chan)
 {
-	if (!channel_valid(dev, chan)) {
-		return -EINVAL;
+	if (tx_channel_valid(dev, chan)) {
+		cancel_transmit(dev);
+
+		return 0;
 	}
 
-	cancel_transmit(dev);
-
-	return 0;
+	return -EINVAL;
 }
 
-static DEVICE_API(pulse_io, pio_tx_api) = {
-	.get_capabilities = pio_tx_get_capabilities,
-	.channel_get = pio_tx_channel_get,
-	.channel_release = pio_tx_channel_release,
-	.channel_configure = pio_tx_channel_configure,
-	.transmit_sync = pio_tx_transmit_sync,
-	.receive_sync = pio_tx_receive_sync,
-	.stop = pio_tx_stop,
+static DEVICE_API(pulse_io, pio_api) = {
+	.get_capabilities = pio_get_capabilities,
+	.channel_get = pio_channel_get,
+	.channel_release = pio_channel_release,
+	.channel_configure = pio_channel_configure,
+	.transmit_sync = pio_transmit_sync,
+	.receive_sync = pio_receive_sync,
+	.stop = pio_stop,
 };
 
-static int pio_tx_init(const struct device *dev)
+static int pio_init(const struct device *dev)
 {
-	const struct pio_tx_config *config = dev->config;
-	struct pio_tx_data *data = dev->data;
+	const struct pio_config *config = dev->config;
+	struct pio_data *data = dev->data;
+	struct pio_tx_data *tx = &data->tx;
 	PIO pio;
 	size_t sm;
 	int ret;
 
-	if (!device_is_ready(config->piodev) || !device_is_ready(config->dma_dev)) {
+	if (!device_is_ready(config->piodev) || !device_is_ready(config->tx_dma_dev)) {
 		LOG_ERR("%s: PIO or DMA device not ready", dev->name);
 		return -ENODEV;
 	}
 
-	k_mutex_init(&data->lock);
-	k_sem_init(&data->done, 0, 1);
+	k_mutex_init(&tx->lock);
+	k_sem_init(&tx->done, 0, 1);
 
 	pio = pio_rpi_pico_get_pio(config->piodev);
 
@@ -758,39 +777,43 @@ static int pio_tx_init(const struct device *dev)
 		return -EBUSY;
 	}
 
-	data->sm = sm;
-	data->offset = pio_add_program(pio, RPI_PICO_PIO_GET_PROGRAM(pio_tx));
+	tx->sm = sm;
+	tx->offset = pio_add_program(pio, RPI_PICO_PIO_GET_PROGRAM(pio_tx));
 
-	data->sm_config = pio_get_default_sm_config();
-	sm_config_set_out_pins(&data->sm_config, config->pin, 1);
+	tx->sm_config = pio_get_default_sm_config();
+	sm_config_set_out_pins(&tx->sm_config, config->tx_pin, 1);
 	/* Shift right (LSB first), autopull, 32 bit threshold. */
-	sm_config_set_out_shift(&data->sm_config, true, true, 32);
-	sm_config_set_fifo_join(&data->sm_config, PIO_FIFO_JOIN_TX);
-	sm_config_set_clkdiv_int_frac(&data->sm_config, 1, 0);
-	sm_config_set_wrap(&data->sm_config, data->offset + RPI_PICO_PIO_GET_WRAP_TARGET(pio_tx),
-			   data->offset + RPI_PICO_PIO_GET_WRAP(pio_tx));
+	sm_config_set_out_shift(&tx->sm_config, true, true, 32);
+	sm_config_set_fifo_join(&tx->sm_config, PIO_FIFO_JOIN_TX);
+	sm_config_set_clkdiv_int_frac(&tx->sm_config, 1, 0);
+	sm_config_set_wrap(&tx->sm_config, tx->offset + RPI_PICO_PIO_GET_WRAP_TARGET(pio_tx),
+			   tx->offset + RPI_PICO_PIO_GET_WRAP(pio_tx));
 
 	ret = pinctrl_apply_state(config->pcfg, PINCTRL_STATE_DEFAULT);
 	if (ret < 0) {
-		pio_remove_program(pio, RPI_PICO_PIO_GET_PROGRAM(pio_tx), data->offset);
-		pio_sm_unclaim(pio, sm);
-		return ret;
+		goto free_tx;
 	}
 
 	/* Level first, then the direction, so the pin never drives a stale level. */
-	data->idle_high = false;
-	pio_sm_set_pins_with_mask64(pio, data->sm, 0U, BIT64(config->pin));
-	pio_sm_set_pindirs_with_mask64(pio, data->sm, BIT64(config->pin), BIT64(config->pin));
-	hw_clear_bits(&pio->ctrl, 1U << data->sm);
-	if (sm_reset(pio, data->sm, data->offset, &data->sm_config) != PICO_OK) {
+	tx->idle_high = false;
+	pio_sm_set_pins_with_mask64(pio, tx->sm, 0U, BIT64(config->tx_pin));
+	pio_sm_set_pindirs_with_mask64(pio, tx->sm, BIT64(config->tx_pin), BIT64(config->tx_pin));
+	hw_clear_bits(&pio->ctrl, 1U << tx->sm);
+	if (sm_reset(pio, tx->sm, tx->offset, &tx->sm_config) != PICO_OK) {
 		LOG_ERR("%s: invalid state machine configuration", dev->name);
-		pio_remove_program(pio, RPI_PICO_PIO_GET_PROGRAM(pio_tx), data->offset);
-		pio_sm_unclaim(pio, data->sm);
-		return -EINVAL;
+		ret = -EINVAL;
+		goto free_tx;
 	}
-	hw_set_bits(&pio->ctrl, 1U << data->sm);
+
+	hw_set_bits(&pio->ctrl, 1U << tx->sm);
 
 	return 0;
+
+free_tx:
+	pio_remove_program(pio, RPI_PICO_PIO_GET_PROGRAM(pio_tx), tx->offset);
+	pio_sm_unclaim(pio, tx->sm);
+
+	return ret;
 }
 
 #define PULSE_IO_PIO_DEFINE(inst)                                                                  \
@@ -799,17 +822,17 @@ static int pio_tx_init(const struct device *dev)
 		     "the DMA controller named by dmas must be enabled");                          \
 	PINCTRL_DT_INST_DEFINE(inst);                                                              \
 	static uint32_t pio_tx_buf_##inst[CONFIG_PULSE_IO_RPI_PICO_PIO_BUF_WORDS];                 \
-	static const struct pio_tx_config pio_tx_config_##inst = {                                 \
+	static const struct pio_config pio_config_##inst = {                                       \
 		.piodev = DEVICE_DT_GET(DT_INST_PARENT(inst)),                                     \
-		.dma_dev = DEVICE_DT_GET(DT_DMAS_CTLR_BY_NAME(DT_DRV_INST(inst), tx)),             \
 		.pcfg = PINCTRL_DT_INST_DEV_CONFIG_GET(inst),                                      \
-		.buf = pio_tx_buf_##inst,                                                          \
-		.buf_words = CONFIG_PULSE_IO_RPI_PICO_PIO_BUF_WORDS,                               \
-		.dma_channel = DT_INST_DMAS_CELL_BY_NAME(inst, tx, channel),                       \
-		.pin = DT_INST_RPI_PICO_PIO_PIN_BY_NAME(inst, default, 0, pulse_pins, 0),          \
+		.tx_dma_dev = DEVICE_DT_GET(DT_DMAS_CTLR_BY_NAME(DT_DRV_INST(inst), tx)),          \
+		.tx_buf = pio_tx_buf_##inst,                                                       \
+		.tx_buf_words = CONFIG_PULSE_IO_RPI_PICO_PIO_BUF_WORDS,                            \
+		.tx_dma_channel = DT_INST_DMAS_CELL_BY_NAME(inst, tx, channel),                    \
+		.tx_pin = DT_INST_RPI_PICO_PIO_PIN_BY_NAME(inst, default, 0, pulse_pins, 0),       \
 	};                                                                                         \
-	static struct pio_tx_data pio_tx_data_##inst;                                              \
-	DEVICE_DT_INST_DEFINE(inst, pio_tx_init, NULL, &pio_tx_data_##inst, &pio_tx_config_##inst, \
-			      POST_KERNEL, CONFIG_PULSE_IO_INIT_PRIORITY, &pio_tx_api);
+	static struct pio_data pio_data_##inst;                                                    \
+	DEVICE_DT_INST_DEFINE(inst, pio_init, NULL, &pio_data_##inst, &pio_config_##inst,          \
+			      POST_KERNEL, CONFIG_PULSE_IO_INIT_PRIORITY, &pio_api);
 
 DT_INST_FOREACH_STATUS_OKAY(PULSE_IO_PIO_DEFINE)
