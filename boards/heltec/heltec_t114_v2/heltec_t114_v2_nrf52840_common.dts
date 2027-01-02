@@ -126,7 +126,7 @@
 			ram-param = [00 f0];
 			rgb-param = [cd 08 14];
 			mipi-mode = "MIPI_DBI_MODE_SPI_4WIRE";
-			pixel-format = "rgb565";
+			pixel-format = "rgb565x";
 			status = "okay";
 		};
 	};
