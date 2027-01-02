@@ -14,7 +14,6 @@
  * For single-word signalling, channel IDs correspond directly to hardware channels.
  */
 
-#include "zephyr/sys/util_macro.h"
 #define DT_DRV_COMPAT arm_mhuv2
 
 #include <zephyr/drivers/mbox.h>
@@ -81,11 +80,17 @@ struct mhuv2_send_reg {
 	volatile const uint32_t int_access_stat;
 	volatile uint32_t int_access_clr;
 	volatile uint32_t int_access_en;
+	uint32_t reserved1;
+	volatile const uint32_t chcomb_int_st[4];
+	uint32_t reserved2[6];
+	volatile const uint32_t iidr;
+	volatile const uint32_t aidr;
 };
 
 BUILD_ASSERT(offsetof(struct mhuv2_send_reg, msg_no_cap) == 0xF80);
 BUILD_ASSERT(offsetof(struct mhuv2_send_reg, access_request) == 0xF88);
 BUILD_ASSERT(offsetof(struct mhuv2_send_reg, access_ready) == 0xF8C);
+BUILD_ASSERT(offsetof(struct mhuv2_send_reg, aidr) == 0xFCC);
 
 /** @brief MBX (Mailbox / receiver) per-channel registers, 0x20 bytes each. */
 struct mhuv2_recv_channel_reg {
@@ -125,6 +130,7 @@ struct mhuv2_config {
 	DEVICE_MMIO_NAMED_ROM(send);
 	DEVICE_MMIO_NAMED_ROM(recv);
 	void (*irq_config)(const struct device *dev);
+	bool tx_irq_connected;
 };
 
 /** @brief Mutable per-instance runtime data. */
@@ -190,7 +196,7 @@ static void mhuv2_rx_isr(const struct device *dev)
 				stat &= ~BIT(slot);
 			}
 		} else {
-			if (data->cb[ch] != NULL) {
+			if ((stat != 0) && (data->cb[ch] != NULL)) {
 				msg.data = &stat;
 				msg.size = sizeof(stat);
 				data->cb[ch](dev, ch, data->user_data[ch], &msg);
@@ -218,7 +224,7 @@ static void mhuv2_tx_isr(const struct device *dev)
 	for (uint32_t ch = 0; ch < data->num_channels; ch++) {
 		volatile struct mhuv2_send_channel_reg *send_ch = &send->channel[ch];
 
-		if (send_ch->int_stat & MHU2_CH_CLR) {
+		if ((send_ch->int_stat & MHU2_CH_CLR) != 0) {
 			send_ch->int_clr = MHU2_CH_CLR;
 			k_sem_give(data->tx_signalled);
 		}
@@ -231,7 +237,8 @@ static void mhuv2_tx_isr(const struct device *dev)
  *
  * @param[in] dev MHUv2 device instance.
  *
- * @return Total doorbells (hw_channels * 32).
+ * @return Total doorbells (hw_channels * 32) (doorbell mode)
+ * @return Total hardware channels (single-word mode)
  */
 static uint32_t mhuv2_max_channels_get(const struct device *dev)
 {
@@ -242,12 +249,12 @@ static uint32_t mhuv2_max_channels_get(const struct device *dev)
 }
 
 /**
- * @brief Send a doorbell to the remote processor.
+ * @brief Send a doorbell or single-word message to the remote processor.
  *
  * Performs the ACCESS_REQUEST / ACCESS_READY handshake, verifies the previous
  * doorbell on this slot has been consumed, writes STAT_SET, and releases access.
- * If @p msg is non-NULL, it is sent as a single-word payload, instead of
- * using the doorbell protocol.
+ * If `CONFIG_MBOX_MHUV2_PROTO_SINGLE_WORD` is enabled, it is sent as a single-word
+ * payload, instead of using the doorbell protocol.
  *
  * @param[in] dev        MHUv2 device instance.
  * @param[in] channel_id Flattened doorbell ID (hw_channel * 32 + slot).
@@ -266,6 +273,7 @@ static uint32_t mhuv2_max_channels_get(const struct device *dev)
 static int mhuv2_send(const struct device *dev, mbox_channel_id_t channel_id,
 		      const struct mbox_msg *msg)
 {
+	const struct mhuv2_config *config = dev->config;
 	struct mhuv2_data *data = dev->data;
 	uint32_t ch;
 	uint32_t stat_mask;
@@ -286,9 +294,13 @@ static int mhuv2_send(const struct device *dev, mbox_channel_id_t channel_id,
 	if (IS_ENABLED(CONFIG_MBOX_MHUV2_PROTO_DOORBELL) && msg != NULL) {
 		return -EMSGSIZE;
 	}
-	if (IS_ENABLED(CONFIG_MBOX_MHUV2_PROTO_SINGLE_WORD) && msg != NULL &&
-	    msg->size > sizeof(uint32_t)) {
-		return -EMSGSIZE;
+	if (IS_ENABLED(CONFIG_MBOX_MHUV2_PROTO_SINGLE_WORD)) {
+		if (msg == NULL || msg->data == NULL) {
+			return -EINVAL;
+		}
+		if (msg->size != sizeof(uint32_t)) {
+			return -EMSGSIZE;
+		}
 	}
 
 	if (!atomic_cas(&data->send_busy, 0, 1)) {
@@ -311,29 +323,40 @@ static int mhuv2_send(const struct device *dev, mbox_channel_id_t channel_id,
 		goto out;
 	}
 
-	if (IS_ENABLED(CONFIG_MBOX_MHUV2_PROTO_SINGLE_WORD) && msg != NULL) {
-		send->channel[ch].stat_set = *(uint32_t *)msg->data;
-		/* Wait for host to ACK the message by clearing the corresponding STAT reg */
-		if (k_can_yield() && MHU2_SEND_INTERRUPT_ENABLED) {
+	if (IS_ENABLED(CONFIG_MBOX_MHUV2_PROTO_SINGLE_WORD)) {
+		uint32_t send_data;
+		uint32_t arch_minor = send->aidr & MHU2_AIDR_ARCH_MINOR_MASK;
+
+		memcpy(&send_data, msg->data, sizeof(uint32_t));
+		if (send_data == 0) {
+			/* 0 valued data won't trigger the MHU ISR on the remote side */
+			ret = -EINVAL;
+			goto out;
+		}
+		if (k_can_yield() && config->tx_irq_connected && arch_minor >= 1) {
+			k_sem_reset(data->tx_signalled);
 			/* Wait for event on this channel */
 			send->int_access_en = MHU2_INT_EN_CHCOMB;
+			send->channel[ch].int_clr = MHU2_CH_CLR;
 			send->channel[ch].int_en = MHU2_CH_CLR;
+			/* Send message after enabling interrupts */
+			send->channel[ch].stat_set = send_data;
 			if (k_sem_take(data->tx_signalled,
 			    K_USEC(MHU2_STAT_CLEAR_TIMEOUT_US)) != 0) {
 				LOG_ERR("STAT_CLEAR timeout on channel %u", channel_id);
 				ret = -ETIMEDOUT;
 				goto out;
 			}
+		} else {
+			send->channel[ch].stat_set = send_data;
 		}
+		/* Wait for host to ACK the message by clearing the corresponding STAT reg */
 		if (!WAIT_FOR((send->channel[ch].stat) == 0, MHU2_STAT_CLEAR_TIMEOUT_US,
 			      k_busy_wait(1))) {
 			LOG_ERR("STAT_CLEAR timeout on channel %u", channel_id);
 			ret = -ETIMEDOUT;
 			goto out;
 		}
-		/* Clear interrupt enable */
-		send->int_access_en = 0;
-		send->channel[ch].int_en = 0;
 	} else {
 		send->channel[ch].stat_set = stat_mask;
 	}
@@ -519,7 +542,7 @@ static DEVICE_API(mbox, mhuv2_driver_api) = {
 		    0);                                                         \
 	irq_enable(DT_INST_IRQN(inst));
 
-/* Connects a the MHUv2 interrupt on the RX side */
+/* Connects a singular MHUv2 interrupt on the RX side */
 #define MHUV2_RECV_IRQ_CONNECT(inst)                                            \
 	IRQ_CONNECT(DT_INST_IRQN_BY_NAME(inst, recv),                           \
 		    DT_INST_IRQ_BY_NAME(inst, recv, priority),                  \
@@ -551,6 +574,7 @@ static const struct mhuv2_config mhuv2_cfg_##n = {				\
 	DEVICE_MMIO_NAMED_ROM_INIT_BY_NAME(send, DT_DRV_INST(n)),		\
 	DEVICE_MMIO_NAMED_ROM_INIT_BY_NAME(recv, DT_DRV_INST(n)),		\
 	.irq_config = mhuv2_irq_config_##n,					\
+	.tx_irq_connected = DT_INST_IRQ_HAS_NAME(n, send),                      \
 };										\
 										\
 K_SEM_DEFINE(mhuv2_tx_sem_##n, 0, 1);                                           \
