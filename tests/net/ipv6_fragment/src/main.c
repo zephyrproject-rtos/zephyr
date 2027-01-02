@@ -1977,6 +1977,7 @@ ZTEST(net_ipv6_fragment, test_send_ipv6_fragment)
 	size_t total_len;
 	int i, ret;
 
+	frag_count = 0;
 	test_type = IPV6_SMALL_HBHO_FRAG;
 	pkt_data_len = 0U;
 
@@ -2338,8 +2339,8 @@ static struct net_pkt *build_reass_fragment(const uint8_t *tmpl, size_t tmpl_len
 	struct net_pkt *pkt;
 	int ret;
 
-	pkt = net_pkt_alloc_with_buffer(iface1, tmpl_len + payload_len,
-					NET_AF_UNSPEC, 0, ALLOC_TIMEOUT);
+	pkt = net_pkt_rx_alloc_with_buffer(iface1, tmpl_len + payload_len, NET_AF_UNSPEC, 0,
+					   ALLOC_TIMEOUT);
 	zassert_not_null(pkt, "packet");
 
 	net_pkt_set_family(pkt, NET_AF_INET6);
@@ -2515,6 +2516,54 @@ ZTEST(net_ipv6_fragment, test_recv_ipv6_fragment_hbh)
 	test_recv_hbh_len = 0U;
 }
 
+/* Records the timer of the only active reassembly slot. */
+static void reassembly_timer_cb(struct net_ipv6_reassembly *reassembly, void *data)
+{
+	struct k_work_delayable **timer = data;
+
+	*timer = &reassembly->timer;
+}
+
+ZTEST(net_ipv6_fragment, test_reassembly_timeout_recovery)
+{
+	struct k_work_delayable *timer = NULL;
+	struct k_work_sync sync;
+	struct net_ipv6_hdr hdr;
+	struct net_buf_pool *rx_data;
+	struct k_mem_slab *rx;
+	struct net_pkt *pkt;
+	uint32_t free_pkts;
+	size_t free_bufs;
+	uint8_t data = 0U;
+
+	net_pkt_get_info(&rx, NULL, &rx_data, NULL);
+	free_pkts = k_mem_slab_num_free_get(rx);
+	free_bufs = net_buf_get_available(rx_data);
+
+	/* Only the first fragment arrives. The timeout may send an ICMPv6 error. */
+	test_type = NO_TEST_TYPE;
+	test_complete = false;
+	pkt = build_reass_fragment(ipv6_reass_frag1, sizeof(ipv6_reass_frag1), NET_IPV6H_LEN,
+				   offsetof(struct net_ipv6_hdr, nexthdr),
+				   NET_IPV6_MTU - sizeof(ipv6_reass_frag1), &data, &hdr);
+	zassert_equal(net_ipv6_handle_fragment_hdr(pkt, &hdr, NET_IPV6_NEXTHDR_FRAG), NET_OK);
+	net_ipv6_frag_foreach(reassembly_timer_cb, &timer);
+	zassert_not_null(timer, "Expected a pending reassembly");
+	zassert_equal(k_mem_slab_num_free_get(rx), free_pkts - 1U);
+	zassert_true(net_buf_get_available(rx_data) < free_bufs);
+
+	/* Run the timeout handler to completion without waiting for wall-clock time. */
+	k_work_flush_delayable(timer, &sync);
+	zassert_equal(k_mem_slab_num_free_get(rx), free_pkts, "RX packet not released");
+	zassert_equal(net_buf_get_available(rx_data), free_bufs, "RX buffers not released");
+
+	/* The next complete datagram must reach the echo reply handler. */
+	k_sem_reset(&wait_data);
+	test_recv_hbh_len = 0U;
+	(void)recv_reass_fragments(ipv6_reass_frag1, sizeof(ipv6_reass_frag1), ipv6_reass_frag2,
+				   sizeof(ipv6_reass_frag2));
+}
+
 /* Reassembly timeout-vs-completion race test state */
 static K_SEM_DEFINE(race_reached, 0, 1);
 static K_SEM_DEFINE(race_resume, 0, 1);
@@ -2547,14 +2596,6 @@ static void race_count_cb(struct net_ipv6_reassembly *reassembly, void *data)
 	ARG_UNUSED(reassembly);
 
 	++*packets;
-}
-
-/* Records the timer of the only active reassembly slot. */
-static void race_timer_cb(struct net_ipv6_reassembly *reassembly, void *data)
-{
-	ARG_UNUSED(data);
-
-	race_timer = &reassembly->timer;
 }
 
 /* Delivers the final fragment from its own thread so the main thread stays free
@@ -2616,7 +2657,7 @@ ZTEST(net_ipv6_fragment, test_reassembly_timeout_race)
 	zassert_equal(packets, 1, "Expected one pending reassembly");
 
 	race_timer = NULL;
-	net_ipv6_frag_foreach(race_timer_cb, NULL);
+	net_ipv6_frag_foreach(reassembly_timer_cb, &race_timer);
 	zassert_not_null(race_timer, "Reassembly slot timer not found");
 
 	/* Prepare the final fragment for delivery from the worker thread. */
