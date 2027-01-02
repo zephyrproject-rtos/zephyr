@@ -32,5 +32,21 @@ properties:
 
   clk-dst:
     type: int
-    required: true
-    description: Peripheral clock destination ID for this I2S instance
+    description: |
+      Peripheral clock destination ID for this I2S instance must be select
+      other than traveo family devices
+
+  clksel:
+    type: int
+    enum: [0, 1, 2, 3, 4]
+    description: |
+      TDM interface clock source.
+        0..3 - clk_if_srss[0..3], must be driven by the clk_hf in 'clocks'
+               (TRAVEO only, other families select it with clk-dst)
+        4    - tdm_tx/rx_mck_in (external MCLK pin, needs mclk-frequency)
+
+  mclk-frequency:
+    type: int
+    description: |
+      Frequency in Hz of the clock on the external MCLK pin. Required when
+      clksel is 4, ignored otherwise.
