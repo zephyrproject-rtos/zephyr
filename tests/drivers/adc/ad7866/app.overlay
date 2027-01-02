@@ -1,0 +1,26 @@
+/*
+ * Copyright (c) 2026 Analog Devices, Inc.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+&spi0 {
+	ad7866: ad7866@0 {
+		compatible = "adi,ad7866";
+		reg = <0>;
+		spi-max-frequency = <2000000>;
+		a0-gpios = <&gpio0 0 GPIO_ACTIVE_HIGH>;
+		range-gpios = <&gpio0 1 GPIO_ACTIVE_HIGH>;
+		avdd-mv = <5000>;
+		#io-channel-cells = <1>;
+	};
+
+	/* RANGE tied high, A0 tied low */
+	ad7866_tied: ad7866@1 {
+		compatible = "adi,ad7866";
+		reg = <1>;
+		spi-max-frequency = <2000000>;
+		range-tied-high;
+		avdd-mv = <5000>;
+		#io-channel-cells = <1>;
+	};
+};
