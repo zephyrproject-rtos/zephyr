@@ -96,6 +96,7 @@ struct espi_taf_xec_data {
 	uint32_t ecp_hwstatus;
 	uint32_t hwstatus;
 	sys_slist_t callbacks;
+	bool configured;
 };
 
 static void clear_ecp_mem(const struct device *dev)
@@ -276,7 +277,7 @@ static int qmspi_freq_div(uint32_t freqhz, uint32_t *fdiv)
 		return -EDOM;
 	}
 
-	*fdiv = core_clock / freqhz;
+	*fdiv = DIV_ROUND_UP(core_clock, freqhz);
 
 	return 0u;
 }
@@ -288,9 +289,12 @@ static int qmspi_freq_div_from_mhz(uint32_t freqmhz, uint32_t *fdiv)
 	return qmspi_freq_div(freqhz, fdiv);
 }
 
-static void qspi_soft_reset(mm_reg_t qbase)
+#define XEC_QSPI_SRST_POLL_MAX 100000U
+
+static int qspi_soft_reset(mm_reg_t qbase)
 {
 	uint32_t reg_save_restore[4] = {0};
+	uint32_t n = 0;
 
 	reg_save_restore[0] = sys_read32(qbase + XEC_QSPI_CSTM_OFS);
 	reg_save_restore[1] = sys_read32(qbase + XEC_QSPI_TAPS_OFS);
@@ -299,12 +303,17 @@ static void qspi_soft_reset(mm_reg_t qbase)
 
 	sys_set_bit(qbase + XEC_QSPI_MODE_OFS, XEC_QSPI_MODE_SRST_POS);
 	while (sys_test_bit(qbase + XEC_QSPI_MODE_OFS, XEC_QSPI_MODE_SRST_POS) != 0) {
+		if (++n > XEC_QSPI_SRST_POLL_MAX) {
+			return -ETIMEDOUT;
+		}
 	}
 
 	sys_write32(reg_save_restore[0], qbase + XEC_QSPI_CSTM_OFS);
 	sys_write32(reg_save_restore[1], qbase + XEC_QSPI_TAPS_OFS);
 	sys_write32(reg_save_restore[2], qbase + XEC_QSPI_TAPS_ADJ_OFS);
 	sys_write32(reg_save_restore[3], qbase + XEC_QSPI_TAPS_CR2_OFS);
+
+	return 0;
 }
 
 #define XEC_QSPI_LD_FLAG_UPDATE_NEXT_POS 0
@@ -363,6 +372,7 @@ static int taf_qmspi_init(const struct espi_taf_xec_config *xcfg, const struct e
 	mm_reg_t qbase = xcfg->qspi_base;
 	const struct espi_saf_hw_cfg *hwcfg = &cfg->hwcfg;
 	uint32_t qmode = 0, qfdiv = 0, rval = 0;
+	int rc;
 
 	qmode = sys_read32(qbase + XEC_QSPI_MODE_OFS);
 
@@ -373,7 +383,7 @@ static int taf_qmspi_init(const struct espi_taf_xec_config *xcfg, const struct e
 		/* This path expects SPI flash devices are Quad enabled if TAF is
 		 * configured for quad SPI operation
 		 */
-		if (qmspi_freq_div_from_mhz(XEC_TAF_QSPI_DFLT_FREQ, &qfdiv) != 0) {
+		if (qmspi_freq_div(XEC_TAF_QSPI_DFLT_FREQ, &qfdiv) != 0) {
 			LOG_ERR("Bad default QMSPI freq");
 			return -EINVAL;
 		}
@@ -383,7 +393,11 @@ static int taf_qmspi_init(const struct espi_taf_xec_config *xcfg, const struct e
 	}
 
 	/* reset QMSPI */
-	qspi_soft_reset(qbase);
+	rc = qspi_soft_reset(qbase);
+	if (rc != 0) {
+		LOG_ERR("QMSPI soft reset timed out");
+		return rc;
+	}
 
 	soc_ecia_girq_ctrl(XEC_QSPI0_GIRQ, XEC_QSPI0_GIRQ_POS, MCHP_MEC_ECIA_GIRQ_DIS);
 	soc_ecia_girq_status_clear(XEC_QSPI0_GIRQ, XEC_QSPI0_GIRQ_POS);
@@ -729,11 +743,11 @@ static void taf_tagmap_init(mm_reg_t taf_base, const struct espi_saf_cfg *cfg)
 	uint32_t tagm_ofs = XEC_TAFS_TAG_MAP0_OFS;
 	uint32_t tagm_val = 0;
 
-	for (size_t n = 0; n < MCHP_ESPI_SAF_TAGMAP_MAX; n++) {
+	for (size_t n = 0; n < MCHP_ESPI_TAF_TAGMAP_MAX; n++) {
 		tagm_val = tag_map_dflt[n];
 
 		if (hwcfg->tag_map[n] & MCHP_SAF_HW_CFG_TAGMAP_USE) {
-			tagm_val = hwcfg->tag_map[n];
+			tagm_val = hwcfg->tag_map[n] & ~MCHP_SAF_HW_CFG_TAGMAP_USE;
 		}
 
 		sys_write32(tagm_val, taf_base + tagm_ofs);
@@ -741,6 +755,13 @@ static void taf_tagmap_init(mm_reg_t taf_base, const struct espi_saf_cfg *cfg)
 		LOG_DBG("TAF TAGM[%u]=0x%x", n, sys_read32(taf_base + tagm_ofs));
 
 		tagm_ofs += 4U;
+	}
+
+	/* tagm_val holds the tag map 2 value written by the last iteration */
+	if ((hwcfg->flags & MCHP_SAF_HW_CFG_FLAG_TAGMAP_LK) != 0) {
+		sys_write32(tagm_val | XEC_TAFS_TAG_MAP2_TM_LK, taf_base + XEC_TAFS_TAG_MAP2_OFS);
+
+		LOG_DBG("TAF TAGM[2]=0x%x locked", sys_read32(taf_base + XEC_TAFS_TAG_MAP2_OFS));
 	}
 }
 
@@ -810,6 +831,7 @@ static bool espi_taf_xec_v2_channel_ready(const struct device *dev)
 static int espi_taf_xec_v2_config(const struct device *dev, const struct espi_saf_cfg *cfg)
 {
 	const struct espi_taf_xec_config *xcfg = dev->config;
+	struct espi_taf_xec_data *const xdat = dev->data;
 	mm_reg_t tb = xcfg->taf_base;
 	mm_reg_t tcommb = xcfg->taf_comm_base;
 	const struct espi_saf_hw_cfg *hwcfg = NULL;
@@ -836,7 +858,12 @@ static int espi_taf_xec_v2_config(const struct device *dev, const struct espi_sa
 		return -EAGAIN;
 	}
 
-	taf_qmspi_init(xcfg, cfg);
+	xdat->configured = false;
+
+	ret = taf_qmspi_init(xcfg, cfg);
+	if (ret != 0) {
+		return ret;
+	}
 
 	/* Not masking out any flash status bits returned by OP2 status poll */
 	sys_write32(0, tb + XEC_TAFS_CFG_CS_POLL2_MASK_OFS);
@@ -918,6 +945,8 @@ static int espi_taf_xec_v2_config(const struct device *dev, const struct espi_sa
 	LOG_DBG("%s TAF CommMode: %x", __func__, sys_read32(tcommb + XEC_TAFS_COMM_MODE_OFS));
 
 	taf_qmspi_ldma_cfg(dev);
+
+	xdat->configured = true;
 
 	return 0;
 }
@@ -1197,7 +1226,13 @@ static int espi_taf_xec_v2_manage_callback(const struct device *dev, struct espi
 static int espi_taf_xec_v2_activate(const struct device *dev)
 {
 	const struct espi_taf_xec_config *const xcfg = dev->config;
+	struct espi_taf_xec_data *const xdat = dev->data;
 	mm_reg_t tb = xcfg->taf_base;
+
+	if (!xdat->configured) {
+		LOG_ERR("TAF is not configured");
+		return -EINVAL;
+	}
 
 	/* clear any eSPI bus monitor or portal status */
 	sys_write32(XEC_TAFS_ECP_SR_MSK, tb + XEC_TAFS_ECP_SR_OFS);
@@ -1293,14 +1328,14 @@ static int espi_taf_xec_v2_init(const struct device *dev)
 	temp8 = cap_regs->CAPFC & ~(MCHP_ESPI_FC_CAP_SHARE_MASK);
 	cap_regs->CAPFC = temp8 | MCHP_ESPI_FC_CAP_SHARE_CAF_TAF;
 
+	k_mutex_init(&data->ecp_lock);
+	k_sem_init(&data->sync, 0, 1);
+
 	if (xcfg->irq_config_func != NULL) {
 		xcfg->irq_config_func();
 		soc_ecia_girq_ctrl(xcfg->girq, xcfg->girq_pos, MCHP_MEC_ECIA_GIRQ_EN);
 		soc_ecia_girq_ctrl(xcfg->girq_bmon, xcfg->girq_bmon_pos, MCHP_MEC_ECIA_GIRQ_EN);
 	}
-
-	k_mutex_init(&data->ecp_lock);
-	k_sem_init(&data->sync, 0, 1);
 
 	return 0;
 }
@@ -1342,7 +1377,7 @@ static int espi_taf_xec_v2_init(const struct device *dev)
 		.girq_bmon_pos = XEC_TAF_DT_GIRQ_POS(n, 1),                                        \
 		.enc_pcr = DT_INST_PROP(n, pcr_scr),                                               \
 	};                                                                                         \
-	DEVICE_DT_INST_DEFINE(0, &espi_taf_xec_v2_init, NULL, &espi_taf_xec_drv_data##n,           \
+	DEVICE_DT_INST_DEFINE(n, &espi_taf_xec_v2_init, NULL, &espi_taf_xec_drv_data##n,           \
 			      &espi_taf_xec_drv_cfg##n, POST_KERNEL,                               \
 			      CONFIG_ESPI_TAF_INIT_PRIORITY, &espi_taf_xec_v2_driver_api);
 
