@@ -470,11 +470,13 @@ static void app_entry(void *p1, void *p2, void *p3)
 
 static atomic_t indicate_done;
 
+/* The peer confirms no indication, so each one ends with an error */
 static void indicated(struct bt_conn *conn, struct bt_gatt_indicate_params *params, uint8_t err)
 {
-	ARGS_UNUSED(conn, params, err);
+	ARGS_UNUSED(conn, params);
 
-	(void)atomic_set(&indicate_done, 1);
+	zexpect_not_equal(err, 0U, "The indication succeeded");
+	(void)atomic_inc(&indicate_done);
 }
 
 /* An indication, which the peer does not confirm */
@@ -781,6 +783,78 @@ static ZTEST(host_tx_disconnect, test_sent_during_att_timeout)
 		      atomic_get(&notifications));
 	zassert_equal(atomic_get(&acl_unexpected), 0, "The controller got %ld unexpected packets",
 		      atomic_get(&acl_unexpected));
+	pools_full_expect();
+}
+
+static void empty_handler(struct k_work *work)
+{
+	ARG_UNUSED(work);
+}
+
+/* Wait until a workqueue has handled what was submitted to it before */
+static void workq_flush(int (*submit)(struct k_work *work))
+{
+	static K_WORK_DEFINE(flush_work, empty_handler);
+	struct k_work_sync sync;
+
+	zassert_true(submit(&flush_work) >= 0, "The work item was not submitted");
+	(void)k_work_flush(&flush_work, &sync);
+}
+
+/* The callback of an indication that ATT times out blocks until the test lets it
+ * go, as an application that waits for a lock in it
+ */
+static K_SEM_DEFINE(indicated_sem, 0, 1);
+static K_SEM_DEFINE(indicated_release_sem, 0, 1);
+
+static void indicated_blocks(struct bt_conn *conn, struct bt_gatt_indicate_params *params,
+			     uint8_t err)
+{
+	indicated(conn, params, err);
+	k_sem_give(&indicated_sem);
+	(void)k_sem_take(&indicated_release_sem, K_SECONDS(1));
+}
+
+/* A notification completes while the bearer is being detached: ATT has timed out
+ * an indication, whose callback blocks. The next indication is not sent on the
+ * bearer then, but ends with an error as well when the connection goes.
+ */
+static ZTEST(host_tx_disconnect, test_sent_while_bearer_is_detached)
+{
+	static const uint8_t value = 0x5aU;
+	static struct bt_gatt_indicate_params params[2];
+
+	pools_full_expect();
+	connect_as_peripheral();
+
+	ARRAY_FOR_EACH_PTR(params, param) {
+		(void)memset(param, 0, sizeof(*param));
+		param->attr = &test_svc.attrs[2];
+		param->func = (param == &params[0]) ? indicated_blocks : indicated;
+		param->data = &value;
+		param->len = sizeof(value);
+		zassert_ok(bt_gatt_indicate(test_conn, param), "The indication failed");
+	}
+
+	/* The driver keeps the buffer of a notification */
+	(void)atomic_set(&acl_hold, 1);
+	zassert_ok(notify(), "The notification failed");
+	zassert_not_null(acl_held, "The driver kept no data packet");
+
+	/* The notification completes while the callback of the first one blocks */
+	zassert_ok(k_sem_take(&indicated_sem, K_SECONDS(31)), "The indication did not time out");
+	net_buf_drop(&acl_held);
+	workq_flush(k_work_submit);
+	k_sem_give(&indicated_release_sem);
+	workq_flush(bt_work_submit);
+
+	disconn_complete_send();
+	zassert_ok(disconnected_wait(), "The connection did not go");
+	zexpect_equal(atomic_get(&indications), 1, "The controller got %ld indications",
+		      atomic_get(&indications));
+	zexpect_equal(atomic_get(&indicate_done), 2, "%ld indications completed",
+		      atomic_get(&indicate_done));
+	zexpect_equal(k_sem_count_get(&indicated_sem), 0U, "The first one completed twice");
 	pools_full_expect();
 }
 

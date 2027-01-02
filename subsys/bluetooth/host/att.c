@@ -922,6 +922,15 @@ static void bt_att_sent(struct bt_l2cap_chan *ch)
 
 	att = chan->att;
 
+	/* A bearer that is being detached is off the list before it loses its
+	 * ATT context, see att_chan_detach(). A request sent on it now would
+	 * never end.
+	 */
+	if (!sys_slist_find(&att->chans, &chan->node, NULL)) {
+		LOG_DBG("Ignore sent on ATT chan that is being detached");
+		goto unlock;
+	}
+
 	atomic_clear_bit(chan->flags, ATT_PENDING_SENT);
 
 	/* Process pending requests first since they require a response they
