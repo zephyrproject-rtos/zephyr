@@ -822,6 +822,11 @@ to dynamically change filtering of a module's logs for a given backend. A module
 identified by source ID and domain ID. The source ID can be retrieved if the source name
 is known by iterating through all registered sources.
 
+The file system backend (:kconfig:option:`CONFIG_LOG_BACKEND_FS`) writes logs to
+files on a mounted file system. Applications can register a callback with
+:c:func:`log_backend_fs_header_set` to write a custom header at the start of
+each new log file, for example metadata needed to decode the log messages.
+
 Logging supports up to 9 concurrent backends. A log message is passed to
 each backend in the processing phase. Additionally, a backend is notified when logging
 enters panic mode with :c:func:`log_backend_panic`. When that happens, the backend should
