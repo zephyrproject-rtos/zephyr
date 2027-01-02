@@ -162,3 +162,7 @@
 &crc0 {
 	status = "okay";
 };
+
+&lprtc {
+	status = "okay";
+};

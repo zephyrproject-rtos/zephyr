@@ -238,6 +238,9 @@ static const struct device *const devices[] = {
 #ifdef CONFIG_COUNTER_CRSAS_MA2_TIMER
 	DEVS_FOR_DT_COMPAT(arm_crsas_ma2_timer)
 #endif
+#ifdef CONFIG_COUNTER_SNPS_DW_RTC
+	DEVS_FOR_DT_COMPAT(snps_dw_apb_rtc)
+#endif
 };
 
 static const struct device *const period_devs[] = {
