@@ -2,11 +2,6 @@ common:
   tags:
     - shell
     - llext
-  arch_allow:
-    - arm
-    - xtensa
-  filter: not CONFIG_MPU and not CONFIG_MMU and not CONFIG_SOC_SERIES_S32ZE
-    and not CONFIG_SOC_SERIES_RZA2M and not CONFIG_SOC_FAMILY_ESPRESSIF_APPCPU_TARGET
   platform_exclude:
     # platforms with active issues
     - apollo4p_evb            # See #73443
@@ -30,7 +25,25 @@ sample:
 
 tests:
   sample.llext.shell:
+    arch_allow:
+      - arm
+      - xtensa
+    filter: not CONFIG_MPU and not CONFIG_MMU and not CONFIG_SOC_SERIES_S32ZE
+      and not CONFIG_SOC_SERIES_RZA2M and not CONFIG_SOC_FAMILY_ESPRESSIF_APPCPU_TARGET
     harness: keyboard
     extra_configs:
       - arch:arm:CONFIG_ARM_MPU=n
       - arch:arm:CONFIG_ARM_AARCH32_MMU=n
+  sample.llext.shell.et_dyn:
+    harness: keyboard
+    platform_allow:
+      - qemu_cortex_a53
+      - versalnet_apu/amd_versalnet_apu
+      - versalnet_apu/amd_versalnet_apu/smp
+      - versal_apu/versal_apu
+      - versal_apu/versal_apu/smp
+    filter: CONFIG_ARCH_HAS_LLEXT_ET_DYN
+    extra_configs:
+      - CONFIG_LLEXT_TYPE_ELF_SHAREDLIB=y
+      - CONFIG_LLEXT_EXPORT_SYMBOL_GROUP_LIBC=y
+      - CONFIG_LLEXT_HEAP_SIZE=64
