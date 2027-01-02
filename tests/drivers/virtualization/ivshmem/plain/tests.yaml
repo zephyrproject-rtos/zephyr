@@ -1,9 +1,17 @@
+common:
+  arch_allow:
+    - x86
+    - arm64
+  platform_allow:
+    - qemu_x86_64
+    - qemu_cortex_a53
+    - qemu_kvm_arm64
 tests:
-  drivers.virtualization.ivshmem:
-    arch_allow:
-      - x86
-      - arm64
-    platform_allow:
-      - qemu_x86_64
-      - qemu_cortex_a53
-      - qemu_kvm_arm64
+  drivers.virtualization.ivshmem: {}
+  drivers.virtualization.ivshmem.tracing:
+    tags: tracing
+    extra_configs:
+      - CONFIG_TRACING=y
+      - CONFIG_TRACING_CTF=y
+      - CONFIG_TRACING_SYNC=y
+      - CONFIG_TRACING_BACKEND_IVSHMEM=y
