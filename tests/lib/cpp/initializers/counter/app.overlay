@@ -1,0 +1,11 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+/ {
+	probe_capture: counter-capture {
+		compatible = "test-counter-capture";
+		test-counter-captures = <&counter0 1 3>;
+		counter-capture-names = "capture";
+	};
+};
