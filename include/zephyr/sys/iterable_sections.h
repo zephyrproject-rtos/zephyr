@@ -114,11 +114,11 @@ extern "C" {
 	TYPE_SECTION_START_EXTERN(type, secname);		\
 	TYPE_SECTION_END_EXTERN(type, secname);		\
 	for (type * iterator = TYPE_SECTION_START(secname); ({	\
-		__ASSERT(iterator <= TYPE_SECTION_END(secname),\
+		__ASSERT((iterator) <= TYPE_SECTION_END(secname),\
 			      "unexpected list end location");	\
-		     iterator < TYPE_SECTION_END(secname);	\
+		     (iterator) < TYPE_SECTION_END(secname);	\
 	     });						\
-	     iterator++)
+	     (iterator)++)
 
 /**
  * @brief Iterate over a specified iterable section for a generic type, in
@@ -136,8 +136,8 @@ extern "C" {
 	TYPE_SECTION_START_EXTERN(type, secname);				\
 	TYPE_SECTION_END_EXTERN(type, secname);					\
 	for (type *iterator = TYPE_SECTION_END(secname);			\
-	     (uintptr_t)iterator > (uintptr_t)TYPE_SECTION_START(secname) &&	\
-	     (iterator = (type *)((uintptr_t)iterator - sizeof(type)), true);	\
+	     (uintptr_t)(iterator) > (uintptr_t)TYPE_SECTION_START(secname) &&	\
+	     ((iterator) = (type *)((uintptr_t)(iterator) - sizeof(type)), true); \
 	     )
 
 /**

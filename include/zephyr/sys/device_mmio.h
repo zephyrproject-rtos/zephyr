@@ -102,10 +102,10 @@ static inline void device_map(mm_reg_t *virt_addr, uintptr_t phys_addr,
 	 * read-write access.
 	 */
 	if (IS_ENABLED(CONFIG_KERNEL_DIRECT_MAP)) {
-		flags |= K_MEM_DIRECT_MAP;
+		flags |= (uint32_t)K_MEM_DIRECT_MAP;
 	}
 	k_mem_map_phys_bare((uint8_t **)virt_addr, phys_addr, size,
-			    flags | K_MEM_PERM_RW);
+			    flags | (uint32_t)K_MEM_PERM_RW);
 #else
 	ARG_UNUSED(size);
 	ARG_UNUSED(flags);

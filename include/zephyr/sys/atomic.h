@@ -88,6 +88,14 @@ extern "C" {
 #define ATOMIC_MASK(bit) BIT((unsigned long)(bit) & (ATOMIC_BITS - 1U))
 #define ATOMIC_ELEM(addr, bit) ((addr) + ((bit) / ATOMIC_BITS))
 
+/* ATOMIC_MASK() as the signed type that the atomic operations take */
+static ALWAYS_INLINE atomic_val_t z_atomic_mask(int bit)
+{
+	unsigned long mask = ATOMIC_MASK(bit);
+
+	return (atomic_val_t)mask;
+}
+
 /**
  * INTERNAL_HIDDEN @endcond
  */
@@ -157,7 +165,7 @@ static inline bool atomic_test_bit(const atomic_t *target, int bit)
  */
 static inline bool atomic_test_and_clear_bit(atomic_t *target, int bit)
 {
-	atomic_val_t mask = ATOMIC_MASK(bit);
+	atomic_val_t mask = z_atomic_mask(bit);
 	atomic_val_t old;
 
 	old = atomic_and(ATOMIC_ELEM(target, bit), ~mask);
@@ -180,7 +188,7 @@ static inline bool atomic_test_and_clear_bit(atomic_t *target, int bit)
  */
 static inline bool atomic_test_and_set_bit(atomic_t *target, int bit)
 {
-	atomic_val_t mask = ATOMIC_MASK(bit);
+	atomic_val_t mask = z_atomic_mask(bit);
 	atomic_val_t old;
 
 	old = atomic_or(ATOMIC_ELEM(target, bit), mask);
@@ -204,7 +212,7 @@ static inline bool atomic_test_and_set_bit(atomic_t *target, int bit)
  */
 static inline bool atomic_test_and_set_bit_to(atomic_t *target, int bit, bool val)
 {
-	atomic_val_t mask = ATOMIC_MASK(bit);
+	atomic_val_t mask = z_atomic_mask(bit);
 
 	if (val) {
 		return (atomic_or(ATOMIC_ELEM(target, bit), mask) & mask) == 0;
@@ -226,7 +234,7 @@ static inline bool atomic_test_and_set_bit_to(atomic_t *target, int bit, bool va
  */
 static inline void atomic_clear_bit(atomic_t *target, int bit)
 {
-	atomic_val_t mask = ATOMIC_MASK(bit);
+	atomic_val_t mask = z_atomic_mask(bit);
 
 	(void)atomic_and(ATOMIC_ELEM(target, bit), ~mask);
 }
@@ -244,7 +252,7 @@ static inline void atomic_clear_bit(atomic_t *target, int bit)
  */
 static inline void atomic_set_bit(atomic_t *target, int bit)
 {
-	atomic_val_t mask = ATOMIC_MASK(bit);
+	atomic_val_t mask = z_atomic_mask(bit);
 
 	(void)atomic_or(ATOMIC_ELEM(target, bit), mask);
 }
@@ -263,7 +271,7 @@ static inline void atomic_set_bit(atomic_t *target, int bit)
  */
 static inline void atomic_set_bit_to(atomic_t *target, int bit, bool val)
 {
-	atomic_val_t mask = ATOMIC_MASK(bit);
+	atomic_val_t mask = z_atomic_mask(bit);
 
 	if (val) {
 		(void)atomic_or(ATOMIC_ELEM(target, bit), mask);

@@ -228,7 +228,9 @@ static inline uint32_t ring_buf_size_get(const struct ring_buf *rb)
  */
 static inline uint32_t ring_buf_space_get(const struct ring_buf *rb)
 {
-	return ring_buf_capacity_get(rb) - ring_buf_size_get(rb);
+	uint32_t size = ring_buf_size_get(rb);
+
+	return ring_buf_capacity_get(rb) - size;
 }
 
 /**
@@ -255,7 +257,9 @@ static inline bool ring_buf_is_empty(const struct ring_buf *rb)
  */
 static inline bool ring_buf_is_full(const struct ring_buf *rb)
 {
-	return ring_buf_size_get(rb) == ring_buf_capacity_get(rb);
+	uint32_t size = ring_buf_size_get(rb);
+
+	return size == ring_buf_capacity_get(rb);
 }
 
 /**

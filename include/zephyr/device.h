@@ -1586,10 +1586,10 @@ DT_FOREACH_STATUS_OKAY_NODE(Z_MAYBE_DEVICE_DECLARE_INTERNAL)
 		STRUCT_SECTION_START_EXTERN(Z_DEVICE_API_TYPE(_class));                            \
 		extern const uint8_t Z_DEVICE_API_EXT_END(Z_DEVICE_API_TYPE(_class))[];            \
                                                                                                    \
-		((const uint8_t *)Z_DEVICE_API_GET(_class, _dev) <                                 \
-			 Z_DEVICE_API_EXT_END(Z_DEVICE_API_TYPE(_class)) &&                        \
-		 (const uint8_t *)Z_DEVICE_API_GET(_class, _dev) >=                                \
-			 (const uint8_t *)STRUCT_SECTION_START(Z_DEVICE_API_TYPE(_class)));        \
+		((uintptr_t)Z_DEVICE_API_GET(_class, _dev) <                                       \
+			 (uintptr_t)Z_DEVICE_API_EXT_END(Z_DEVICE_API_TYPE(_class)) &&             \
+		 (uintptr_t)Z_DEVICE_API_GET(_class, _dev) >=                                      \
+			 (uintptr_t)STRUCT_SECTION_START(Z_DEVICE_API_TYPE(_class)));              \
 	})
 
 /**
