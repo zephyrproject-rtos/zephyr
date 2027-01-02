@@ -57,22 +57,19 @@ void dwmac_setup_multicast_filter(const struct device *dev, const struct etherne
 {
 	struct dwmac_priv *p = dev->data;
 	unsigned int count = 0;
+	uint32_t reg_val;
 
 	ARG_UNUSED(filter);
 
 	net_eth_mcast_addr_foreach(p->iface, dwmac_mcast_perfect_cb, &count);
 
-	if (NET_ETH_MCAST_FILTER_COUNT > DWMAC_MULTICAST_PERFECT_SLOTS) {
-		uint32_t reg_val = DWMAC_REG_READ(DWMAC_PASS_ALL_MCAST_REG);
+	reg_val = DWMAC_REG_READ(DWMAC_PASS_ALL_MCAST_REG);
 
-		if (count > DWMAC_MULTICAST_PERFECT_SLOTS) {
-			/* the addresses do not fit into the entries, accept all multicast */
-			DWMAC_REG_WRITE(DWMAC_PASS_ALL_MCAST_REG,
-					reg_val | DWMAC_PASS_ALL_MCAST_BIT);
-		} else {
-			DWMAC_REG_WRITE(DWMAC_PASS_ALL_MCAST_REG,
-					reg_val & ~DWMAC_PASS_ALL_MCAST_BIT);
-		}
+	if (count > DWMAC_MULTICAST_PERFECT_SLOTS) {
+		/* the addresses do not fit into the entries, accept all multicast */
+		DWMAC_REG_WRITE(DWMAC_PASS_ALL_MCAST_REG, reg_val | DWMAC_PASS_ALL_MCAST_BIT);
+	} else {
+		DWMAC_REG_WRITE(DWMAC_PASS_ALL_MCAST_REG, reg_val & ~DWMAC_PASS_ALL_MCAST_BIT);
 	}
 
 	/* disable the now unused entries */

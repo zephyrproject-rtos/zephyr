@@ -31,9 +31,30 @@ if(CONFIG_NET_L2_ETHERNET)
     set(mcast_filter_count ${CONFIG_NET_L2_ETHERNET_MCAST_FILTER_COUNT})
   endif()
 
-  # The count sizes an array in a public struct, so every library and the
-  # application must see the same value.
+  # The count tells the public header whether the addresses are tracked at
+  # all, so every library and the application must see the same value.
   zephyr_compile_definitions(NET_ETH_MCAST_FILTER_COUNT=${mcast_filter_count})
+
+  # Import how many network interfaces each subsystem adds to the ones that
+  # have their L2 multicast addresses tracked
+  import_kconfig(CONFIG_NET_L2_ETHERNET_MCAST_FILTER_ADD_IFACES_ ${DOTCONFIG} add_ifaces_keys)
+
+  # Calculate the sum of all "ADD_IFACES" requirements, on top of the Ethernet
+  # interfaces
+  set(mcast_filter_ifaces ${CONFIG_NET_L2_ETHERNET_MCAST_FILTER_IFACE_COUNT})
+  foreach(add_ifaces ${add_ifaces_keys})
+    math(EXPR mcast_filter_ifaces "${mcast_filter_ifaces} + ${${add_ifaces}}")
+  endforeach()
+
+  # Every interface that has IPv4 or IPv6 joins groups, whether the
+  # devicetree shows it or not, and the IP level already bounds those
+  foreach(ip_ifaces CONFIG_NET_IF_MAX_IPV4_COUNT CONFIG_NET_IF_MAX_IPV6_COUNT)
+    if(DEFINED ${ip_ifaces} AND ${ip_ifaces} GREATER mcast_filter_ifaces)
+      set(mcast_filter_ifaces ${${ip_ifaces}})
+    endif()
+  endforeach()
+
+  zephyr_library_compile_definitions(NET_ETH_MCAST_FILTER_IFACES=${mcast_filter_ifaces})
 endif()
 
 if(CONFIG_NET_NATIVE)
