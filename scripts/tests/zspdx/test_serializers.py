@@ -6,6 +6,7 @@
 
 import pytest
 from conftest import DEPS_DOCUMENT
+from spdx_tools.spdx.model import SpdxNoAssertion
 from spdx_tools.spdx.validation.document_validator import validate_full_spdx_document
 from zspdx.model import ExternalReference, ExternalReferenceType
 
@@ -63,6 +64,12 @@ class TestSPDX2Serialization:
             (str(r.category.name), r.reference_type, r.locator) for r in package.external_references
         }
         assert emitted == {("SECURITY", "cpe23Type", CPE), ("PACKAGE_MANAGER", "purl", PURL)}
+
+    def test_unknown_supplier(self, graph, spdx2_documents):
+        """A supplier that is not known is stated as such rather than left out."""
+        _, documents = spdx2_documents(graph)
+        package = next(p for p in documents[DEPS_DOCUMENT].packages if p.name == "other-deps")
+        assert isinstance(package.supplier, SpdxNoAssertion)
 
     def test_component_without_references(self, graph, spdx2_documents):
         _, documents = spdx2_documents(graph)
