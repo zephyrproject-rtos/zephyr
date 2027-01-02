@@ -21,6 +21,27 @@ config SAMPLE_I2S_FORMAT_PDM
 	  Configure the stream with I2S_FMT_DATA_FORMAT_PDM instead of
 	  I2S_FMT_DATA_FORMAT_I2S.
 
+config SAMPLE_I2S_FORMAT_PCM_SHORT
+	bool "Transmit with the PCM short frame sync data format"
+	help
+	  Configure the stream with I2S_FMT_DATA_FORMAT_PCM_SHORT instead of
+	  I2S_FMT_DATA_FORMAT_I2S.
+
+config SAMPLE_I2S_FORMAT_PCM_LONG
+	bool "Transmit with the PCM long frame sync data format"
+	help
+	  Configure the stream with I2S_FMT_DATA_FORMAT_PCM_LONG instead of
+	  I2S_FMT_DATA_FORMAT_I2S.
+
+config SAMPLE_I2S_CHANNELS
+	int "Number of words per PCM frame"
+	range 1 2
+	default 2
+	help
+	  Number of words per frame used with the PCM formats. Set it to 1
+	  for a controller that supports one word per PCM frame only. The
+	  I2S and PDM formats always use two words per frame.
+
 config HEAP_MEM_POOL_ADD_SIZE_SAMPLE
 	int
 	default 256 if SOC_FAMILY_STM32 && I2S_STM32_SAI
