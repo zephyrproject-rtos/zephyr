@@ -76,6 +76,9 @@ static void sync_iso_disable(void *param);
 static void disabled_cb(void *param);
 static void lll_flush(void *param);
 static void stop_ticker(struct ll_sync_iso_set *sync_iso, ticker_op_func fp_op_func);
+static bool big_params_are_valid(const struct lll_sync_iso *lll);
+static bool big_matches_sync_create(const struct lll_sync_iso *lll, bool is_encrypted);
+static bool big_spacing_is_valid(const struct lll_sync_iso *lll);
 
 static memq_link_t link_lll_prepare;
 static struct mayfly mfy_lll_prepare = {0U, 0U, &link_lll_prepare, NULL, NULL};
@@ -419,6 +422,7 @@ void ull_sync_iso_setup(struct ll_sync_iso_set *sync_iso,
 	struct node_rx_ftr *ftr;
 	struct pdu_big_info *bi;
 	uint32_t ready_delay_us;
+	uint32_t offset_min_us;
 	uint32_t ticks_expire;
 	uint32_t interval_us;
 	uint32_t ticks_diff;
@@ -428,6 +432,7 @@ void ull_sync_iso_setup(struct ll_sync_iso_set *sync_iso,
 	uint8_t handle;
 	uint32_t ret;
 	uint8_t sca;
+	uint8_t phy;
 
 	while (acad_len) {
 		const uint8_t hdr_len = acad[PDU_ADV_DATA_HEADER_LEN_OFFSET];
@@ -474,10 +479,16 @@ void ull_sync_iso_setup(struct ll_sync_iso_set *sync_iso,
 		return;
 	}
 
-	/* Reset ISO create BIG flag in the periodic advertising context */
-	sync_iso->sync->iso.sync_iso = NULL;
+	/* Ignore a BIGInfo whose PHY is reserved for future use or is not
+	 * supported (Core 7.0 Vol 6 Part B 4.4.5.2).
+	 */
+	phy = PDU_BIG_INFO_PHY_GET(bi);
+	if ((phy > EXT_ADV_AUX_PHY_LE_CODED) ||
+	    (!IS_ENABLED(CONFIG_BT_CTLR_PHY_CODED) && (phy == EXT_ADV_AUX_PHY_LE_CODED))) {
+		return;
+	}
 
-	lll->phy = BIT(bi->chm_phy[4] >> 5);
+	lll->phy = BIT(phy);
 
 	lll->num_bis = PDU_BIG_INFO_NUM_BIS_GET(bi);
 	lll->bn = PDU_BIG_INFO_BN_GET(bi);
@@ -487,28 +498,52 @@ void ull_sync_iso_setup(struct ll_sync_iso_set *sync_iso,
 	lll->pto = PDU_BIG_INFO_PTO_GET(bi);
 	lll->bis_spacing = PDU_BIG_INFO_SPACING_GET(bi);
 	lll->irc = PDU_BIG_INFO_IRC_GET(bi);
-	if (lll->pto) {
-		uint8_t nse;
-		uint8_t ptc;
-
-		nse = lll->irc * lll->bn; /* 4 bits * 3 bits, total 7 bits */
-		if (nse >= lll->nse) {
-			return;
-		}
-
-		ptc = lll->nse - nse;
-
-		/* FIXME: Do not remember why ptc is 4 bits, it should be 5 bits as ptc is a
-		 *        running buffer offset related to nse.
-		 *        Fix ptc and ptc_curr definitions, until then we keep an assertion check
-		 *        here.
-		 */
-		LL_ASSERT_DBG(ptc <= BIT_MASK(4));
-		lll->ptc = ptc;
-	} else {
-		lll->ptc = 0U;
-	}
+	lll->iso_interval = PDU_BIG_INFO_ISO_INTERVAL_GET(bi);
 	lll->sdu_interval = PDU_BIG_INFO_SDU_INTERVAL_GET(bi);
+	lll->framing = PDU_BIG_INFO_FRAMING_GET(bi);
+
+	/* Ignore a BIGInfo that the BIG sync cannot be started with. The BIG
+	 * sync stays pending, as it does for a BIGInfo with too few channels
+	 * in its channel map.
+	 */
+	if (!big_params_are_valid(lll) ||
+	    !big_matches_sync_create(lll, (bi_size == PDU_BIG_INFO_ENCRYPTED_SIZE)) ||
+	    !big_spacing_is_valid(lll)) {
+		return;
+	}
+
+	ftr = &node_rx->rx_ftr;
+
+	ready_delay_us = lll_radio_rx_ready_delay_get(lll->phy, PHY_FLAGS_S8);
+
+	/* Calculate the BIG Offset in microseconds */
+	sync_iso_offset_us = ftr->radio_end_us;
+	if (PDU_BIG_INFO_OFFS_UNITS_GET(bi) != 0U) {
+		sync_iso_offset_us += PDU_BIG_INFO_OFFS_GET(bi) * OFFS_UNIT_300_US;
+	} else {
+		sync_iso_offset_us += PDU_BIG_INFO_OFFS_GET(bi) * OFFS_UNIT_30_US;
+	}
+
+	/* The first BIG event to listen to is prepared the ticker margin, the
+	 * jitter and the radio ready delay before its first subevent. Ignore a
+	 * BIGInfo whose BIG_Offset is so small that, for BIS 1, this is before
+	 * the start of the radio event that received the PDU. The comparison
+	 * is signed so that it also holds for a PDU that started before that.
+	 */
+	offset_min_us = EVENT_TICKER_RES_MARGIN_US + EVENT_JITTER_US + ready_delay_us;
+	if ((int32_t)sync_iso_offset_us < (int32_t)offset_min_us) {
+		return;
+	}
+
+	/* The subevents of a BIS event that follow the IRC groups are the
+	 * pre-transmission subevents. There are none when IRC is equal to the
+	 * number of groups, whatever the value of PTO, which is then ignored.
+	 */
+	lll->ptc = lll->nse - (lll->irc * lll->bn);
+
+	/* Reset ISO create BIG flag in the periodic advertising context */
+	sync_iso->sync->iso.sync_iso = NULL;
+
 	lll->max_sdu = PDU_BIG_INFO_MAX_SDU_GET(bi);
 
 	/* Pick the 39-bit payload count, 1 MSb is framing bit */
@@ -517,7 +552,6 @@ void ull_sync_iso_setup(struct ll_sync_iso_set *sync_iso,
 	lll->payload_count |= (uint64_t)bi->payload_count_framing[2] << 16;
 	lll->payload_count |= (uint64_t)bi->payload_count_framing[3] << 24;
 	lll->payload_count |= (uint64_t)(bi->payload_count_framing[4] & 0x7f) << 32;
-	lll->framing = (bi->payload_count_framing[4] & 0x80) >> 7;
 
 	/* Set establishment event countdown */
 	lll->establish_events = CONN_ESTAB_COUNTDOWN;
@@ -556,7 +590,6 @@ void ull_sync_iso_setup(struct ll_sync_iso_set *sync_iso,
 		}
 	}
 
-	lll->iso_interval = PDU_BIG_INFO_ISO_INTERVAL_GET(bi);
 	interval_us = lll->iso_interval * PERIODIC_INT_UNIT_US;
 
 	sync_iso->timeout_reload =
@@ -575,14 +608,6 @@ void ull_sync_iso_setup(struct ll_sync_iso_set *sync_iso,
 		lll->window_size_event_us = OFFS_UNIT_30_US;
 	}
 
-	ftr = &node_rx->rx_ftr;
-
-	ready_delay_us = lll_radio_rx_ready_delay_get(lll->phy, PHY_FLAGS_S8);
-
-	/* Calculate the BIG Offset in microseconds */
-	sync_iso_offset_us = ftr->radio_end_us;
-	sync_iso_offset_us += PDU_BIG_INFO_OFFS_GET(bi) *
-			      lll->window_size_event_us;
 	/* Skip to first selected BIS subevent */
 	stream = ull_sync_iso_stream_get(lll->stream_handle[0]);
 	LL_ASSERT_DBG(stream);
@@ -631,7 +656,11 @@ void ull_sync_iso_setup(struct ll_sync_iso_set *sync_iso,
 		if (lll->bis_spacing >= (lll->sub_interval * lll->nse)) {
 			slot_us = lll->sub_interval * lll->nse * num_bis;
 		} else {
-			slot_us = lll->bis_spacing * lll->nse * num_bis;
+			/* The subevents of the BISes before the first BIS to
+			 * sync are inside the event in every round of
+			 * subevents but the first.
+			 */
+			slot_us = lll->bis_spacing * (((lll->nse - 1U) * lll->num_bis) + num_bis);
 		}
 
 		ctrl_spacing_us = PDU_BIS_US(sizeof(struct pdu_big_ctrl),
@@ -646,9 +675,12 @@ void ull_sync_iso_setup(struct ll_sync_iso_set *sync_iso,
 
 	} else {
 		/* Time reservation omitting PTC subevents in interleaved
-		 * packing.
+		 * packing. The subevents of the BISes before the first BIS to
+		 * sync are inside the event in every round of subevents but
+		 * the first.
 		 */
-		slot_us = lll->bis_spacing * ((lll->nse - lll->ptc) * num_bis);
+		slot_us = lll->bis_spacing *
+			  (((lll->nse - lll->ptc - 1U) * lll->num_bis) + num_bis);
 	}
 
 	/* Add radio ready delay */
@@ -1123,4 +1155,74 @@ static void stop_ticker(struct ll_sync_iso_set *sync_iso, ticker_op_func fp_op_f
 
 	LL_ASSERT_ERR((ret == TICKER_STATUS_SUCCESS) ||
 		      (ret == TICKER_STATUS_BUSY));
+}
+
+/* Check the BIG parameters that the timing of the BIG events and of the SDUs
+ * is calculated from: Num_BIS, BN, IRC, ISO_Interval and SDU_Interval within
+ * their ranges (Core 7.0 Vol 6 Part B 4.4.6.3 and Part G 2), the IRC groups of
+ * BN subevents each within the NSE subevents (Part B 4.4.6.6), and from one to
+ * BN SDUs in an ISO interval of an unframed BIG (Part G 2.1).
+ */
+static bool big_params_are_valid(const struct lll_sync_iso *lll)
+{
+	return (lll->num_bis != 0U) && (lll->bn != 0U) && (lll->irc != 0U) &&
+	       (lll->nse >= (lll->irc * lll->bn)) &&
+	       IN_RANGE(lll->iso_interval, BT_HCI_ISO_INTERVAL_MIN, BT_HCI_ISO_INTERVAL_MAX) &&
+	       (lll->sdu_interval >= BT_HCI_ISO_SDU_INTERVAL_MIN) &&
+	       ((lll->framing != 0U) ||
+		IN_RANGE(((uint32_t)lll->iso_interval * PERIODIC_INT_UNIT_US), lll->sdu_interval,
+			 (lll->bn * lll->sdu_interval)));
+}
+
+/* Check that the BIG has the encryption and the BISes that the Host asked for.
+ * ll_big_sync_create() checks them against the BIGInfo that was received
+ * before the command, which need not be the one that starts the BIG sync.
+ */
+static bool big_matches_sync_create(const struct lll_sync_iso *lll, bool is_encrypted)
+{
+	if ((lll->enc != 0U) != is_encrypted) {
+		return false;
+	}
+
+	for (uint8_t i = 0U; i < lll->stream_count; i++) {
+		const struct lll_sync_iso_stream *stream;
+
+		stream = ull_sync_iso_stream_get(lll->stream_handle[i]);
+		LL_ASSERT_DBG(stream);
+
+		if (stream->bis_index > lll->num_bis) {
+			return false;
+		}
+	}
+
+	return true;
+}
+
+/* Check that the subevents of the BIG can be where Sub_Interval and
+ * BIS_Spacing put them. MPT is taken without a MIC and with the S=2 coding of
+ * the LE Coded PHY, which gives the shortest value that a broadcaster can
+ * have used.
+ */
+static bool big_spacing_is_valid(const struct lll_sync_iso *lll)
+{
+	uint32_t spacing_min_us;
+
+	/* Both are at least T_MSS_150 + MPT (Core 7.0 Vol 6 Part B 4.4.6.5) */
+	spacing_min_us = PDU_BIS_US(lll->max_pdu, 0U, lll->phy, PHY_FLAGS_S2) + EVENT_MSS_US;
+	if ((lll->sub_interval < spacing_min_us) || (lll->bis_spacing < spacing_min_us)) {
+		return false;
+	}
+
+	/* They give the sequential or the interleaved arrangement (4.4.6.4) */
+	if ((lll->bis_spacing < (lll->sub_interval * lll->nse)) &&
+	    (lll->sub_interval < (lll->bis_spacing * lll->num_bis))) {
+		return false;
+	}
+
+	/* The BIS subevents, which take BIG_Sync_Delay, are over T_MSS_150
+	 * before the next BIG anchor point (4.4.6.4).
+	 */
+	return ((((uint32_t)lll->num_bis - 1U) * lll->bis_spacing) +
+		(((uint32_t)lll->nse - 1U) * lll->sub_interval) + spacing_min_us) <=
+	       ((uint32_t)lll->iso_interval * PERIODIC_INT_UNIT_US);
 }

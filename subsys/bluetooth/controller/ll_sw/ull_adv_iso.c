@@ -174,9 +174,9 @@ static uint8_t big_create(uint8_t big_handle, uint8_t adv_handle, uint8_t num_bi
 			return BT_HCI_ERR_INVALID_PARAM;
 		}
 
-		if (phy > (BT_HCI_LE_EXT_SCAN_PHY_1M |
-			   BT_HCI_LE_EXT_SCAN_PHY_2M |
-			   BT_HCI_LE_EXT_SCAN_PHY_CODED)) {
+		if ((phy == 0U) || (phy > (BT_HCI_LE_EXT_SCAN_PHY_1M |
+					   BT_HCI_LE_EXT_SCAN_PHY_2M |
+					   BT_HCI_LE_EXT_SCAN_PHY_CODED))) {
 			return BT_HCI_ERR_INVALID_PARAM;
 		}
 
@@ -225,7 +225,7 @@ static uint8_t big_create(uint8_t big_handle, uint8_t adv_handle, uint8_t num_bi
 				return BT_HCI_ERR_INVALID_PARAM;
 			}
 
-			if (rtn > 0x0F) {
+			if (rtn > 0x1E) {
 				return BT_HCI_ERR_INVALID_PARAM;
 			}
 		}
@@ -326,6 +326,8 @@ static uint8_t big_create(uint8_t big_handle, uint8_t adv_handle, uint8_t num_bi
 	/* TODO: Move parameters to ULL if only accessed by ULL */
 	lll_adv_iso = &adv_iso->lll;
 	lll_adv_iso->handle = big_handle;
+	/* The Host can allow several PHYs, use the lowest of them for the BIG */
+	phy = LSB_GET(phy);
 	lll_adv_iso->phy = phy;
 	lll_adv_iso->phy_flags = PHY_FLAGS_S8;
 
@@ -363,6 +365,8 @@ static uint8_t big_create(uint8_t big_handle, uint8_t adv_handle, uint8_t num_bi
 
 		lll_adv_iso->bn = bn_event;
 		lll_adv_iso->iso_interval = iso_interval_us / PERIODIC_INT_UNIT_US;
+
+		rtn = ull_adv_iso_rtn_limit(rtn, lll_adv_iso->bn);
 	}
 
 	/* Calculate max available ISO event spacing */
@@ -1232,6 +1236,7 @@ static uint8_t ptc_calc(const struct lll_adv_iso *lll, uint32_t event_spacing,
 			 * ACL Peripheral role active in the BAP Broadcast Audio Sink device.
 			 */
 			ptc = MIN(ptc, (lll->bn * BT_CTLR_ADV_ISO_PTO_GROUP_COUNT));
+			ptc = ull_adv_iso_ptc_limit(ptc, nse, lll->bn);
 		}
 
 		/* FIXME: Do not remember why ptc is 4 bits, it should be 5 bits as ptc is a

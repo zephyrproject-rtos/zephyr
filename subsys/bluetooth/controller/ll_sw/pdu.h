@@ -1146,6 +1146,8 @@ struct pdu_big_info {
 #define PDU_BIG_INFO_CLEARTEXT_SIZE offsetof(struct pdu_big_info, giv)
 #define PDU_BIG_INFO_ENCRYPTED_SIZE sizeof(struct pdu_big_info)
 #define PDU_BIG_BN_MAX              0x07
+#define PDU_BIG_IRC_MAX             0x0FU
+#define PDU_BIG_NSE_MAX             0x1FU
 #define PDU_BIG_PAYLOAD_COUNT_MAX   28
 
 #define PDU_BIG_INFO_OFFS_GET(bi) \
@@ -1172,6 +1174,10 @@ struct pdu_big_info {
 	util_get_bits(&(bi)->sdu_packed[0], 0, 20)
 #define PDU_BIG_INFO_MAX_SDU_GET(bi) \
 	util_get_bits(&(bi)->sdu_packed[2], 4, 12)
+#define PDU_BIG_INFO_PHY_GET(bi) \
+	util_get_bits(&(bi)->chm_phy[4], 5, 3)
+#define PDU_BIG_INFO_FRAMING_GET(bi) \
+	util_get_bits(&(bi)->payload_count_framing[4], 7, 1)
 
 #define PDU_BIG_INFO_OFFS_SET(bi, val) \
 	util_set_bits(&(bi)->bi_packed_0_3[0], 0, 14, val)

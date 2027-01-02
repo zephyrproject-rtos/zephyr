@@ -718,8 +718,11 @@ void *radio_pkt_decrypt_get(void)
 #if defined(CONFIG_BT_CTLR_ADV_ISO) || defined(CONFIG_BT_CTLR_SYNC_ISO)
 /* Dedicated Rx PDU Buffer for Control PDU independent of node_rx with BIS Data
  * PDU buffer. Note this buffer will be used to store whole PDUs, not just the BIG control payload.
+ * A receiver needs room for the payload that the CCM can write, which can be longer.
  */
-static uint8_t pkt_big_ctrl[offsetof(struct pdu_bis, payload) + sizeof(struct pdu_big_ctrl)];
+static uint8_t pkt_big_ctrl[offsetof(struct pdu_bis, payload) +
+			    MAX(sizeof(struct pdu_big_ctrl),
+				IS_ENABLED(CONFIG_BT_CTLR_SYNC_ISO) ? LL_VND_OCTETS_RX_MIN : 0U)];
 
 void *radio_pkt_big_ctrl_get(void)
 {
@@ -2271,9 +2274,7 @@ static void *radio_ccm_ext_rx_pkt_set(struct ccm *cnf, uint8_t phy, uint8_t pdu_
 
 #if !defined(CONFIG_SOC_SERIES_NRF51) && \
 	!defined(CONFIG_SOC_NRF52832) && \
-	!defined(CONFIG_SOC_COMPATIBLE_NRF54LX) && \
-	(!defined(CONFIG_BT_CTLR_DATA_LENGTH_MAX) || \
-	 (CONFIG_BT_CTLR_DATA_LENGTH_MAX < ((HAL_RADIO_PDU_LEN_MAX) - 4U)))
+	!defined(CONFIG_SOC_COMPATIBLE_NRF54LX)
 	const uint8_t max_len = (NRF_RADIO->PCNF1 & RADIO_PCNF1_MAXLEN_Msk) >>
 				RADIO_PCNF1_MAXLEN_Pos;
 
@@ -2460,9 +2461,7 @@ static void *radio_ccm_ext_tx_pkt_set(struct ccm *cnf, uint8_t pdu_type, void *p
 
 #if !defined(CONFIG_SOC_SERIES_NRF51) && \
 	!defined(CONFIG_SOC_NRF52832) && \
-	!defined(CONFIG_SOC_COMPATIBLE_NRF54LX) && \
-	(!defined(CONFIG_BT_CTLR_DATA_LENGTH_MAX) || \
-	 (CONFIG_BT_CTLR_DATA_LENGTH_MAX < ((HAL_RADIO_PDU_LEN_MAX) - 4U)))
+	!defined(CONFIG_SOC_COMPATIBLE_NRF54LX)
 	const uint8_t max_len = (NRF_RADIO->PCNF1 & RADIO_PCNF1_MAXLEN_Msk) >>
 				RADIO_PCNF1_MAXLEN_Pos;
 

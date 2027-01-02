@@ -163,3 +163,27 @@ ZTEST(test_adv_iso_can_pto_from_repetitions, test_capped_bn)
 }
 
 ZTEST_SUITE(test_adv_iso_can_pto_from_repetitions, NULL, NULL, NULL, NULL, NULL);
+
+static ZTEST(test_adv_iso_nse_limits, test_rtn)
+{
+	/* IRC is at most 15 */
+	zassert_equal(ull_adv_iso_rtn_limit(0U, 1U), 0U);
+	zassert_equal(ull_adv_iso_rtn_limit(14U, 1U), 14U);
+	zassert_equal(ull_adv_iso_rtn_limit(15U, 1U), 14U);
+	zassert_equal(ull_adv_iso_rtn_limit(30U, 1U), 14U);
+
+	/* IRC x BN is at most 31: 10 x 3 and 4 x 7 */
+	zassert_equal(ull_adv_iso_rtn_limit(30U, 3U), 9U);
+	zassert_equal(ull_adv_iso_rtn_limit(30U, 7U), 3U);
+}
+
+static ZTEST(test_adv_iso_nse_limits, test_ptc)
+{
+	/* NSE is at most 31, pre-transmissions come in groups of BN */
+	zassert_equal(ull_adv_iso_ptc_limit(1U, 30U, 1U), 1U);
+	zassert_equal(ull_adv_iso_ptc_limit(1U, 31U, 1U), 0U);
+	zassert_equal(ull_adv_iso_ptc_limit(3U, 27U, 3U), 3U);
+	zassert_equal(ull_adv_iso_ptc_limit(3U, 30U, 3U), 0U);
+}
+
+ZTEST_SUITE(test_adv_iso_nse_limits, NULL, NULL, NULL, NULL, NULL);

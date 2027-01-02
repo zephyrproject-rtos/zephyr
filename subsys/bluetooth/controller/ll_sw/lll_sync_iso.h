@@ -69,8 +69,9 @@ struct lll_sync_iso {
 
 	uint32_t sdu_interval:20;
 	uint32_t irc_curr:4;
-	uint32_t ptc_curr:4;
-	uint32_t ptc:4;
+
+	uint8_t ptc_curr:5;
+	uint8_t ptc:5;
 
 	uint8_t bn_curr:3;
 	uint8_t bis_curr:5;
