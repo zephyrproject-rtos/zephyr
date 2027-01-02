@@ -1017,13 +1017,15 @@ static void port_delay_req_cleanup(struct ptp_port *port)
 
 static void port_clear_delay_req(struct ptp_port *port)
 {
-	sys_snode_t *prev = NULL;
-	struct ptp_msg *msg;
+	sys_snode_t *node;
 
-	SYS_SLIST_FOR_EACH_CONTAINER(&port->delay_req_list, msg, node) {
-		ptp_msg_unref(msg);
-		sys_slist_remove(&port->delay_req_list, prev, &msg->node);
-		prev = &msg->node;
+	/* The callback goes through the list in another thread. After this call it
+	 * does not run any more.
+	 */
+	net_if_unregister_timestamp_cb(&port->delay_req_ts_cb);
+
+	while ((node = sys_slist_get(&port->delay_req_list)) != NULL) {
+		ptp_msg_unref(CONTAINER_OF(node, struct ptp_msg, node));
 	}
 }
 
@@ -1758,7 +1760,6 @@ static void port_disable(struct ptp_port *port)
 	port_hybrid_tt_addr_invalidate(port);
 
 	net_if_unregister_timestamp_cb(&port->sync_ts_cb);
-	net_if_unregister_timestamp_cb(&port->delay_req_ts_cb);
 
 	ptp_clock_pollfd_invalidate();
 	port->sync_fup_pending = false;

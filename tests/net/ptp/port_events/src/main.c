@@ -1413,6 +1413,42 @@ ZTEST(ptp_port_events, test_disable_resets_pdelay_measurement_state)
 	stop_port_timers(&port);
 }
 
+/* Send two Delay_Req messages that wait for their TX timestamp and Delay_Resp */
+static void send_two_delay_reqs(struct ptp_port *port)
+{
+	for (int i = 0; i < 2; i++) {
+		atomic_set_bit(&port->timeouts, PTP_PORT_TIMER_DELAY_TO);
+		zassert_equal(ptp_port_timer_event_gen(port, &port->timers.delay), PTP_EVT_NONE,
+			      "Delay_Req should be sent");
+	}
+
+	zassert_equal(sys_slist_len(&port->delay_req_list), 2, "two Delay_Req should be pending");
+	zassert_not_null(last_timestamp_cb, "TX timestamp callback should be registered");
+	msg_unref_calls = 0;
+}
+
+static void assert_delay_reqs_released(const struct ptp_port *port)
+{
+	zassert_true(sys_slist_is_empty(&port->delay_req_list), "a Delay_Req is still pending");
+	zassert_equal(msg_unref_calls, 2, "both Delay_Req messages should be unreferenced");
+	zassert_is_null(last_timestamp_cb, "TX timestamp callback should be unregistered");
+}
+
+ZTEST(ptp_port_events, test_disable_releases_pending_delay_reqs)
+{
+	struct ptp_port port;
+
+	init_port(&port, PTP_PS_TIME_RECEIVER);
+	port.port_ds.enable = true;
+	send_two_delay_reqs(&port);
+	port.state_machine = disabled_state_machine;
+
+	ptp_port_event_handle(&port, PTP_EVT_DESIGNATED_DISABLED, false);
+	stop_port_timers(&port);
+
+	assert_delay_reqs_released(&port);
+}
+
 ZTEST(ptp_port_events, test_timer_qualification_timeout)
 {
 	struct ptp_port port;
