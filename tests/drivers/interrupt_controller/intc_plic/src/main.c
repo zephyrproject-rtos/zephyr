@@ -5,6 +5,8 @@
  */
 
 #include <stdint.h>
+#include <zephyr/devicetree.h>
+#include <zephyr/irq.h>
 #include <zephyr/ztest.h>
 
 uint32_t local_irq_to_reg_index(uint32_t local_irq);
@@ -28,6 +30,25 @@ ZTEST(intc_plic, test_local_irq_to_reg_offset)
 	zassert_equal(4, local_irq_to_reg_offset(0x20));
 	zassert_equal(4, local_irq_to_reg_offset(0x3f));
 	zassert_equal(8, local_irq_to_reg_offset(0x40));
+}
+
+/*
+ * An interrupt reads as enabled after irq_enable(), also with several CPUs. In S-mode with
+ * `alt_mapping.overlay`, Zephyr boots on hart 0, which has no supervisor context to enable.
+ */
+ZTEST(intc_plic, test_irq_is_enabled)
+{
+	const unsigned int irq = DT_IRQN(DT_NODELABEL(uart0));
+
+	if (IS_ENABLED(CONFIG_RISCV_S_MODE) && IS_ENABLED(CONFIG_TEST_INTC_PLIC_ALT_MAPPING)) {
+		ztest_test_skip();
+	}
+
+	irq_enable(irq);
+	zassert_true(irq_is_enabled(irq));
+
+	irq_disable(irq);
+	zassert_false(irq_is_enabled(irq));
 }
 
 ZTEST(intc_plic, test_hart_context_mapping)
