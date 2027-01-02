@@ -134,6 +134,23 @@
 		};
 	};
 
+	zephyr_udc0: usb@fc000000 {
+		compatible = "rockchip,rk3588-dwc3", "snps,dwc3";
+		reg = <0xfc000000 0x400000>;
+		reg-names = "base";
+		maximum-speed = "high-speed";
+		num-bidir-endpoints = <16>;
+		num-in-endpoints = <1>;
+		num-out-endpoints = <1>;
+		interrupts = <GIC_SPI 220 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+		interrupt-names = "usb";
+		interrupt-parent = <&gic>;
+		usb2-phy-type = "utmi_wide";
+		usb2phy-grf = <&usb2phy0_grf>;
+		usb3phy-grf = <&usbdpphy0_grf>;
+		status = "disabled";
+	};
+
 	sys_grf: syscon@fd58c000 {
 		compatible = "syscon";
 		reg = <0xfd58c000 0x1000>;
@@ -143,6 +160,18 @@
 	php_grf: syscon@fd5b0000 {
 		compatible = "syscon";
 		reg = <0xfd5b0000 0x1000>;
+		status = "okay";
+	};
+
+	usbdpphy0_grf: syscon@fd5c8000 {
+		compatible = "syscon";
+		reg = <0xfd5c8000 0x1000>;
+		status = "okay";
+	};
+
+	usb2phy0_grf: syscon@fd5d0000 {
+		compatible = "syscon";
+		reg = <0xfd5d0000 0x1000>;
 		status = "okay";
 	};
 
