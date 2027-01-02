@@ -8,7 +8,7 @@
 #include <mem.h>
 
 #include <zephyr/dt-bindings/gpio/gpio.h>
-#include <zephyr/dt-bindings/clock/ch32v20x_30x-clocks.h>
+#include <zephyr/dt-bindings/clock/ch32h41x-clocks.h>
 #include <zephyr/dt-bindings/reset/ch32v20x_30x-reset.h>
 
 / {
@@ -42,6 +42,11 @@
 		ranges;
 		#address-cells = <1>;
 		#size-cells = <1>;
+
+		esig: esig@1ffff7e0 {
+			compatible = "wch,esig";
+			reg = <0x1ffff7e0 0x20>;
+		};
 
 		usart8: uart@40002000 {
 			compatible = "wch,usart";
@@ -144,6 +149,17 @@
 
 			#address-cells = <1>;
 			#size-cells = <1>;
+		};
+
+		usbfs0: usbfs@40023400 {
+			compatible = "wch,usbfs";
+			reg = <0x40023400 92>;
+			clocks = <&rcc CH32H41x_CLOCK_OTG_FS>;
+			num-bidir-endpoints = <8>;
+			maximum-speed = "full-speed";
+			interrupt-parent = <&pfic>;
+			interrupts = <67>;
+			status = "disabled";
 		};
 	};
 };
