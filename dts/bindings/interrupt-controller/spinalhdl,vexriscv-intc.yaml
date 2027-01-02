@@ -1,0 +1,49 @@
+# Copyright (c) 2026 Baochip contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  VexRiscv external interrupt array.
+
+  VexRiscv's ExternalInterruptArrayPlugin gives the CPU up to 32 external
+  interrupt inputs. They are masked and read back through custom CSRs, and
+  the masked result drives the machine external interrupt. A VexRiscv with
+  supervisor support has a second mask and pending pair driving the
+  supervisor external interrupt.
+
+  The reg property holds CSR numbers, not memory addresses. The machine pair
+  is named "m_irq_mask" and "m_irq_pending", and the optional supervisor pair
+  "s_irq_mask" and "s_irq_pending".
+
+  The first interrupt is the machine external interrupt of the hart. A
+  VexRiscv with supervisor support lists the supervisor external interrupt
+  as well. The kernel uses the pair and the line matching the privilege mode
+  it runs in.
+
+  Example:
+
+    intc0: interrupt-controller@bc0 {
+      compatible = "spinalhdl,vexriscv-intc";
+      reg = <0xbc0 0x1>, <0xfc0 0x1>, <0x9c0 0x1>, <0xdc0 0x1>;
+      reg-names = "m_irq_mask", "m_irq_pending", "s_irq_mask", "s_irq_pending";
+      interrupts-extended = <&hlic 11>, <&hlic 9>;
+      interrupt-controller;
+      #address-cells = <0>;
+      #interrupt-cells = <1>;
+    };
+
+compatible: "spinalhdl,vexriscv-intc"
+
+include: [interrupt-controller.yaml, base.yaml]
+
+properties:
+  reg:
+    required: true
+
+  reg-names:
+    required: true
+
+  "#interrupt-cells":
+    const: 1
+
+interrupt-cells:
+  - irq
