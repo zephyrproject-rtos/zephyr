@@ -737,7 +737,10 @@ static int IRAM_ATTR spi_esp32_transfer_start(const struct device *dev)
 	spi_hal_dev_config_t *hal_dev = &data->dev_config;
 	bool lsb = (ctx->config->operation & SPI_TRANSFER_LSB) != 0U;
 	bool packed = ((data->word_size % 8U) != 0U) || ((data->dfs > 1U) && !lsb);
-	bool bounce = packed || spi_esp32_tx_bounce(cfg, ctx->tx_buf);
+	/* A full-duplex chunk that only receives: it sends zeros */
+	bool rx_only = (ctx->tx_buf == NULL) && (ctx->rx_buf != NULL) && !hal_dev->half_duplex;
+	bool rx_bounce = rx_only && (cfg->dma_buf != NULL);
+	bool bounce = packed || spi_esp32_tx_bounce(cfg, ctx->tx_buf) || rx_bounce;
 	size_t dma_max_sz = bounce ? CONFIG_SPI_ESP32_DMA_BUF_SIZE : SPI_DMA_MAX_BUFFER_SIZE;
 	size_t max_buf_sz = cfg->dma_enabled ? dma_max_sz : SOC_SPI_MAXIMUM_BUFFER_SIZE;
 	size_t max_frames = packed ? (max_buf_sz * 8U) / data->word_size : max_buf_sz / data->dfs;
@@ -803,11 +806,15 @@ static int IRAM_ATTR spi_esp32_transfer_start(const struct device *dev)
 				LOG_ERR("No buffer to send Tx from");
 				return -ENOMEM;
 			}
-		} else if (!ctx->tx_buf && ctx->rx_buf && !hal_dev->half_duplex) {
-			/* Full-duplex RX-only transfer: allocate zero-filled TX buffer.
-			 * In loopback configurations (GPIO matrix or external wire),
-			 * SDO must actively output zeros so SDI receives zeros.
+		} else if (rx_bounce) {
+			/* Full-duplex RX-only transfer: SDO sends zeros, so that SDI
+			 * receives zeros in loopback configurations (GPIO matrix or
+			 * external wire). They come from the TX bounce buffer.
 			 */
+			tx = cfg->dma_buf;
+			memset(tx, 0, transfer_len_bytes);
+		} else if (rx_only) {
+			/* Without bounce buffers: a zero-filled TX buffer */
 			tx_temp = k_calloc(dma_len_rx, sizeof(uint8_t));
 			if (!tx_temp) {
 				LOG_ERR("Error allocating zero buffer for RX-only");
@@ -821,7 +828,12 @@ static int IRAM_ATTR spi_esp32_transfer_start(const struct device *dev)
 			 * corruption.
 			 */
 			LOG_DBG("Rx buffer not DMA capable");
-			rx_temp = k_calloc(((dma_len_rx << 3) + 31) / 8, sizeof(uint8_t));
+			if (rx_bounce) {
+				/* The chunk fits in the RX bounce buffer, rounded up */
+				rx_temp = &cfg->dma_buf[SPI_DMA_BUF_RX_OFFSET];
+			} else {
+				rx_temp = k_calloc(((dma_len_rx << 3) + 31) / 8, sizeof(uint8_t));
+			}
 			if (!rx_temp) {
 				LOG_ERR("Error allocating temp buffer Rx");
 				err = -ENOMEM;
@@ -843,6 +855,7 @@ static int IRAM_ATTR spi_esp32_transfer_start(const struct device *dev)
 	data->chunk_packed = false;
 	data->chunk_tx_temp = tx_temp;
 	data->chunk_rx_temp = rx_temp;
+	data->chunk_rx_bounce = rx_bounce;
 	data->chunk_frames = transfer_len_frames;
 	data->chunk_active = true;
 
@@ -850,7 +863,9 @@ static int IRAM_ATTR spi_esp32_transfer_start(const struct device *dev)
 
 free:
 	k_free(tx_temp);
-	k_free(rx_temp);
+	if (!rx_bounce) {
+		k_free(rx_temp);
+	}
 
 	return err;
 }
@@ -875,7 +890,9 @@ static void IRAM_ATTR spi_esp32_transfer_finish(const struct device *dev)
 	spi_context_update_rx(ctx, data->dfs, data->chunk_frames);
 
 	k_free(data->chunk_tx_temp);
-	k_free(rx_temp);
+	if (!data->chunk_rx_bounce) {
+		k_free(rx_temp);
+	}
 	data->chunk_active = false;
 }
 
