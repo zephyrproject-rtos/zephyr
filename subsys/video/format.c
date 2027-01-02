@@ -5,6 +5,7 @@
 
 #include <zephyr/drivers/video.h>
 #include <zephyr/logging/log.h>
+#include <zephyr/pixel/formats.h>
 #include <zephyr/video/video.h>
 
 LOG_MODULE_REGISTER(video_format, CONFIG_VIDEO_LOG_LEVEL);
@@ -52,22 +53,22 @@ int video_estimate_fmt_size(struct video_format *fmt)
 	}
 
 	switch (fmt->pixelformat) {
-	case VIDEO_PIX_FMT_JPEG:
-	case VIDEO_PIX_FMT_PNG:
-	case VIDEO_PIX_FMT_H264:
+	case PIX_FMT_JPEG:
+	case PIX_FMT_PNG:
+	case PIX_FMT_H264:
 		/* Rough estimate for the worst case (quality = 100) */
 		fmt->pitch = 0;
 		fmt->size = fmt->width * fmt->height * 2;
 		break;
-	case VIDEO_PIX_FMT_NV12:
-	case VIDEO_PIX_FMT_NV21:
+	case PIX_FMT_NV12:
+	case PIX_FMT_NV21:
 		/* Full Y plane, then the interleaved CbCr plane at half height */
 		fmt->pitch = fmt->width;
 		fmt->size = fmt->pitch * fmt->height * 3U / 2U;
 		break;
 	default:
 		/* Uncompressed format */
-		fmt->pitch = fmt->width * video_bits_per_pixel(fmt->pixelformat) / BITS_PER_BYTE;
+		fmt->pitch = fmt->width * pix_fmt_bits_per_pixel(fmt->pixelformat) / BITS_PER_BYTE;
 		if (fmt->pitch == 0) {
 			return -ENOTSUP;
 		}
