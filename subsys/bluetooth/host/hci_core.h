@@ -47,6 +47,7 @@
 enum {
 	BT_DEV_ENABLING,    /* Host stack is being enabled */
 	BT_DEV_DISABLING,   /* Host stack is being disabled */
+	BT_DEV_TEARDOWN,    /* Set when bt_disable() tears down, until bt_enable() */
 	BT_DEV_OPEN,        /* HCI transport is open */
 	BT_DEV_CTLR_RX,     /* Controller has sent a packet during bt_enable() */
 	BT_DEV_CMD_FAILED,  /* The controller stopped responding to commands */
@@ -101,6 +102,7 @@ enum {
 /* Flags which should not be cleared upon HCI_Reset */
 #define BT_DEV_PERSISTENT_FLAGS (BIT(BT_DEV_ENABLING) | \
 				 BIT(BT_DEV_DISABLING) | \
+				 BIT(BT_DEV_TEARDOWN) | \
 				 BIT(BT_DEV_OPEN) | \
 				 BIT(BT_DEV_CTLR_RX) | \
 				 BIT(BT_DEV_CMD_FAILED) | \
