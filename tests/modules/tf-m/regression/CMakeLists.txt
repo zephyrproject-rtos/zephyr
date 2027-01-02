@@ -351,3 +351,17 @@ add_inc_and_src_if_def(
   SRC
     ${TFM_TEST_REG_TEST_PATH}/secure_fw/suites/spm/common/suites/mmiovec_test.c
 )
+
+# Allow the Non-Secure application to use TF-M's exported target/project
+# configuration headers, keeping its configuration consistent with the
+# Secure image. The TF-M Non-Secure regression tests rely on this.
+if(CONFIG_TFM_INCLUDE_TARGET_CONFIG_HEADER_FILE)
+  target_compile_definitions(app PRIVATE
+    TARGET_CONFIG_HEADER_FILE=\"${TFM_API_NS_PATH}/interface/include/config_tfm_target.h\"
+  )
+endif()
+if(CONFIG_TFM_INCLUDE_PROJECT_CONFIG_HEADER_FILE)
+  target_compile_definitions(app PRIVATE
+    PROJECT_CONFIG_HEADER_FILE=\"${TFM_API_NS_PATH}/interface/include/config_tfm_project.h\"
+  )
+endif()
