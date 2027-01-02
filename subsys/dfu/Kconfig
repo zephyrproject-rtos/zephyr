@@ -7,6 +7,12 @@
 # DFU
 #
 
+config HAS_NXP_BOOT
+	bool
+	help
+	  The SoC implements the backend of the NXP boot image manager, see
+	  NXP_BOOT_IMG_MANAGER.
+
 menuconfig IMG_MANAGER
 	bool "DFU image manager"
 	depends on STREAM_FLASH
@@ -22,7 +28,6 @@ choice
 	default MCUBOOT_IMG_MANAGER
 	help
 	  Choice support for managing DFU image.
-	  So far only mcuboot support is available.
 
 config MCUBOOT_IMG_MANAGER
 	bool "Image manager for mcuboot"
@@ -31,12 +36,69 @@ config MCUBOOT_IMG_MANAGER
 	help
 	  Enable support for managing DFU image downloaded using mcuboot.
 
+config NXP_BOOT_IMG_MANAGER
+	bool "Image manager for the NXP boot"
+	depends on HAS_NXP_BOOT
+	depends on FLASH_MAP
+	depends on FLASH_PAGE_LAYOUT
+	depends on REBOOT
+	depends on !BOOTLOADER_MCUBOOT || MCUBOOT_BOOTLOADER_MODE_SWAP_USING_OFFSET || \
+		MCUBOOT_BOOTLOADER_MODE_SWAP_USING_MOVE || \
+		MCUBOOT_BOOTLOADER_MODE_SWAP_SCRATCH || \
+		MCUBOOT_BOOTLOADER_MODE_OVERWRITE_ONLY
+	select MCUBOOT_BOOTUTIL_LIB
+	imply MCUMGR_MGMT_NOTIFICATION_HOOKS
+	imply MCUMGR_GRP_IMG_STATUS_HOOKS
+	imply MCUMGR_GRP_IMG_UPLOAD_CHECK_HOOK
+	help
+	  Enable support for managing DFU images that the boot ROM of an NXP SoC can install,
+	  next to the images that MCUboot installs. The API of zephyr/dfu/mcuboot.h is implemented,
+	  except for the RAM load and direct XIP modes, and zephyr/dfu/nxp_boot.h adds the
+	  functions that clients use to check an upload early.
+
+	  Images are in the MCUboot format. MCUboot as boot loader is optional. A container for the
+	  boot ROM, for example an SB3.1 container on MCX W71 and MCX W72, is wrapped in an MCUboot
+	  header with imgtool --non-bootable and uploaded to slot 1. Selecting slot 1 with
+	  boot_set_next_slot() checks the container and asks the boot ROM to install it at the next
+	  reset. The result of the boot ROM is logged at the next boot and slot 1 is cleared.
+
+	  Without MCUboot, slot 0 has to start where the boot ROM expects the vector table, so the
+	  application has no boot partition, and every upload must be a container, the application
+	  included. With MCUboot, slot 1 also takes application images, which MCUboot installs.
+	  MCUboot does not swap an image marked non-bootable, so it keeps booting slot 0 while the
+	  boot ROM handles the container. A container is refused while slot 0 is not confirmed.
+
 endchoice
 
-if MCUBOOT_IMG_MANAGER
+if NXP_BOOT_IMG_MANAGER
+
+config NXP_BOOT_IMG_MANAGER_MCUMGR
+	bool "MCUmgr upload checks"
+	default y
+	depends on MCUMGR_GRP_IMG
+	depends on MCUMGR_MGMT_NOTIFICATION_HOOKS
+	depends on MCUMGR_GRP_IMG_STATUS_HOOKS
+	depends on MCUMGR_GRP_IMG_UPLOAD_CHECK_HOOK
+	help
+	  Check the first chunk of each MCUmgr image upload with nxp_boot_check_header(), and drop
+	  a boot ROM request that has not run yet when a new upload starts.
+
+	  Without these checks, which can be disabled, the functionality stays but with limits:
+
+	  - A wrong payload is only refused when the image is selected with the test or confirm
+	    command, after the whole upload. Over Bluetooth LE a 300 KB upload takes about 13 s.
+	  - A boot ROM request that has not run yet is not dropped when a new upload starts. Set
+	    MCUMGR_GRP_IMG_ALLOW_ERASE_PENDING to n to refuse the upload while slot 1 is selected.
+	    Otherwise the boot ROM refuses a container that does not match its signature, which
+	    costs one erase cycle of its configuration sector.
+
+endif # NXP_BOOT_IMG_MANAGER
+
+if MCUBOOT_IMG_MANAGER || NXP_BOOT_IMG_MANAGER
 
 config MCUBOOT_SHELL
 	bool "MCUboot shell"
+	depends on MCUBOOT_IMG_MANAGER
 	depends on SHELL
 	help
 	  Enable shell module, which provides information about image slots and
@@ -45,6 +107,7 @@ config MCUBOOT_SHELL
 
 config MCUBOOT_TRAILER_SWAP_TYPE
 	bool "use trailer's swap_type field"
+	depends on MCUBOOT_IMG_MANAGER
 	default y
 	help
 	  Enables usage swap type field which is required after
@@ -99,7 +162,7 @@ config IMG_CUSTOM_SECTOR_SIZE
 	  sector size in the MCUboot image for optimisation reasons (e.g. to reduce the size of
 	  the swap status area).
 
-endif # MCUBOOT_IMG_MANAGER
+endif # MCUBOOT_IMG_MANAGER || NXP_BOOT_IMG_MANAGER
 
 module = IMG_MANAGER
 module-str = image manager

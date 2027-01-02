@@ -219,6 +219,8 @@ For more details:
 .. _blhost Website:
    https://www.nxp.com/search?keyword=blhost&start=0
 
+.. include:: ../../common/mcxw7x-nbu-rom-update.rst.inc
+
 Troubleshooting
 ===============
 
