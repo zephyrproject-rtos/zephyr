@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: Copyright (c) 2027 Free SAS
+# SPDX-License-Identifier: Apache-2.0
+#
+# Author: Vincent Jardin <vjardin@free.fr>
+
+board:
+  name: ra_eco_ra4m2
+  full_name: RA-Eco-RA4M2-100PIN
+  vendor: ramcu
+  socs:
+    - name: r7fa4m2ad3cfp

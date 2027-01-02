@@ -1,0 +1,27 @@
+# SPDX-FileCopyrightText: Copyright (c) 2027 Free SAS
+# SPDX-License-Identifier: Apache-2.0
+#
+# Author: Vincent Jardin <vjardin@free.fr>
+
+identifier: ra_eco_ra4m2
+name: RA-Eco-RA4M2-100PIN
+type: mcu
+arch: arm
+ram: 128
+flash: 512
+toolchain:
+  - zephyr
+  - gnuarmemb
+supported:
+  - arduino_gpio
+  - arduino_i2c
+  - gpio
+  - i2c
+  - input
+  - pwm
+  - rtc
+  - spi
+  - uart
+  - usbd
+  - watchdog
+vendor: ramcu
