@@ -14,6 +14,7 @@
 
 #include <zephyr/device.h>
 #include <zephyr/drivers/sdhc.h>
+#include <zephyr/net_buf.h>
 #include <zephyr/sd/sd.h>
 
 #ifdef __cplusplus
@@ -204,6 +205,102 @@ int sdio_read_addr(struct sdio_func *func, uint32_t reg, uint8_t *data,
  */
 int sdio_write_addr(struct sdio_func *func, uint32_t reg, uint8_t *data,
 		    uint32_t len);
+
+/**
+ * @brief Read bytes from SDIO fifo into a net_buf chain
+ *
+ * Reads from an SDIO register treated as a fifo, filling each fragment
+ * of @p buf in turn. All reads are done from the same address.
+ * The whole chain is moved with one CMD53. Block mode is used when the chain
+ * length is a multiple of the function block size, byte mode when it fits in
+ * one byte mode transfer. Other lengths are rejected, not split. The SD host
+ * controller may add its own limits on fragment count and alignment.
+ *
+ * @kconfig_dep{CONFIG_SDHC_SCATTER_GATHER_TRANSFER}
+ *
+ * @param func function to read from
+ * @param reg register address of fifo
+ * @param buf net_buf chain to fill; each buffer receives as many bytes as its len
+ * @retval 0 read succeeded
+ * @retval -ENOTSUP scatter-gather support is disabled or the card is not SDIO
+ * @retval -EINVAL chain is empty, has an unsupported length, or is rejected by the host
+ * @retval -EBUSY card is busy with another request
+ * @retval -ETIMEDOUT card read timed out
+ * @retval -EIO I/O error
+ */
+int sdio_read_sg_fifo(struct sdio_func *func, uint32_t reg, struct net_buf *buf);
+
+/**
+ * @brief Write bytes from a net_buf chain to SDIO fifo
+ *
+ * Writes each fragment of @p buf in turn to an SDIO register treated as
+ * a fifo. All writes are done to the same address.
+ * The whole chain is moved with one CMD53. Block mode is used when the chain
+ * length is a multiple of the function block size, byte mode when it fits in
+ * one byte mode transfer. Other lengths are rejected, not split. The SD host
+ * controller may add its own limits on fragment count and alignment.
+ *
+ * @kconfig_dep{CONFIG_SDHC_SCATTER_GATHER_TRANSFER}
+ *
+ * @param func function to write to
+ * @param reg register address of fifo
+ * @param buf net_buf chain holding the data to write
+ * @retval 0 write succeeded
+ * @retval -ENOTSUP scatter-gather support is disabled or the card is not SDIO
+ * @retval -EINVAL chain is empty, has an unsupported length, or is rejected by the host
+ * @retval -EBUSY card is busy with another request
+ * @retval -ETIMEDOUT card write timed out
+ * @retval -EIO I/O error
+ */
+int sdio_write_sg_fifo(struct sdio_func *func, uint32_t reg, struct net_buf *buf);
+
+/**
+ * @brief Copy bytes from an SDIO card into a net_buf chain
+ *
+ * Copies bytes from an SDIO card, starting from the provided address,
+ * filling each fragment of @p buf in turn.
+ * The whole chain is moved with one CMD53. Block mode is used when the chain
+ * length is a multiple of the function block size, byte mode when it fits in
+ * one byte mode transfer. Other lengths are rejected, not split. The SD host
+ * controller may add its own limits on fragment count and alignment.
+ *
+ * @kconfig_dep{CONFIG_SDHC_SCATTER_GATHER_TRANSFER}
+ *
+ * @param func function to read from
+ * @param reg register address to start copy at
+ * @param buf net_buf chain to fill; each buffer receives as many bytes as its len
+ * @retval 0 read succeeded
+ * @retval -ENOTSUP scatter-gather support is disabled or the card is not SDIO
+ * @retval -EINVAL chain is empty, has an unsupported length, or is rejected by the host
+ * @retval -EBUSY card is busy with another request
+ * @retval -ETIMEDOUT card read timed out
+ * @retval -EIO I/O error
+ */
+int sdio_read_sg_addr(struct sdio_func *func, uint32_t reg, struct net_buf *buf);
+
+/**
+ * @brief Copy bytes from a net_buf chain to an SDIO card
+ *
+ * Copies each fragment of @p buf in turn to an SDIO card, starting at
+ * the provided address.
+ * The whole chain is moved with one CMD53. Block mode is used when the chain
+ * length is a multiple of the function block size, byte mode when it fits in
+ * one byte mode transfer. Other lengths are rejected, not split. The SD host
+ * controller may add its own limits on fragment count and alignment.
+ *
+ * @kconfig_dep{CONFIG_SDHC_SCATTER_GATHER_TRANSFER}
+ *
+ * @param func function to write to
+ * @param reg register address to start copy at
+ * @param buf net_buf chain holding the data to write
+ * @retval 0 write succeeded
+ * @retval -ENOTSUP scatter-gather support is disabled or the card is not SDIO
+ * @retval -EINVAL chain is empty, has an unsupported length, or is rejected by the host
+ * @retval -EBUSY card is busy with another request
+ * @retval -ETIMEDOUT card write timed out
+ * @retval -EIO I/O error
+ */
+int sdio_write_sg_addr(struct sdio_func *func, uint32_t reg, struct net_buf *buf);
 
 #ifdef __cplusplus
 }

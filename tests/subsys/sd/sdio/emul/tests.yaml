@@ -12,3 +12,7 @@ common:
 
 tests:
   sd.sdio.emul.ops: {}
+  sd.sdio.emul.sg:
+    extra_configs:
+      - CONFIG_NET_BUF=y
+      - CONFIG_SDHC_SCATTER_GATHER_TRANSFER=y
