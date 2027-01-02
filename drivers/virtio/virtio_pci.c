@@ -110,8 +110,9 @@ struct virtio_pci_config {
  * caches will stay coherent
  */
 
-void virtio_pci_isr(const struct device *dev)
+void virtio_pci_isr(const void *arg)
 {
+	const struct device *dev = arg;
 	struct virtio_pci_data *data = dev->data;
 	k_spinlock_key_t key = k_spin_lock(&data->isr_lock);
 
