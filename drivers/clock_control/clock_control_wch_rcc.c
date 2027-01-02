@@ -40,7 +40,9 @@
 #define WCH_RCC_CLOCK_ID_OFFSET(id) (((id) >> 5) & 0xFF)
 #define WCH_RCC_CLOCK_ID_BIT(id)    ((id) & 0x1F)
 #define WCH_RCC_PLLMUL_VAL(mul)     (((mul) << 0x12) & RCC_PLLMULL)
-#define WCH_RCC_SYSCLK              DT_PROP(DT_NODELABEL(cpu0), clock_frequency)
+#define WCH_RCC_HB_PRESCALER        DT_INST_PROP_OR(0, hb_prescaler, 1)
+#define WCH_RCC_HCLK                DT_PROP(DT_NODELABEL(cpu0), clock_frequency)
+#define WCH_RCC_SYSCLK              (WCH_RCC_HCLK * WCH_RCC_HB_PRESCALER)
 
 #if WCH_RCC_SRC_IS_H41X_PLL
 /*
@@ -102,13 +104,7 @@ static int clock_control_wch_rcc_get_rate(const struct device *dev, clock_contro
 	const struct clock_control_wch_rcc_config *config = dev->config;
 	RCC_TypeDef *regs = config->regs;
 	uint32_t cfgr0 = regs->CFGR0;
-#if WCH_RCC_SRC_IS_H41X_PLL
-	/* The H41x SysTick runs from HCLK, while the V5F core and SYSCLK run faster. */
-	uint32_t sysclk = WCH_RCC_SYSCLK;
-#else
-	uint32_t sysclk = CONFIG_SYS_CLOCK_HW_CYCLES_PER_SEC;
-#endif
-	uint32_t ahbclk = sysclk;
+	uint32_t ahbclk = WCH_RCC_SYSCLK;
 
 #if WCH_RCC_SRC_IS_H41X_PLL
 	switch (cfgr0 & RCC_FPRE) {
@@ -130,18 +126,28 @@ static int clock_control_wch_rcc_get_rate(const struct device *dev, clock_contro
 	if ((cfgr0 & RCC_HPRE_3) != 0) {
 		/* The range 0b1000 divides by a power of 2, where 0b1000 is /2, 0b1001 is /4, etc.
 		 */
-		ahbclk /= 2 << ((cfgr0 & (RCC_HPRE_0 | RCC_HPRE_1 | RCC_HPRE_2)) >> 4);
+		ahbclk /= 2 << ((cfgr0 & (RCC_HPRE_0 | RCC_HPRE_1 | RCC_HPRE_2)) / RCC_HPRE_0);
 	} else {
 		/* The range 0b0nnn divides by n + 1, where 0b0000 is /1, 0b001 is /2, etc. */
-		ahbclk /= ((cfgr0 & (RCC_HPRE_0 | RCC_HPRE_1 | RCC_HPRE_2)) >> 4) + 1;
+		ahbclk /= ((cfgr0 & (RCC_HPRE_0 | RCC_HPRE_1 | RCC_HPRE_2)) / RCC_HPRE_0) + 1;
 	}
 
-	/* The datasheet says that AHB == APB1 == APB2, but the registers imply that APB1 and APB2
-	 * can be divided from the AHB clock. Assume that the clock tree diagram is correct and
-	 * always return AHB.
-	 */
+	/* As at 2026-12, AHB == APB1 == APB2. */
 	*rate = ahbclk;
 	return 0;
+}
+
+/* Returns the register value for the given HB prescale factor */
+static uint32_t clock_control_wch_rcc_hpre_cfg(uint32_t prescaler)
+{
+	if (prescaler == 1) {
+		return RCC_HPRE_DIV1;
+	} else if (prescaler <= 8) {
+		/* 2, 3...8 */
+		return (prescaler - 1) * RCC_HPRE_0;
+	}
+	/* 16, 32...256 */
+	return RCC_HPRE_3 | (LOG2(prescaler) - 1) * RCC_HPRE_0;
 }
 
 static void clock_control_wch_rcc_setup_flash(void)
@@ -150,23 +156,23 @@ static void clock_control_wch_rcc_setup_flash(void)
 	uint32_t latency;
 
 #if defined(CONFIG_SOC_CH32V003)
-	if (WCH_RCC_SYSCLK <= 24000000) {
+	if (WCH_RCC_HCLK <= 24000000) {
 		latency = FLASH_ACTLR_LATENCY_0;
 	} else {
 		latency = FLASH_ACTLR_LATENCY_1;
 	}
 #elif defined(CONFIG_SOC_CH32V006)
-	if (WCH_RCC_SYSCLK <= 15000000) {
+	if (WCH_RCC_HCLK <= 15000000) {
 		latency = FLASH_ACTLR_LATENCY_0;
-	} else if (WCH_RCC_SYSCLK <= 24000000) {
+	} else if (WCH_RCC_HCLK <= 24000000) {
 		latency = FLASH_ACTLR_LATENCY_1;
 	} else {
 		latency = FLASH_ACTLR_LATENCY_2;
 	}
 #elif defined(CONFIG_SOC_CH32V103)
-	if (WCH_RCC_SYSCLK <= 24000000) {
+	if (WCH_RCC_HCLK <= 24000000) {
 		latency = FLASH_ACTLR_LATENCY_0;
-	} else if (WCH_RCC_SYSCLK <= 48000000) {
+	} else if (WCH_RCC_HCLK <= 48000000) {
 		latency = FLASH_ACTLR_LATENCY_1;
 	} else {
 		latency = FLASH_ACTLR_LATENCY_2;
@@ -316,6 +322,13 @@ static int clock_control_wch_rcc_init(const struct device *dev)
 		}
 	}
 
+	/*
+	 * Set the prescaler before switching the clock source so the chip always runs
+	 * at or less than the intended rate.
+	 */
+	RCC->CFGR0 =
+		(RCC->CFGR0 & ~RCC_HPRE) | clock_control_wch_rcc_hpre_cfg(WCH_RCC_HB_PRESCALER);
+
 	if (IS_ENABLED(WCH_RCC_SRC_IS_HSI)) {
 		RCC->CFGR0 = (RCC->CFGR0 & ~RCC_SW) | RCC_SW_HSI;
 	} else if (IS_ENABLED(WCH_RCC_SRC_IS_HSE)) {
@@ -327,8 +340,6 @@ static int clock_control_wch_rcc_init(const struct device *dev)
 
 	/* Clear the interrupt flags. */
 	RCC->INTR = RCC_CSSC | RCC_PLLRDYC | RCC_HSERDYC | RCC_LSIRDYC;
-	/* HCLK = SYSCLK = APB1 */
-	RCC->CFGR0 = (RCC->CFGR0 & ~RCC_HPRE) | RCC_HPRE_DIV1;
 
 	return 0;
 }
