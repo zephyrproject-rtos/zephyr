@@ -580,6 +580,7 @@ static void mac_apply_dl_fctrl(struct lwan_ctx *ctx,
 	if ((hdr->mhdr & LORAWAN_PKT_MHDR_TYPE_MASK) ==
 	    LORAWAN_PKT_MHDR_CONF_DATA_DOWN) {
 		ctx->pending |= LWAN_PENDING_ACK;
+		frame_info->flags |= LORAWAN_DATA_PENDING;
 	}
 }
 
