@@ -50,6 +50,7 @@ tests:
       - nucleo_c5a3zg
       - esp32_ethernet_kit/esp32/procpu
       - esp32p4x_function_ev_board/esp32p4/hpcore
+      - esp32s31_function_coreboard/esp32s31/hpcore
       - frdm_mcxn947/mcxn947/cpu0
       - frdm_mcxa577
       - frdm_mcxa577/mcxa577/mii
