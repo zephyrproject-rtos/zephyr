@@ -38,6 +38,7 @@ GTEXT(z_riscv_switch)
 GTEXT(z_thread_mark_switched_in)
 GTEXT(z_riscv_configure_stack_guard)
 GTEXT(z_riscv_fpu_thread_context_switch)
+GTEXT(z_riscv_vector_thread_context_switch)
 
 /* void z_riscv_switch(k_thread_t *switch_to, k_thread_t *switch_from) */
 SECTION_FUNC(TEXT, z_riscv_switch)
@@ -47,6 +48,15 @@ SECTION_FUNC(TEXT, z_riscv_switch)
 
 	/* Save the old thread's stack pointer */
 	sr sp, _thread_offset_to_sp(a1)
+
+#ifdef CONFIG_RISCV_VECTOR
+	/* Preserve a0/a1 across the call. s0/s1 are saved already. */
+	mv s0, a0
+	mv s1, a1
+	call z_riscv_vector_thread_context_switch
+	mv a0, s0
+	mv a1, s1
+#endif
 
 #ifdef CONFIG_SMP
 	/*

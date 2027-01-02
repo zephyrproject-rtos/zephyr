@@ -95,6 +95,12 @@ void arch_new_thread(struct k_thread *thread, k_thread_stack_t *stack,
 	stack_init->mstatus |= MSTATUS_FS_INIT;
 #endif
 
+#ifdef CONFIG_RISCV_VECTOR
+	/* Do not leak the context of a former thread that used the same object. */
+	memset(&thread->arch.saved_vector_context, 0, sizeof(thread->arch.saved_vector_context));
+	thread->arch.vector_cpu = Z_RISCV_VECTOR_CPU_NONE;
+#endif
+
 #if defined(CONFIG_USERSPACE)
 	/* Clear user thread context */
 #ifdef CONFIG_RISCV_PMP

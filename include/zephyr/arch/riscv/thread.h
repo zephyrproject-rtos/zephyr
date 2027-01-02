@@ -64,6 +64,20 @@ struct z_riscv_fp_context {
 };
 typedef struct z_riscv_fp_context z_riscv_fp_context_t;
 
+#ifdef CONFIG_RISCV_VECTOR
+struct z_riscv_vector_context {
+	unsigned long vstart;
+	unsigned long vl;
+	unsigned long vtype;
+	unsigned long vcsr;
+	uint8_t vregs[32 * (CONFIG_RISCV_VECTOR_VLEN_MAX / 8)];
+};
+typedef struct z_riscv_vector_context z_riscv_vector_context_t;
+
+/* Value of _thread_arch.vector_cpu if the context is not live on any CPU */
+#define Z_RISCV_VECTOR_CPU_NONE UINT8_MAX
+#endif
+
 #ifdef CONFIG_RISCV_HAS_CUSTOM_THREAD_CONTEXT
 #include <custom_thread_context.h>
 #ifdef RISCV_CUSTOM_THREAD_ALIGNMENT
@@ -76,6 +90,10 @@ struct _thread_arch {
 	struct z_riscv_fp_context saved_fp_context;
 	bool fpu_recently_used;
 	uint8_t exception_depth;
+#endif
+#ifdef CONFIG_RISCV_VECTOR
+	uint8_t vector_cpu;
+	struct z_riscv_vector_context saved_vector_context;
 #endif
 #ifdef CONFIG_RISCV_HAS_CUSTOM_THREAD_CONTEXT
 	RISCV_CUSTOM_THREAD_MEMBERS;

@@ -134,5 +134,8 @@ void arch_secondary_cpu_init(int hartid)
 	(void)csr_read_set(CSR_MNSTATUS, MNSTATUS_NMIE);
 #endif
 	soc_per_core_init_hook();
+#ifdef CONFIG_RISCV_VECTOR
+	z_riscv_vector_init();
+#endif
 	riscv_cpu_init[cpu_num].fn(riscv_cpu_init[cpu_num].arg);
 }

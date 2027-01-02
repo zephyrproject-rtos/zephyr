@@ -5,7 +5,8 @@
 # and the qemu-system-riscv* binary from devicetree and Kconfig the same way.
 
 # Build the QEMU -cpu argument for /cpus/cpu@0 out of its riscv,isa-base and
-# riscv,isa-extensions devicetree properties, plus CONFIG_RISCV_PMP.
+# riscv,isa-extensions devicetree properties, plus CONFIG_RISCV_PMP and
+# CONFIG_RISCV_VECTOR_VLEN_MAX.
 #
 # Anything that is not derivable from those, such as the S-mode options which
 # depend on the privilege modes advertised in devicetree, stays in the board
@@ -25,6 +26,10 @@ function(qemu_riscv_cpu_from_dt result)
 
   if(CONFIG_RISCV_PMP)
     string(APPEND cpu ",pmp=on,u=on")
+  endif()
+
+  if(CONFIG_RISCV_VECTOR)
+    string(APPEND cpu ",vlen=${CONFIG_RISCV_VECTOR_VLEN_MAX}")
   endif()
 
   set(${result} "${cpu}" PARENT_SCOPE)

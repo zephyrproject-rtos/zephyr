@@ -197,6 +197,11 @@
 #define MSTATUS_MPP_M   (PRV_M << 11)
 #define MSTATUS_MPIE_EN (1UL << 7)
 
+#define MSTATUS_VS_OFF   (0UL << 9)
+#define MSTATUS_VS_INIT  (1UL << 9)
+#define MSTATUS_VS_CLEAN (2UL << 9)
+#define MSTATUS_VS_DIRTY (3UL << 9)
+
 #define MSTATUS_FS_OFF   (0UL << 13)
 #define MSTATUS_FS_INIT  (1UL << 13)
 #define MSTATUS_FS_CLEAN (2UL << 13)

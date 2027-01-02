@@ -22,6 +22,10 @@ struct _cpu_arch {
 	atomic_ptr_val_t fpu_owner;
 	uint32_t fpu_state;
 #endif
+#ifdef CONFIG_RISCV_VECTOR
+	struct k_thread *vector_owner;
+	uint32_t vector_state;
+#endif
 #if defined(CONFIG_CPP) && !defined(CONFIG_USERSPACE) &&                                           \
 	!(defined(CONFIG_SMP) || (CONFIG_MP_MAX_NUM_CPUS > 1)) && !defined(CONFIG_FPU_SHARING)
 	/* Empty struct has size 0 in C, size 1 in C++. Force them to be the same. */

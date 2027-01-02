@@ -86,6 +86,20 @@ config RISCV_ISA_EXT_D
 	  computational instructions compliant with the IEEE 754-2008
 	  arithmetic standard.
 
+config RISCV_ISA_EXT_V
+	bool
+	default y if $(dt_compat_all_has_prop,riscv,$(RISCV_ISA_EXT_PROP),v)
+	depends on RISCV_ISA_EXT_D
+	depends on RISCV_ISA_EXT_ZICSR
+	help
+	  (V) - Standard Extension for Vector Operations
+
+	  Version 1.0 of the standard vector extension, which adds 32 vector
+	  registers and instructions that operate on them.
+
+	  This symbol only describes the hardware. See RISCV_VECTOR for the
+	  kernel support.
+
 config RISCV_ISA_EXT_G
 	bool
 	select RISCV_ISA_EXT_M

@@ -1,0 +1,37 @@
+# Copyright (c) 2026 Yuzuki Tsuru
+# SPDX-License-Identifier: Apache-2.0
+
+common:
+  arch_allow: riscv
+  filter: CONFIG_RISCV_VECTOR
+tests:
+  arch.riscv.vector_sharing:
+    integration_platforms:
+      - qemu_riscv32
+      - qemu_riscv64
+  arch.riscv.vector_sharing.vlen_512:
+    # the QEMU boards derive VLEN from this option
+    platform_allow:
+      - qemu_riscv32
+      - qemu_riscv64
+    integration_platforms:
+      - qemu_riscv32
+      - qemu_riscv64
+    extra_configs:
+      - CONFIG_RISCV_VECTOR_VLEN_MAX=512
+      - CONFIG_ZTEST_STACK_SIZE=8192
+  arch.riscv.vector_sharing.userspace:
+    filter: CONFIG_RISCV_VECTOR and CONFIG_ARCH_HAS_USERSPACE
+    integration_platforms:
+      - qemu_riscv32
+      - qemu_riscv64
+    extra_configs:
+      - CONFIG_TEST_USERSPACE=y
+  arch.riscv.vector_sharing.smp:
+    filter: CONFIG_RISCV_VECTOR and CONFIG_SMP
+    integration_platforms:
+      - qemu_riscv32/qemu_virt_riscv32/smp
+      - qemu_riscv64/qemu_virt_riscv64/smp
+    extra_configs:
+      - CONFIG_SCHED_SIMPLE=y
+      - CONFIG_SCHED_CPU_MASK=y

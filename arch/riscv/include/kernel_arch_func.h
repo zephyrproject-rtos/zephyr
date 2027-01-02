@@ -185,6 +185,18 @@ void arch_flush_fpu_ipi(unsigned int cpu);
 void z_riscv_fpu_flush_thread(struct k_thread *thread);
 #endif
 
+#ifdef CONFIG_RISCV_VECTOR
+void z_riscv_vector_init(void);
+
+/* OP-V instructions of the OPFVV and OPFVF categories access the FPU state. */
+static inline bool z_riscv_is_vector_fp_insn(uint32_t insn)
+{
+	uint32_t funct3 = (insn >> 12) & 0x7U;
+
+	return (insn & 0x7fU) == 0x57U && (funct3 == 1U || funct3 == 5U);
+}
+#endif
+
 #ifndef CONFIG_MULTITHREADING
 extern FUNC_NORETURN void z_riscv_switch_to_main_no_multithreading(
 	k_thread_entry_t main_func, void *p1, void *p2, void *p3);

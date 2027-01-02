@@ -13,6 +13,10 @@
 extern void z_riscv_fpu_enter_exc(void);
 extern void z_riscv_fpu_irq_offload_exit(void);
 #endif
+#ifdef CONFIG_RISCV_VECTOR
+extern void z_riscv_vector_enter_exc(void);
+extern void z_riscv_vector_irq_offload_exit(void);
+#endif
 #endif
 
 void arch_irq_offload(irq_offload_routine_t routine, const void *parameter)
@@ -33,9 +37,15 @@ void arch_irq_offload(irq_offload_routine_t routine, const void *parameter)
 	_current->arch.exception_depth++;
 	z_riscv_fpu_enter_exc();
 #endif
+#ifdef CONFIG_RISCV_VECTOR
+	z_riscv_vector_enter_exc();
+#endif
 	arch_curr_cpu()->nested++;
 	routine(parameter);
 	arch_curr_cpu()->nested--;
+#ifdef CONFIG_RISCV_VECTOR
+	z_riscv_vector_irq_offload_exit();
+#endif
 #ifdef CONFIG_FPU_SHARING
 	z_riscv_fpu_irq_offload_exit();
 	_current->arch.exception_depth--;
