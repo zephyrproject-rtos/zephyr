@@ -1,0 +1,61 @@
+/*
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/i2c/i2c.h>
+
+/ {
+	test_i2c: i2c@100 {
+		compatible = "vnd,i2c";
+		reg = <0x100 4>;
+		clock-frequency = <I2C_BITRATE_STANDARD>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		status = "okay";
+
+		mux: tca9546a@71 {
+			compatible = "ti,tca9546a";
+			reg = <0x71>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			ch0: mux_i2c@0 {
+				reg = <0>;
+				#address-cells = <1>;
+				#size-cells = <0>;
+
+				nested_mux: tca9546a@72 {
+					compatible = "ti,tca9546a";
+					reg = <0x72>;
+					#address-cells = <1>;
+					#size-cells = <0>;
+
+					nested_ch: mux_i2c@1 {
+						reg = <1>;
+						#address-cells = <1>;
+						#size-cells = <0>;
+
+						deep_mux: tca9546a@73 {
+							compatible = "ti,tca9546a";
+							reg = <0x73>;
+							#address-cells = <1>;
+							#size-cells = <0>;
+
+							deep_ch: mux_i2c@2 {
+								reg = <2>;
+								#address-cells = <1>;
+								#size-cells = <0>;
+							};
+						};
+					};
+				};
+			};
+
+			ch1: mux_i2c@1 {
+				reg = <1>;
+				#address-cells = <1>;
+				#size-cells = <0>;
+			};
+		};
+	};
+};

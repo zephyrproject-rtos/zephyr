@@ -8,3 +8,11 @@ tests:
     depends_on: i2c
     filter: dt_compat_enabled("ti,tca9546a")
     platform_allow: nrf52840dk/nrf52840
+
+  drivers.i2c.tca954x.nested:
+    tags:
+      - drivers
+      - i2c
+    platform_allow: qemu_cortex_m3
+    extra_configs:
+      - CONFIG_I2C_TCA954X_CHANNEL_INIT_PRIO=61
