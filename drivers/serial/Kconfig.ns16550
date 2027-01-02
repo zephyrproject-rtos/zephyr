@@ -95,8 +95,9 @@ config UART_NS16550_INTEL_XSCALE
 	depends on DT_HAS_INTEL_XSCALE_UART_ENABLED
 	help
 	  Enabling this configuration allows the users to use the UART in
-	  Intel XScale PXA SoCs, which requires the UART Unit Enable (UUE)
-	  bit in IER to be kept set.
+	  Intel XScale PXA SoCs, which require the UART Unit Enable (UUE)
+	  bit in IER to be kept set, PXA-specific FIFO trigger levels and
+	  receiver time-out interrupt.
 
 config UART_NS16550_TI_K3
 	bool "Add support for NS16550 variant specific to TI K3 SoCs"
