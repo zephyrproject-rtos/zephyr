@@ -31,8 +31,14 @@ NET_BUF_POOL_DEFINE(isotp_rx_sf_ff_pool, CONFIG_ISOTP_RX_SF_FF_BUF_COUNT,
 
 static struct isotp_global_ctx global_ctx = {
 	.alloc_list = SYS_SLIST_STATIC_INIT(&global_ctx.alloc_list),
-	.ff_sf_alloc_list = SYS_SLIST_STATIC_INIT(&global_ctx.ff_sf_alloc_list)
+	.ff_sf_alloc_list = SYS_SLIST_STATIC_INIT(&global_ctx.ff_sf_alloc_list),
+	.recv_list = SYS_SLIST_STATIC_INIT(&global_ctx.recv_list),
+	.send_list = SYS_SLIST_STATIC_INIT(&global_ctx.send_list),
+	.next_filter_token = 0U,
 };
+
+static K_MUTEX_DEFINE(isotp_filter_mutex);
+static struct k_spinlock isotp_rx_lock;
 
 #ifdef CONFIG_ISOTP_USE_TX_BUF
 NET_BUF_POOL_VAR_DEFINE(isotp_tx_pool, CONFIG_ISOTP_TX_BUF_COUNT,
@@ -40,6 +46,9 @@ NET_BUF_POOL_VAR_DEFINE(isotp_tx_pool, CONFIG_ISOTP_TX_BUF_COUNT,
 #endif
 
 static void receive_state_machine(struct isotp_recv_ctx *rctx);
+static void receive_can_rx(const struct device *dev, struct can_frame *frame, void *arg);
+static void send_can_rx_cb(const struct device *dev, struct can_frame *frame, void *arg);
+static inline void remove_fc_filter(struct isotp_send_ctx *sctx);
 
 static inline void prepare_frame(struct can_frame *frame, struct isotp_msg_id *addr)
 {
@@ -49,12 +58,305 @@ static inline void prepare_frame(struct can_frame *frame, struct isotp_msg_id *a
 		       ((addr->flags & ISOTP_MSG_BRS) != 0 ? CAN_FRAME_BRS : 0);
 }
 
-static inline void prepare_filter(struct can_filter *filter, struct isotp_msg_id *addr,
+static inline void prepare_filter(struct can_filter *filter, const struct isotp_msg_id *addr,
 				  uint32_t mask)
 {
 	filter->id = addr->ext_id;
 	filter->mask = mask;
 	filter->flags = (addr->flags & ISOTP_MSG_IDE) != 0 ? CAN_FILTER_IDE : 0;
+}
+
+static inline void prepare_rx_filter(const struct isotp_recv_ctx *rctx, struct can_filter *filter)
+{
+	uint32_t mask;
+
+	if ((rctx->rx_addr.flags & ISOTP_MSG_FIXED_ADDR) != 0) {
+		mask = ISOTP_FIXED_ADDR_RX_MASK;
+	} else if ((rctx->rx_addr.flags & ISOTP_MSG_IDE) != 0) {
+		mask = CAN_EXT_ID_MASK;
+	} else {
+		mask = CAN_STD_ID_MASK;
+	}
+
+	prepare_filter(filter, &rctx->rx_addr, mask);
+}
+
+static inline void prepare_fc_filter(const struct isotp_send_ctx *sctx, struct can_filter *filter)
+{
+	uint32_t mask;
+
+	if ((sctx->rx_addr.flags & ISOTP_MSG_IDE) != 0) {
+		mask = CAN_EXT_ID_MASK;
+	} else {
+		mask = CAN_STD_ID_MASK;
+	}
+
+	prepare_filter(filter, &sctx->rx_addr, mask);
+}
+
+static inline bool can_filter_equal(const struct can_filter *a, const struct can_filter *b)
+{
+	return (a->flags == b->flags) && (a->mask == b->mask) &&
+	       ((a->id & a->mask) == (b->id & b->mask));
+}
+
+static bool filter_token_in_use_locked(uint32_t token)
+{
+	struct isotp_recv_ctx *rctx;
+	struct isotp_send_ctx *sctx;
+	sys_snode_t *node;
+
+	SYS_SLIST_FOR_EACH_NODE(&global_ctx.recv_list, node) {
+		rctx = CONTAINER_OF(node, struct isotp_recv_ctx, rx_node);
+		if (rctx->filter_token == token) {
+			return true;
+		}
+	}
+
+	SYS_SLIST_FOR_EACH_NODE(&global_ctx.send_list, node) {
+		sctx = CONTAINER_OF(node, struct isotp_send_ctx, rx_node);
+		if (sctx->filter_token == token) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+static uint32_t alloc_filter_token_locked(void)
+{
+	uint32_t token;
+
+	do {
+		token = ++global_ctx.next_filter_token;
+	} while (token == 0U || filter_token_in_use_locked(token));
+
+	return token;
+}
+
+static bool find_shared_filter_locked(const struct device *can_dev,
+				      const struct can_filter *filter,
+				      int *filter_id, uint32_t *filter_token)
+{
+	struct isotp_recv_ctx *rctx;
+	struct isotp_send_ctx *sctx;
+	struct can_filter existing;
+	sys_snode_t *node;
+
+	SYS_SLIST_FOR_EACH_NODE(&global_ctx.recv_list, node) {
+		rctx = CONTAINER_OF(node, struct isotp_recv_ctx, rx_node);
+		if (rctx->can_dev == can_dev && rctx->filter_id >= 0) {
+			prepare_rx_filter(rctx, &existing);
+			if (can_filter_equal(&existing, filter)) {
+				*filter_id = rctx->filter_id;
+				*filter_token = rctx->filter_token;
+				return true;
+			}
+		}
+	}
+
+	SYS_SLIST_FOR_EACH_NODE(&global_ctx.send_list, node) {
+		sctx = CONTAINER_OF(node, struct isotp_send_ctx, rx_node);
+		if (sctx->can_dev == can_dev && sctx->filter_id >= 0) {
+			prepare_fc_filter(sctx, &existing);
+			if (can_filter_equal(&existing, filter)) {
+				*filter_id = sctx->filter_id;
+				*filter_token = sctx->filter_token;
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
+static bool ctx_matches_ext_addr(const struct isotp_msg_id *rx_addr,
+				 const struct can_frame *frame, uint8_t can_dl,
+				 uint8_t *pci_idx)
+{
+	if ((rx_addr->flags & ISOTP_MSG_EXT_ADDR) != 0) {
+		if (can_dl == 0U || frame->data[0] != rx_addr->ext_addr) {
+			return false;
+		}
+		*pci_idx = 1U;
+	} else {
+		*pci_idx = 0U;
+	}
+
+	return true;
+}
+
+static bool frame_get_pci_type(const struct isotp_msg_id *rx_addr,
+			       const struct can_frame *frame, uint8_t can_dl,
+			       uint8_t *pci_type)
+{
+	uint8_t pci_idx;
+
+	if (!ctx_matches_ext_addr(rx_addr, frame, can_dl, &pci_idx)) {
+		return false;
+	}
+
+	if (can_dl <= pci_idx) {
+		return false;
+	}
+
+	*pci_type = frame->data[pci_idx] & ISOTP_PCI_TYPE_MASK;
+	return true;
+}
+
+static void isotp_can_rx_cb(const struct device *dev, struct can_frame *frame, void *arg)
+{
+	uint32_t token = POINTER_TO_UINT(arg);
+	uint8_t can_dl = can_dlc_to_bytes(frame->dlc);
+	struct isotp_recv_ctx *rctx;
+	struct isotp_send_ctx *sctx;
+	sys_snode_t *node;
+	k_spinlock_key_t key;
+	bool delivered = false;
+	uint8_t pci_type;
+	uint8_t pci_idx;
+
+	if (IS_ENABLED(CONFIG_CAN_ACCEPT_RTR) && (frame->flags & CAN_FRAME_RTR) != 0U) {
+		return;
+	}
+
+	key = k_spin_lock(&isotp_rx_lock);
+
+	/* Pass 1: route FC frames to active senders and SF/FF/CF frames to bound receivers. */
+	SYS_SLIST_FOR_EACH_NODE(&global_ctx.send_list, node) {
+		sctx = CONTAINER_OF(node, struct isotp_send_ctx, rx_node);
+		if (sctx->filter_token != token) {
+			continue;
+		}
+		if (frame_get_pci_type(&sctx->rx_addr, frame, can_dl, &pci_type) &&
+		    pci_type == ISOTP_PCI_TYPE_FC) {
+			send_can_rx_cb(dev, frame, sctx);
+			delivered = true;
+		}
+	}
+
+	SYS_SLIST_FOR_EACH_NODE(&global_ctx.recv_list, node) {
+		rctx = CONTAINER_OF(node, struct isotp_recv_ctx, rx_node);
+		if (rctx->filter_token != token) {
+			continue;
+		}
+		if (frame_get_pci_type(&rctx->rx_addr, frame, can_dl, &pci_type) &&
+		    (pci_type == ISOTP_PCI_TYPE_SF || pci_type == ISOTP_PCI_TYPE_FF ||
+		     pci_type == ISOTP_PCI_TYPE_CF)) {
+			receive_can_rx(dev, frame, rctx);
+			delivered = true;
+		}
+	}
+
+	/* Pass 2: fallback for malformed/unexpected PDUs when no targeted consumer matched. */
+	if (!delivered) {
+		bool rx_matched = false;
+
+		SYS_SLIST_FOR_EACH_NODE(&global_ctx.recv_list, node) {
+			rctx = CONTAINER_OF(node, struct isotp_recv_ctx, rx_node);
+			if (rctx->filter_token != token) {
+				continue;
+			}
+			if (ctx_matches_ext_addr(&rctx->rx_addr, frame, can_dl, &pci_idx)) {
+				receive_can_rx(dev, frame, rctx);
+				rx_matched = true;
+			}
+		}
+
+		if (!rx_matched) {
+			SYS_SLIST_FOR_EACH_NODE(&global_ctx.send_list, node) {
+				sctx = CONTAINER_OF(node, struct isotp_send_ctx, rx_node);
+				if (sctx->filter_token != token) {
+					continue;
+				}
+				if (ctx_matches_ext_addr(&sctx->rx_addr, frame, can_dl,
+							 &pci_idx)) {
+					send_can_rx_cb(dev, frame, sctx);
+				}
+			}
+		}
+	}
+
+	k_spin_unlock(&isotp_rx_lock, key);
+}
+
+static int isotp_attach_rx_filter(const struct device *can_dev,
+				  const struct can_filter *filter,
+				  sys_slist_t *list, sys_snode_t *node,
+				  int *out_filter_id, uint32_t *out_filter_token)
+{
+	k_spinlock_key_t key;
+	uint32_t token;
+	int fid;
+
+	k_mutex_lock(&isotp_filter_mutex, K_FOREVER);
+
+	key = k_spin_lock(&isotp_rx_lock);
+	if (find_shared_filter_locked(can_dev, filter, &fid, &token)) {
+		*out_filter_id = fid;
+		*out_filter_token = token;
+		sys_slist_append(list, node);
+		k_spin_unlock(&isotp_rx_lock, key);
+		k_mutex_unlock(&isotp_filter_mutex);
+		return 0;
+	}
+
+	token = alloc_filter_token_locked();
+	*out_filter_id = -1;
+	*out_filter_token = token;
+	sys_slist_append(list, node);
+	k_spin_unlock(&isotp_rx_lock, key);
+
+	fid = can_add_rx_filter(can_dev, isotp_can_rx_cb, UINT_TO_POINTER(token), filter);
+
+	key = k_spin_lock(&isotp_rx_lock);
+	if (fid < 0) {
+		sys_slist_find_and_remove(list, node);
+		*out_filter_id = fid;
+		*out_filter_token = 0U;
+		k_spin_unlock(&isotp_rx_lock, key);
+		k_mutex_unlock(&isotp_filter_mutex);
+		return ISOTP_NO_FREE_FILTER;
+	}
+
+	*out_filter_id = fid;
+	k_spin_unlock(&isotp_rx_lock, key);
+	k_mutex_unlock(&isotp_filter_mutex);
+	return 0;
+}
+
+static void isotp_detach_rx_filter(const struct device *can_dev,
+				   sys_slist_t *list, sys_snode_t *node,
+				   int *filter_id, uint32_t *filter_token)
+{
+	k_spinlock_key_t key;
+	bool remove_hw_filter = false;
+	uint32_t token;
+	int fid;
+
+	if (!can_dev) {
+		return;
+	}
+
+	k_mutex_lock(&isotp_filter_mutex, K_FOREVER);
+
+	key = k_spin_lock(&isotp_rx_lock);
+	fid = *filter_id;
+	token = *filter_token;
+	sys_slist_find_and_remove(list, node);
+	*filter_id = -1;
+	*filter_token = 0U;
+
+	if (fid >= 0 && token != 0U && !filter_token_in_use_locked(token)) {
+		remove_hw_filter = true;
+	}
+	k_spin_unlock(&isotp_rx_lock, key);
+
+	if (remove_hw_filter) {
+		can_remove_rx_filter(can_dev, fid);
+	}
+
+	k_mutex_unlock(&isotp_filter_mutex);
 }
 
 /*
@@ -266,6 +568,14 @@ static int receive_alloc_buffer(struct isotp_recv_ctx *rctx)
 	return 0;
 }
 
+static inline void receive_fifo_put(struct isotp_recv_ctx *rctx)
+{
+	struct net_buf *buf = rctx->buf;
+
+	rctx->buf = NULL;
+	k_fifo_put(&rctx->fifo, buf);
+}
+
 static void receive_state_machine(struct isotp_recv_ctx *rctx)
 {
 	int ret;
@@ -278,7 +588,7 @@ static void receive_state_machine(struct isotp_recv_ctx *rctx)
 		ud_rem_len = net_buf_user_data(rctx->buf);
 		*ud_rem_len = 0;
 		LOG_DBG("SM process SF of length %d", rctx->length);
-		k_fifo_put(&rctx->fifo, rctx->buf);
+		receive_fifo_put(rctx);
 		rctx->state = ISOTP_RX_STATE_RECYCLE;
 		receive_state_machine(rctx);
 		break;
@@ -300,7 +610,7 @@ static void receive_state_machine(struct isotp_recv_ctx *rctx)
 			rctx->bs = rctx->opts.bs;
 			ud_rem_len = net_buf_user_data(rctx->buf);
 			*ud_rem_len = rctx->length;
-			k_fifo_put(&rctx->fifo, rctx->buf);
+			receive_fifo_put(rctx);
 		}
 
 		rctx->wft = ISOTP_WFT_FIRST;
@@ -551,7 +861,7 @@ static void process_cf(struct isotp_recv_ctx *rctx, struct can_frame *frame)
 	if (rctx->length == 0) {
 		rctx->state = ISOTP_RX_STATE_RECYCLE;
 		*ud_rem_len = 0;
-		k_fifo_put(&rctx->fifo, rctx->buf);
+		receive_fifo_put(rctx);
 		return;
 	}
 
@@ -559,7 +869,7 @@ static void process_cf(struct isotp_recv_ctx *rctx, struct can_frame *frame)
 		LOG_DBG("Block is complete. Allocate new buffer");
 		rctx->bs = rctx->opts.bs;
 		*ud_rem_len = rctx->length;
-		k_fifo_put(&rctx->fifo, rctx->buf);
+		receive_fifo_put(rctx);
 		rctx->state = ISOTP_RX_STATE_TRY_ALLOC;
 	}
 }
@@ -604,25 +914,25 @@ static void receive_can_rx(const struct device *dev, struct can_frame *frame, vo
 static inline int add_ff_sf_filter(struct isotp_recv_ctx *rctx)
 {
 	struct can_filter filter;
-	uint32_t mask;
+	int ret;
 
-	if ((rctx->rx_addr.flags & ISOTP_MSG_FIXED_ADDR) != 0) {
-		mask = ISOTP_FIXED_ADDR_RX_MASK;
-	} else if ((rctx->rx_addr.flags & ISOTP_MSG_IDE) != 0) {
-		mask = CAN_EXT_ID_MASK;
-	} else {
-		mask = CAN_STD_ID_MASK;
-	}
+	prepare_rx_filter(rctx, &filter);
 
-	prepare_filter(&filter, &rctx->rx_addr, mask);
-
-	rctx->filter_id = can_add_rx_filter(rctx->can_dev, receive_can_rx, rctx, &filter);
-	if (rctx->filter_id < 0) {
+	ret = isotp_attach_rx_filter(rctx->can_dev, &filter, &global_ctx.recv_list,
+				     &rctx->rx_node, &rctx->filter_id,
+				     &rctx->filter_token);
+	if (ret != 0) {
 		LOG_ERR("Error adding FF filter [%d]", rctx->filter_id);
-		return ISOTP_NO_FREE_FILTER;
+		return ret;
 	}
 
 	return 0;
+}
+
+static inline void remove_ff_sf_filter(struct isotp_recv_ctx *rctx)
+{
+	isotp_detach_rx_filter(rctx->can_dev, &global_ctx.recv_list, &rctx->rx_node,
+			       &rctx->filter_id, &rctx->filter_token);
 }
 
 int isotp_bind(struct isotp_recv_ctx *rctx, const struct device *can_dev,
@@ -668,6 +978,12 @@ int isotp_bind(struct isotp_recv_ctx *rctx, const struct device *can_dev,
 		return ISOTP_NO_NET_BUF_LEFT;
 	}
 
+	k_work_init(&rctx->work, receive_work_handler);
+	k_timer_init(&rctx->timer, receive_timeout_handler, NULL);
+
+	rctx->filter_id = -1;
+	rctx->filter_token = 0U;
+
 	ret = add_ff_sf_filter(rctx);
 	if (ret) {
 		LOG_ERR("Can't add filter for binding");
@@ -675,16 +991,13 @@ int isotp_bind(struct isotp_recv_ctx *rctx, const struct device *can_dev,
 		return ret;
 	}
 
-	k_work_init(&rctx->work, receive_work_handler);
-	k_timer_init(&rctx->timer, receive_timeout_handler, NULL);
-
 	return ISOTP_N_OK;
 }
 
 void isotp_unbind(struct isotp_recv_ctx *rctx)
 {
 	if (rctx->filter_id >= 0 && rctx->can_dev) {
-		can_remove_rx_filter(rctx->can_dev, rctx->filter_id);
+		remove_ff_sf_filter(rctx);
 	}
 
 	k_timer_stop(&rctx->timer);
@@ -700,6 +1013,7 @@ void isotp_unbind(struct isotp_recv_ctx *rctx)
 
 	if (rctx->buf) {
 		net_buf_unref(rctx->buf);
+		rctx->buf = NULL;
 	}
 
 	LOG_DBG("Unbound");
@@ -1141,7 +1455,7 @@ static void send_state_machine(struct isotp_send_ctx *sctx)
 		__fallthrough;
 	case ISOTP_TX_WAIT_FIN:
 		if (sctx->filter_id >= 0) {
-			can_remove_rx_filter(sctx->can_dev, sctx->filter_id);
+			remove_fc_filter(sctx);
 		}
 
 		LOG_DBG("SM finish");
@@ -1172,24 +1486,25 @@ static void send_work_handler(struct k_work *item)
 static inline int add_fc_filter(struct isotp_send_ctx *sctx)
 {
 	struct can_filter filter;
-	uint32_t mask;
+	int ret;
 
-	if ((sctx->rx_addr.flags & ISOTP_MSG_IDE) != 0) {
-		mask = CAN_EXT_ID_MASK;
-	} else {
-		mask = CAN_STD_ID_MASK;
-	}
+	prepare_fc_filter(sctx, &filter);
 
-	prepare_filter(&filter, &sctx->rx_addr, mask);
-
-	sctx->filter_id = can_add_rx_filter(sctx->can_dev, send_can_rx_cb, sctx,
-					   &filter);
-	if (sctx->filter_id < 0) {
+	ret = isotp_attach_rx_filter(sctx->can_dev, &filter, &global_ctx.send_list,
+				     &sctx->rx_node, &sctx->filter_id,
+				     &sctx->filter_token);
+	if (ret != 0) {
 		LOG_ERR("Error adding FC filter [%d]", sctx->filter_id);
-		return ISOTP_NO_FREE_FILTER;
+		return ret;
 	}
 
 	return 0;
+}
+
+static inline void remove_fc_filter(struct isotp_send_ctx *sctx)
+{
+	isotp_detach_rx_filter(sctx->can_dev, &global_ctx.send_list, &sctx->rx_node,
+			       &sctx->filter_id, &sctx->filter_token);
 }
 
 static int send(struct isotp_send_ctx *sctx, const struct device *can_dev,
@@ -1226,6 +1541,9 @@ static int send(struct isotp_send_ctx *sctx, const struct device *can_dev,
 	sctx->can_dev = can_dev;
 	sctx->tx_addr = *tx_addr;
 	sctx->rx_addr = *rx_addr;
+	sctx->filter_id = -1;
+	sctx->filter_token = 0U;
+	sctx->state = ISOTP_TX_STATE_RESET;
 	sctx->error_nr = ISOTP_N_OK;
 	sctx->wft = 0;
 	k_work_init(&sctx->work, send_work_handler);
@@ -1264,15 +1582,16 @@ static int send(struct isotp_send_ctx *sctx, const struct device *can_dev,
 	/* Single frames > 8 bytes use an additional byte for length (CAN FD only) */
 	if (len > sctx->tx_addr.dl - (((tx_addr->flags & ISOTP_MSG_EXT_ADDR) != 0) ? 2 : 1) -
 			  ((sctx->tx_addr.dl > ISOTP_4BIT_SF_MAX_CAN_DL) ? 1 : 0)) {
+		sctx->state = ISOTP_TX_SEND_FF;
 		ret = add_fc_filter(sctx);
 		if (ret) {
 			LOG_ERR("Can't add fc filter: %d", ret);
+			sctx->state = ISOTP_TX_STATE_RESET;
 			free_send_ctx(&sctx);
 			return ret;
 		}
 
 		LOG_DBG("Starting work to send FF");
-		sctx->state = ISOTP_TX_SEND_FF;
 		k_work_submit(&sctx->work);
 	} else {
 		LOG_DBG("Sending single frame");

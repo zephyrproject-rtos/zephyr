@@ -421,6 +421,8 @@ struct isotp_callback {
 
 struct isotp_send_ctx {
 	int filter_id;
+	uint32_t filter_token;
+	sys_snode_t rx_node;
 	uint32_t error_nr;
 	const struct device *can_dev;
 	union {
@@ -452,6 +454,8 @@ struct isotp_send_ctx {
 
 struct isotp_recv_ctx {
 	int filter_id;
+	uint32_t filter_token;
+	sys_snode_t rx_node;
 	const struct device *can_dev;
 	struct net_buf *buf;
 	struct net_buf *act_frag;
