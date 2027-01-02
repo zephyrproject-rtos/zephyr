@@ -274,12 +274,29 @@ SECTION_FUNC(TEXT, z_arm_pendsv)
     tst lr, #_EXC_RETURN_FTYPE_Msk
     beq .L_in_fp_active
     /* FP context inactive for swapped-in thread:
-     * - reset FPSCR to 0
+     * - reset FPSCR and s0-s31 to 0, which otherwise still hold the
+     *   values of the swapped-out thread
      * - set EXC_RETURN.F_Type (prevents FP frame un-stacking when returning
      *   from pendSV)
      */
     movs.n r3, #0
     vmsr fpscr, r3
+    vmov s0, s1, r3, r3
+    vmov s2, s3, r3, r3
+    vmov s4, s5, r3, r3
+    vmov s6, s7, r3, r3
+    vmov s8, s9, r3, r3
+    vmov s10, s11, r3, r3
+    vmov s12, s13, r3, r3
+    vmov s14, s15, r3, r3
+    vmov s16, s17, r3, r3
+    vmov s18, s19, r3, r3
+    vmov s20, s21, r3, r3
+    vmov s22, s23, r3, r3
+    vmov s24, s25, r3, r3
+    vmov s26, s27, r3, r3
+    vmov s28, s29, r3, r3
+    vmov s30, s31, r3, r3
     b .L_in_fp_endif
 
 .L_in_fp_active:
