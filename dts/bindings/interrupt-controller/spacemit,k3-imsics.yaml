@@ -1,0 +1,43 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: SpacemiT K3 Incoming Message-Signaled Interrupt Controllers
+
+compatible: "spacemit,k3-imsics"
+
+include: [base.yaml, interrupt-controller.yaml]
+
+properties:
+  reg:
+    required: true
+
+  interrupts-extended:
+    required: true
+
+  msi-controller:
+    type: boolean
+    required: true
+
+  "#msi-cells":
+    type: int
+    required: true
+
+  riscv,num-ids:
+    type: int
+    description: Number of implemented nonzero interrupt identities per interrupt file.
+    required: true
+
+  riscv,guest-index-bits:
+    type: int
+    description: Number of guest index bits in an MSI address.
+
+  riscv,hart-index-bits:
+    type: int
+    description: Number of hart index bits in an MSI address.
+
+  riscv,num-guest-ids:
+    type: int
+    description: Number of guest interrupt files per hart.
+
+interrupt-cells: []
+msi-cells: []

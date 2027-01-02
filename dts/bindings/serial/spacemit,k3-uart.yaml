@@ -1,0 +1,34 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: SpacemiT K3 XScale-compatible UART
+
+compatible: "spacemit,k3-uart"
+
+include: uart-controller.yaml
+
+properties:
+  reg:
+    required: true
+  interrupts:
+    required: true
+  reg-shift:
+    type: int
+    required: true
+    enum: [2]
+    description: Shift applied to UART register offsets.
+  reg-io-width:
+    type: int
+    required: true
+    enum: [4]
+    description: Width of UART register accesses in bytes.
+  clock-frequency:
+    type: int
+    description: |
+      UART input clock frequency in Hz.
+
+      If omitted, the firmware must configure the UART input clock and
+      baud rate according to current-speed before Zephyr starts. The
+      driver preserves the existing baud rate divisor.
+  current-speed:
+    required: true
