@@ -48,6 +48,29 @@ config HCI_NXP_CONFIG_IR
 	  If enabled, the Host will send iR configuration vendor command to the Bluetooth Controller
 	  during HCI init.
 
+config BT_HCI_NXP_IR_RECOVERY_TIMEOUT
+	int "Independent reset firmware recovery timeout (ms)"
+	depends on HCI_NXP_CONFIG_IR
+	range 1000 300000
+	default 60000
+	help
+	  Bound receive waits and protocol retries during IR firmware recovery
+	  with one monotonic deadline. This does not bound a blocked UART
+	  polling transmit, UART configuration or vendor HCI commands. The
+	  deadline applies to IR only; cold boot has no overall deadline.
+
+config BT_NXP_SHELL_INTERFACE
+	bool "NXP Bluetooth driver shell interface"
+	default n
+	depends on BT_SHELL && HCI_NXP_CONFIG_IR && BT_H4_NXP_CTLR
+	help
+	  Enable the driver-owned bt_nxp trigger_ir shell command. Bluetooth
+	  must be initialized first, then explicitly disabled by the user.
+	  The command only triggers IR and waits for its acknowledgment;
+	  use the ordinary bt init command to download firmware and recover.
+	  It never calls bt_disable(), bt_enable() or settings_load(). Recovery
+	  success means Host-ready, not completion of settings loading.
+
 config BT_HCI_NXP_IR_ENABLE_PDN_TOGGLE
 	bool "PDN (Power Down Pin) toggle for Independent Reset"
 	depends on HCI_NXP_CONFIG_IR

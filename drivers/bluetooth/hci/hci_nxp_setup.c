@@ -27,6 +27,7 @@
 LOG_MODULE_REGISTER(bt_nxp_ctlr);
 
 #include "common/bt_str.h"
+#include "bt_nxp_shell.h"
 
 #define DT_DRV_COMPAT nxp_bt_hci_uart
 
@@ -260,18 +261,47 @@ struct nxp_ctlr_fw_upload_state {
 	bool is_setup_done;
 	bool is_ir_request;
 	bool hci_opened;
+	bool ir_ack_unknown;
+	bool firmware_loaded;
+	bool uart_finalization_pending;
+	bool baudrate_updated;
+	/* Nonzero only while receiving/downloading after an IR command. */
+	int64_t recovery_deadline;
 
 	uint8_t last_5bytes_buffer[6];
 };
 
 static struct nxp_ctlr_fw_upload_state fw_upload;
 
+/* Serialize thread-context lifecycle operations, never the UART ISR. */
+static K_MUTEX_DEFINE(ctlr_lock);
+static uint32_t shell_ir_generation;
+
+static bool fw_upload_recovery_expired(void)
+{
+	return fw_upload.recovery_deadline != 0 &&
+	       k_uptime_get() >= fw_upload.recovery_deadline;
+}
+
 static int fw_upload_read_data_tmo(uint8_t *buffer, uint32_t len, uint32_t timeout_ms)
 {
 	int err;
 
 	while (len > 0) {
-		err = k_sem_take(&fw_upload.rx.sem, K_MSEC(timeout_ms));
+		uint32_t wait_ms = timeout_ms;
+
+		if (fw_upload.recovery_deadline != 0) {
+			int64_t remaining = fw_upload.recovery_deadline - k_uptime_get();
+
+			if (remaining <= 0) {
+				return -ETIMEDOUT;
+			}
+			wait_ms = MIN((int64_t)wait_ms, remaining);
+		}
+		err = k_sem_take(&fw_upload.rx.sem, K_MSEC(wait_ms));
+		if (fw_upload_recovery_expired()) {
+			return -ETIMEDOUT;
+		}
 		if (err < 0) {
 			return err;
 		}
@@ -305,13 +335,16 @@ static int fw_upload_wait_for_hdr_sig(void)
 {
 	int err;
 	int64_t end;
-	char c;
+	uint8_t c;
 
 	end = k_uptime_get() + CONFIG_BT_H4_NXP_CTLR_WAIT_HDR_SIG_TIMEOUT;
 	fw_upload.hdr_sig = 0xFF;
 
 	while (k_uptime_get() < end) {
 		err = fw_upload_read_data(&c, 1);
+		if (err == -ETIMEDOUT && fw_upload_recovery_expired()) {
+			return err;
+		}
 		if (err < 0) {
 			k_msleep(1);
 			continue;
@@ -331,7 +364,7 @@ static int fw_upload_wait_for_hdr_sig(void)
 		}
 	}
 	LOG_ERR("HDR SIG not found");
-	return -EIO;
+	return fw_upload_recovery_expired() ? -ETIMEDOUT : -EIO;
 }
 
 static void fw_upload_write_data(const uint8_t *buffer, uint32_t len)
@@ -448,7 +481,13 @@ static int fw_upload_change_timeout(void)
 	fw_upload_gen_crc32_table();
 
 	while (true) {
+		if (fw_upload_recovery_expired()) {
+			return -ETIMEDOUT;
+		}
 		err = fw_upload_wait_for_hdr_sig();
+		if (err == -ETIMEDOUT && fw_upload_recovery_expired()) {
+			return err;
+		}
 		if (err) {
 			continue;
 		}
@@ -534,7 +573,7 @@ static int fw_upload_change_speed_config(struct change_speed_config *config, uin
 	return -ENOTSUP;
 }
 
-static uint16_t fw_upload_wait_length(uint8_t flag)
+static int fw_upload_wait_length(uint8_t flag)
 {
 	uint8_t buffer[4];
 	uint16_t len;
@@ -544,7 +583,7 @@ static uint16_t fw_upload_wait_length(uint8_t flag)
 
 	err = fw_upload_read_data(buffer, sizeof(buffer));
 	if (err < 0) {
-		return 0;
+		return err;
 	}
 
 	len = sys_get_le16(buffer);
@@ -569,6 +608,10 @@ static uint16_t fw_upload_wait_length(uint8_t flag)
 		/* Failure due to mismatch. */
 		ack = 0xbf;
 		fw_upload_write_data(&ack, 1);
+		/* An invalid request cannot prove completion of an IR download. */
+		if (fw_upload.is_ir_request) {
+			return -EINVAL;
+		}
 		/* Start all over again. */
 		if (flag) {
 			/* Eliminated longjmp(resync, 1); returning restart status */
@@ -588,7 +631,7 @@ static uint32_t fw_upload_get_payload_length(uint8_t *cmd)
 	return len;
 }
 
-static void fw_upload_get_hdr_start(uint8_t *buffer)
+static int fw_upload_get_hdr_start(uint8_t *buffer)
 {
 	int err;
 	bool done = false;
@@ -604,13 +647,14 @@ static void fw_upload_get_hdr_start(uint8_t *buffer)
 			}
 		} else {
 			LOG_ERR("Fail to read HDR sig %d", err);
-			return;
+			return err;
 		}
 	}
 	err = fw_upload_read_data(&buffer[count], 4);
 	if (err < 0) {
 		LOG_ERR("Fail to read HDR payload %d", err);
 	}
+	return err;
 }
 
 static int fw_upload_len_valid(uint8_t *buffer, uint16_t *length)
@@ -637,7 +681,10 @@ static int fw_upload_get_last_5bytes(uint8_t *buffer)
 
 	memset(fw_upload.last_5bytes_buffer, 0, sizeof(fw_upload.last_5bytes_buffer));
 
-	fw_upload_get_hdr_start(fw_upload.last_5bytes_buffer);
+	err = fw_upload_get_hdr_start(fw_upload.last_5bytes_buffer);
+	if (err < 0) {
+		return err;
+	}
 	err = fw_upload_len_valid(fw_upload.last_5bytes_buffer, &len);
 	if (err >= 0) {
 		LOG_DBG("Valid len %d", len);
@@ -688,6 +735,9 @@ static int fw_upload_write_hdr_and_payload(uint16_t len_to_send, uint8_t *buffer
 	payload_len = fw_upload_get_payload_length(buffer);
 
 	while (!send_done) {
+		if (fw_upload_recovery_expired()) {
+			return -ETIMEDOUT;
+		}
 		if (sending_len == len_to_send) {
 			if ((sending_len == CMD_HDR_LEN) && (!fw_upload.is_hdr_data)) {
 				if ((first_chunk_sent == false) ||
@@ -772,7 +822,9 @@ static int fw_upload_uart_reconfig(uint32_t speed, bool flow_control)
 	uart_irq_tx_disable(uart_dev);
 	fw_upload_read_to_clear();
 	err = uart_configure(uart_dev, &config);
-	uart_irq_rx_enable(uart_dev);
+	if (err == 0) {
+		uart_irq_rx_enable(uart_dev);
+	}
 
 	return err;
 }
@@ -783,7 +835,7 @@ static int fw_upload_change_speed(uint8_t hdr)
 	uint32_t hdr_len;
 	bool load_payload = false;
 	bool recovery = false;
-	uint16_t len_to_send;
+	int len_to_send;
 	uint32_t crc;
 
 	err = fw_upload_change_speed_config(
@@ -807,7 +859,13 @@ static int fw_upload_change_speed(uint8_t hdr)
 	memcpy(&fw_upload.change_speed_buffer[sizeof(struct change_speed_config)], &crc, CRC32_LEN);
 
 	while (true) {
+		if (fw_upload_recovery_expired()) {
+			return -ETIMEDOUT;
+		}
 		err = fw_upload_wait_for_hdr_sig();
+		if (err == -ETIMEDOUT && fw_upload_recovery_expired()) {
+			return err;
+		}
 
 		if (hdr && (err == 0)) {
 			if (load_payload) {
@@ -838,8 +896,15 @@ static int fw_upload_change_speed(uint8_t hdr)
 			}
 		}
 
+		if (err && fw_upload.is_ir_request) {
+			continue;
+		}
+
 		if (fw_upload.version == VER1) {
 			len_to_send = fw_upload_wait_length(0);
+			if (len_to_send < 0) {
+				return len_to_send;
+			}
 			if (len_to_send == V1_START_INDICATION) {
 				return -EINVAL;
 			} else if (len_to_send == 0) {
@@ -877,7 +942,7 @@ static int fw_upload_change_speed(uint8_t hdr)
 			}
 		} else if (fw_upload.version == VER3) {
 			err = fw_upload_wait_req(true);
-			if (!(!hdr || (err == 0))) {
+			if ((fw_upload.is_ir_request && err) || (hdr && err)) {
 				continue;
 			}
 			if (fw_upload.length && (fw_upload.hdr_sig == V3_HEADER_DATA_REQ)) {
@@ -894,6 +959,10 @@ static int fw_upload_change_speed(uint8_t hdr)
 					fw_upload_write_data(cmd5_hdrData, fw_upload.length);
 					fw_upload.last_offset = fw_upload.offset;
 				} else {
+					if (fw_upload.length >
+					    sizeof(fw_upload.change_speed_buffer)) {
+						return -EINVAL;
+					}
 					LOG_DBG("Send UA RT config");
 					fw_upload_write_data(fw_upload.change_speed_buffer,
 							     fw_upload.length);
@@ -974,7 +1043,21 @@ static int fw_upload_v3_send_data(void)
 	uint32_t start;
 
 	LOG_DBG("Sending offset %d", fw_upload.offset);
-	if (fw_upload.offset == fw_upload.last_offset) {
+	if (fw_upload.length > sizeof(fw_upload.send_buffer)) {
+		return -EINVAL;
+	}
+	if (fw_upload.offset == fw_upload.last_offset &&
+	    (!fw_upload.is_ir_request || fw_upload.current_length != 0)) {
+		if (fw_upload.is_ir_request) {
+			start = fw_upload.offset - fw_upload.cmd7_change_timeout_len -
+				fw_upload.change_speed_buffer_len;
+			if (start >= fw_upload.current_length ||
+			    MIN(fw_upload.length, fw_upload.fw_length - start) !=
+				fw_upload.current_length - start) {
+				return -EINVAL;
+			}
+			fw_upload.length = fw_upload.current_length - start;
+		}
 		LOG_WRN("Resending offset %d ...", fw_upload.offset);
 		fw_upload_write_data(fw_upload.send_buffer, fw_upload.length);
 		return fw_upload.length;
@@ -982,6 +1065,10 @@ static int fw_upload_v3_send_data(void)
 	memset(fw_upload.send_buffer, 0, sizeof(fw_upload.send_buffer));
 	start = fw_upload.offset - fw_upload.cmd7_change_timeout_len -
 		fw_upload.change_speed_buffer_len;
+	if (fw_upload.is_ir_request && start != fw_upload.current_length) {
+		LOG_ERR("Noncontiguous IR firmware request");
+		return -EINVAL;
+	}
 	if (start >= fw_upload.fw_length) {
 		LOG_ERR("Invalid fw offset");
 		return -EINVAL;
@@ -1013,7 +1100,7 @@ static int fw_uploading(const uint8_t *fw, uint32_t fw_length)
 {
 	int err;
 	bool secondary_speed = false;
-	uint16_t len_to_send;
+	int len_to_send;
 
 	fw_upload.wait_hdr_sig = true;
 	fw_upload.is_hdr_data = false;
@@ -1046,15 +1133,27 @@ static int fw_uploading(const uint8_t *fw, uint32_t fw_length)
 	fw_upload.fw = fw;
 
 	while (true) {
+		if (fw_upload_recovery_expired()) {
+			return -ETIMEDOUT;
+		}
 		err = fw_upload_wait_for_hdr_sig();
+		if (err == -ETIMEDOUT && fw_upload_recovery_expired()) {
+			return err;
+		}
 		if (secondary_speed && (err != 0)) {
 			return -ETIME;
 		}
 
 		secondary_speed = false;
+		if (err && fw_upload.is_ir_request) {
+			continue;
+		}
 
 		if (fw_upload.version == VER1) {
 			len_to_send = fw_upload_wait_length(true);
+			if (len_to_send < 0) {
+				return len_to_send;
+			}
 
 			if (len_to_send == V1_START_INDICATION) {
 				continue;
@@ -1062,12 +1161,15 @@ static int fw_uploading(const uint8_t *fw, uint32_t fw_length)
 			while (len_to_send > 0) {
 				len_to_send = fw_upload_v1_send_data(len_to_send);
 			}
+			if (len_to_send < 0) {
+				return len_to_send;
+			}
 			if (fw_upload.current_length >= fw_upload.fw_length) {
 				LOG_DBG("FW download done");
 				return 0;
 			}
 			LOG_ERR("FW download failed");
-			return len_to_send;
+			return fw_upload.is_ir_request ? -EIO : len_to_send;
 		} else if (fw_upload.version == VER3) {
 			if (fw_upload.hdr_sig == V3_START_INDICATION) {
 				fw_upload_wait_req(false);
@@ -1097,6 +1199,11 @@ static int fw_uploading(const uint8_t *fw, uint32_t fw_length)
 				}
 			} else {
 				if (fw_upload.error == 0) {
+					if (fw_upload.is_ir_request &&
+					    fw_upload.current_length < fw_upload.fw_length) {
+						LOG_ERR("IR firmware download incomplete");
+						return -EIO;
+					}
 					fw_upload_send_ack(V3_REQUEST_ACK);
 					LOG_DBG("FW download done");
 					return 0;
@@ -1175,11 +1282,13 @@ static void bt_nxp_ctlr_uart_isr(const struct device *unused, void *user_data)
 			break;
 		}
 
-		err = uart_poll_in(uart_dev, &fw_upload.rx.buffer[fw_upload.rx.head]);
-		if (err >= 0) {
+		err = uart_fifo_read(uart_dev, &fw_upload.rx.buffer[fw_upload.rx.head], 1);
+		if (err == 1) {
 			fw_upload.rx.head++;
 			fw_upload.rx.head = fw_upload.rx.head % sizeof(fw_upload.rx.buffer);
 			count++;
+		} else {
+			break;
 		}
 	}
 
@@ -1267,6 +1376,43 @@ static int bt_nxp_init_power_gpios(void)
 }
 #endif /* DT_NODE_HAS_PROP sdio_reset_gpios || w_disable_gpios */
 
+/* Retry host UART finalization without resetting a running controller. */
+static int bt_nxp_finalize_uart(void)
+{
+	int err;
+	int64_t wait_ms = CONFIG_BT_H4_NXP_CTLR_WAIT_TIME_AFTER_UPLOAD;
+	uint32_t speed = DT_PROP(DT_INST_GPARENT(0), current_speed);
+	bool flowcontrol = (bool)DT_PROP_OR(DT_DRV_INST(0), hw_flow_control, false);
+
+	if (fw_upload_recovery_expired()) {
+		return -ETIMEDOUT;
+	}
+
+	/* uart_configure() itself has no timeout; check the deadline afterward. */
+	err = fw_upload_uart_reconfig(speed, flowcontrol);
+	uart_irq_rx_disable(uart_dev);
+	uart_irq_tx_disable(uart_dev);
+	fw_upload_read_to_clear();
+	if (err != 0) {
+		return err;
+	}
+	if (fw_upload.recovery_deadline != 0) {
+		int64_t remaining = fw_upload.recovery_deadline - k_uptime_get();
+
+		if (remaining <= 0) {
+			return -ETIMEDOUT;
+		}
+		wait_ms = MIN(wait_ms, remaining);
+	}
+	k_sleep(K_MSEC(wait_ms));
+	if (fw_upload_recovery_expired()) {
+		return -ETIMEDOUT;
+	}
+
+	fw_upload.uart_finalization_pending = false;
+	return 0;
+}
+
 static int bt_nxp_ctlr_init(bool is_ir_req)
 {
 	int err;
@@ -1292,7 +1438,9 @@ static int bt_nxp_ctlr_init(bool is_ir_req)
 	DT_NODE_HAS_PROP(DT_DRV_INST(0), w_disable_gpios)
 	bool power_reset = !is_ir_req;
 
-	if (IS_ENABLED(CONFIG_BT_HCI_NXP_IR_ENABLE_PDN_TOGGLE)) {
+	/* A missing ACK is not permission to reset the shared Wi-Fi CPU. */
+	if (IS_ENABLED(CONFIG_BT_HCI_NXP_IR_ENABLE_PDN_TOGGLE) &&
+	    !fw_upload.ir_ack_unknown) {
 		power_reset = true;
 	}
 
@@ -1312,15 +1460,22 @@ static int bt_nxp_ctlr_init(bool is_ir_req)
 
 	k_sem_init(&fw_upload.rx.sem, 0, sizeof(fw_upload.rx.buffer));
 
-	uart_irq_callback_set(uart_dev, bt_nxp_ctlr_uart_isr);
+	err = uart_irq_callback_set(uart_dev, bt_nxp_ctlr_uart_isr);
+	if (err) {
+		goto cleanup;
+	}
 
 	made_table = false;
+	fw_upload.version = 0;
+	fw_upload.cmd7_change_timeout_len = 0;
+	fw_upload.change_speed_buffer_len = 0;
+	fw_upload.baudrate_updated = false;
 
 	err = fw_upload_uart_reconfig(uart_dev_data.primary_speed,
 				      uart_dev_data.primary_flowcontrol);
 	if (err) {
 		LOG_ERR("Fail to config uart");
-		return err;
+		goto cleanup;
 	}
 
 	uart_irq_rx_enable(uart_dev);
@@ -1331,7 +1486,7 @@ static int bt_nxp_ctlr_init(bool is_ir_req)
 		err = fw_upload_wake_bt_from_bootsleep();
 		if (err != 0) {
 			LOG_ERR("Fail to wake BT CPU from boot sleep");
-			return err;
+			goto cleanup;
 		}
 	}
 #endif /* CONFIG_BT_NXP_CTRL_BSP_TRIGGER */
@@ -1339,17 +1494,35 @@ static int bt_nxp_ctlr_init(bool is_ir_req)
 
 	if (err) {
 		LOG_ERR("Fail to upload firmware");
+		goto cleanup;
+	}
+
+	if (is_ir_req) {
+		/* Protocol completion is irreversible, even if finalization times out. */
+		fw_upload.firmware_loaded = true;
+		fw_upload.uart_finalization_pending = true;
+	} else {
+		err = fw_upload_uart_reconfig(speed, flowcontrol_of_hci);
+		if (err) {
+			goto cleanup;
+		}
+	}
+
+cleanup:
+	uart_irq_rx_disable(uart_dev);
+	uart_irq_tx_disable(uart_dev);
+	fw_upload_read_to_clear();
+	if (err) {
 		return err;
 	}
 
-	(void)fw_upload_uart_reconfig(speed, flowcontrol_of_hci);
-
-	uart_irq_rx_disable(uart_dev);
-	uart_irq_tx_disable(uart_dev);
+	if (is_ir_req) {
+		return bt_nxp_finalize_uart();
+	}
 
 	k_sleep(K_MSEC(CONFIG_BT_H4_NXP_CTLR_WAIT_TIME_AFTER_UPLOAD));
 
-	return 0;
+	return fw_upload_recovery_expired() ? -ETIMEDOUT : 0;
 }
 
 #if defined(CONFIG_HCI_NXP_SET_CAL_DATA)
@@ -1553,8 +1726,12 @@ static int fw_check_ir_trigger_event(void)
 	}
 
 	LOG_HEXDUMP_DBG(ir_event_ack, sizeof(ir_event_ack), "IR Evt data");
-	/* Verify the last 2 bytes are 0xfc and 0x00 which confirms IR is successful */
-	if (ir_event_ack[5] != IR_TRIGGER_BYTE5_EXPECTED ||
+	/* Match the complete H:4 Command Complete framing, IR opcode and status.
+	 * Matching only the final two bytes can mistake unrelated input for an ACK.
+	 */
+	if (ir_event_ack[0] != BT_HCI_H4_EVT ||
+	    ir_event_ack[1] != BT_HCI_EVT_CMD_COMPLETE || ir_event_ack[2] != 4U ||
+	    ir_event_ack[4] != 0xfcU || ir_event_ack[5] != IR_TRIGGER_BYTE5_EXPECTED ||
 	    ir_event_ack[6] != IR_TRIGGER_BYTE6_EXPECTED) {
 		LOG_ERR("IR trigger failed, status bytes: %02x %02x", ir_event_ack[5],
 			ir_event_ack[6]);
@@ -1566,10 +1743,21 @@ static int fw_check_ir_trigger_event(void)
 	return err;
 }
 
-int bt_nxp_trigger_ir(const struct device *dev)
+/* Caller holds ctlr_lock; also used by automatic IR during transport setup. */
+static int trigger_ir_locked(const struct device *dev)
 {
 	int err;
 	uint8_t ir_trigger_buf[] = {0x01, 0xfc, 0xfc, 0x00}; /* IR trigger sequence */
+
+	if (dev != uart_dev) {
+		return -EINVAL;
+	}
+	if (!device_is_ready(dev)) {
+		return -ENODEV;
+	}
+	if (!fw_upload.is_setup_done) {
+		return -EAGAIN;
+	}
 
 	/*
 	 * The caller must disable the BT host stack before calling this API.
@@ -1590,9 +1778,25 @@ int bt_nxp_trigger_ir(const struct device *dev)
 	 * Enable RX interrupts to receive IR trigger response and set the
 	 * callback handler
 	 */
+	err = uart_irq_callback_set(uart_dev, bt_nxp_ctlr_uart_isr);
+	if (err != 0) {
+		return err;
+	}
 	uart_irq_rx_enable(uart_dev);
-	uart_irq_callback_set(uart_dev, bt_nxp_ctlr_uart_isr);
 
+	/* Once any command byte is sent, the old setup can no longer be trusted.
+	 * Keep IR provenance even if its ACK is lost. A later init may only try
+	 * the bounded bootloader protocol, never reuse setup or blindly resend IR.
+	 */
+	fw_upload.is_setup_done = false;
+	fw_upload.firmware_loaded = false;
+	fw_upload.uart_finalization_pending = false;
+	fw_upload.baudrate_updated = false;
+	fw_upload.is_ir_request = true;
+	fw_upload.ir_ack_unknown = true;
+#if defined(CONFIG_BT_HCI_NXP_IR_RECOVERY_TIMEOUT)
+	fw_upload.recovery_deadline = k_uptime_get() + CONFIG_BT_HCI_NXP_IR_RECOVERY_TIMEOUT;
+#endif
 	LOG_DBG("Triggering IR.");
 	ARRAY_FOR_EACH(ir_trigger_buf, i) {
 		uart_poll_out(dev, ir_trigger_buf[i]);
@@ -1600,20 +1804,33 @@ int bt_nxp_trigger_ir(const struct device *dev)
 
 	LOG_DBG("Check IR trigger event.");
 	err = fw_check_ir_trigger_event();
+	/* The user's wait before bt init has no recovery deadline. */
+	fw_upload.recovery_deadline = 0;
 	if (err != 0) {
 		uart_irq_rx_disable(uart_dev);
-		LOG_ERR("IR trigger event wait failed (err %d)", err);
+		LOG_ERR("IR ACK unconfirmed (err %d); bt init may probe bootloader, no PDN reset",
+			err);
 		return err;
 	}
 
 	uart_irq_rx_disable(uart_dev);
 
-	fw_upload.is_ir_request = true;
-	fw_upload.is_setup_done = false;
+	fw_upload.ir_ack_unknown = false;
+	shell_ir_generation = bt_nxp_shell_ir_ack();
 
 	LOG_DBG("IR trigger successful. Do bt init from app to initialize stack");
 
 	return 0;
+}
+
+int bt_nxp_trigger_ir(const struct device *dev)
+{
+	int err;
+
+	k_mutex_lock(&ctlr_lock, K_FOREVER);
+	err = trigger_ir_locked(dev);
+	k_mutex_unlock(&ctlr_lock);
+	return err;
 }
 #else
 int bt_nxp_trigger_ir(const struct device *dev)
@@ -1623,7 +1840,7 @@ int bt_nxp_trigger_ir(const struct device *dev)
 }
 #endif /* defined(CONFIG_HCI_NXP_CONFIG_IR) */
 
-int bt_hci_transport_setup(const struct device *dev)
+static int transport_setup_locked(const struct device *dev)
 {
 	int ret = 0;
 
@@ -1636,38 +1853,80 @@ int bt_hci_transport_setup(const struct device *dev)
 	 * bt_nxp_trigger_ir() clears is_setup_done, so the block below re-runs the
 	 * FW download.
 	 */
-	if (IS_ENABLED(CONFIG_HCI_NXP_TRIGGER_IR_ON_BT_INIT) && fw_upload.is_setup_done) {
+#if defined(CONFIG_HCI_NXP_TRIGGER_IR_ON_BT_INIT)
+	if (fw_upload.is_setup_done) {
 		LOG_DBG("Trigger IR on BT Init");
-		ret = bt_nxp_trigger_ir(dev);
+		ret = trigger_ir_locked(dev);
 		if (ret != 0) {
 			LOG_ERR("IR trigger failed: %d", ret);
 			return ret;
 		}
 	}
+#endif
 
-	if (!fw_upload.is_setup_done) {
+	bt_nxp_shell_recovery_begin(shell_ir_generation);
+	if (!fw_upload.is_setup_done &&
+	    (!fw_upload.firmware_loaded || fw_upload.uart_finalization_pending)) {
 		LOG_DBG("HCI Transport Setup (IR request: %d)", fw_upload.is_ir_request);
-		ret = bt_nxp_ctlr_init(fw_upload.is_ir_request);
+#if defined(CONFIG_BT_HCI_NXP_IR_RECOVERY_TIMEOUT)
+		if (fw_upload.is_ir_request) {
+			fw_upload.recovery_deadline =
+				k_uptime_get() + CONFIG_BT_HCI_NXP_IR_RECOVERY_TIMEOUT;
+		}
+#endif
+		if (fw_upload.firmware_loaded) {
+			ret = bt_nxp_finalize_uart();
+		} else {
+			ret = bt_nxp_ctlr_init(fw_upload.is_ir_request);
+		}
+		fw_upload.recovery_deadline = 0;
 		if (ret != 0) {
 			LOG_ERR("BT download failed: %d", ret);
 			return ret;
 		}
+		fw_upload.firmware_loaded = true;
 	}
 
-	/* Clear the is_ir_request flag irrespective of ret status so the
-	 * application can re-initiate the request if needed.
-	 */
-	fw_upload.is_ir_request = false;
+	/* Preserve IR provenance through vendor-open failure and teardown. */
 	fw_upload.hci_opened = true;
 
 	return ret;
 }
 
+int bt_hci_transport_setup(const struct device *dev)
+{
+	int ret;
+
+	k_mutex_lock(&ctlr_lock, K_FOREVER);
+	ret = transport_setup_locked(dev);
+	if (ret != 0 && dev == uart_dev) {
+		uart_irq_rx_disable(uart_dev);
+		uart_irq_tx_disable(uart_dev);
+		fw_upload.hci_opened = false;
+		if (fw_upload.is_ir_request) {
+			/* Keep the real ACK token while transport finalization is pending. */
+			bt_nxp_shell_recovery_retry(shell_ir_generation);
+		} else {
+			bt_nxp_shell_recovery_cancel(shell_ir_generation);
+			shell_ir_generation = 0;
+		}
+	}
+	k_mutex_unlock(&ctlr_lock);
+	return ret;
+}
+
 int bt_hci_transport_teardown(const struct device *dev)
 {
-	ARG_UNUSED(dev);
+	if (dev != uart_dev) {
+		return -EINVAL;
+	}
+
+	k_mutex_lock(&ctlr_lock, K_FOREVER);
 	LOG_DBG("HCI interface shutdown");
 	fw_upload.hci_opened = false;
+	bt_nxp_shell_recovery_cancel(shell_ir_generation);
+	shell_ir_generation = 0;
+	k_mutex_unlock(&ctlr_lock);
 
 	return 0;
 }
@@ -1691,7 +1950,8 @@ static int bt_hci_baudrate_update(struct bt_hci_lockstep *ls, uint32_t baudrate)
 	return 0;
 }
 
-int bt_h4_vnd_open(const struct device *dev, const struct device *uart, struct bt_hci_lockstep *ls)
+static int vnd_open_locked(const struct device *dev, const struct device *uart,
+			   struct bt_hci_lockstep *ls)
 {
 	int err;
 	uint32_t default_speed;
@@ -1717,12 +1977,13 @@ int bt_h4_vnd_open(const struct device *dev, const struct device *uart, struct b
 		return 0;
 	}
 
-	if (!fw_upload.is_setup_done) {
+	if (!fw_upload.is_setup_done && !fw_upload.baudrate_updated) {
 		err = bt_hci_baudrate_update(ls, operation_speed);
 		if (err) {
 			return err;
 		}
 
+		fw_upload.baudrate_updated = true;
 		 /* BT waiting time after controller bandrate updated */
 		(void)k_msleep(CONFIG_BT_H4_NXP_CTLR_WAIT_TIME_AFTER_BAUDRATE_UPDATE);
 	}
@@ -1813,4 +2074,36 @@ int bt_h4_vnd_open(const struct device *dev, const struct device *uart, struct b
 	}
 
 	return 0;
+}
+
+int bt_h4_vnd_open(const struct device *dev, const struct device *uart, struct bt_hci_lockstep *ls)
+{
+	int ret;
+
+	k_mutex_lock(&ctlr_lock, K_FOREVER);
+	if (uart == uart_dev && !fw_upload.hci_opened) {
+		ret = -EAGAIN;
+	} else {
+		ret = vnd_open_locked(dev, uart, ls);
+	}
+	if (ret == 0) {
+		/* Includes successful early returns (e.g. optional activity LED). */
+		fw_upload.is_setup_done = true;
+		fw_upload.is_ir_request = false;
+		fw_upload.ir_ack_unknown = false;
+		bt_nxp_shell_recovery_open(shell_ir_generation);
+	} else if (uart == uart_dev) {
+		uart_irq_rx_disable(uart_dev);
+		uart_irq_tx_disable(uart_dev);
+		fw_upload.hci_opened = false;
+		/* Firmware is already loaded: retry only vendor setup, not PDN/download. */
+		if (fw_upload.is_ir_request) {
+			bt_nxp_shell_recovery_retry(shell_ir_generation);
+		} else {
+			bt_nxp_shell_recovery_cancel(shell_ir_generation);
+			shell_ir_generation = 0;
+		}
+	}
+	k_mutex_unlock(&ctlr_lock);
+	return ret;
 }

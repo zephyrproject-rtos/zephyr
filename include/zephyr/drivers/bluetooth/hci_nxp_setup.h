@@ -18,18 +18,29 @@
  *
  * This function initiates an Independent Reset sequence on the NXP Bluetooth
  * controller. Independent Reset allows the Bluetooth controller to be reset
- * and re-initialized without requiring a full system reset. After triggering
- * the IR, the firmware is re-downloaded to the controller.
+ * and re-initialized without requiring a full system reset. This function waits
+ * for the IR acknowledgment; firmware download is deferred until bt_enable().
  *
  * @note This API is only available when @kconfig{CONFIG_HCI_NXP_CONFIG_IR} is enabled.
  *
- * @pre Bluetooth must be disabled before calling this function. Use @ref bt_disable()
- *      to disable the Bluetooth stack prior to triggering IR. Failure to disable
- *      Bluetooth will result in the function returning -EAGAIN.
+ * @pre Bluetooth must be disabled before calling this function. Wait for a successful
+ *      @ref bt_disable() return so transport RX processing has stopped; a cleared
+ *      Host-ready flag alone is insufficient. Do not concurrently enable Bluetooth.
  *
- * @post On successful completion, the Bluetooth controller is reset and firmware
- *       is re-downloaded. The application must call @ref bt_enable() to re-activate
- *       the Bluetooth interface.
+ * @pre The HCI transport must previously have been initialized successfully.
+ *
+ * @post On successful completion, the IR acknowledgment has been received and
+ *       firmware download is pending. The application must call @ref bt_enable()
+ *       to download firmware and re-activate Bluetooth. Success here does not
+ *       indicate Host readiness or completion of settings loading.
+ *
+ * @note After reset bytes are transmitted, an error receiving or validating
+ *       the acknowledgment does not prove that the controller was not reset.
+ *       Prior setup is invalidated. Do not blindly resend IR; the next
+ *       @ref bt_enable() may probe the bootloader with bounded receive waits
+ *       and protocol retries, without toggling PDN for an unconfirmed reset.
+ *       UART polling transmit and configuration have no timeout, so this is
+ *       not a hard upper bound on the complete operation.
  *
  * Example usage:
  * @code{.c}
@@ -60,11 +71,11 @@
  * @param dev Pointer to the UART device structure used for HCI communication.
  *
  * @retval 0 on success.
- * @retval -EAGAIN if Bluetooth is not disabled. Disable Bluetooth using
- *         @ref bt_disable() before calling this function.
- * @retval -ENODEV if the UART device is not ready or feature is not enabled.
- * @retval -EIO if firmware download fails after IR trigger.
- * @retval other Negative error code on other failures.
+ * @retval -EAGAIN if Bluetooth is not disabled or the HCI transport has not been initialized.
+ * @retval -ENODEV if the UART device is not ready or the feature is not enabled.
+ * @retval -EINVAL if dev is not the configured HCI UART or the IR acknowledgment is invalid.
+ * @retval other Negative error code if the UART callback cannot be installed or the IR
+ *         acknowledgment cannot be received.
  */
 int bt_nxp_trigger_ir(const struct device *dev);
 
