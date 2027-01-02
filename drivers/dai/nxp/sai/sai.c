@@ -452,6 +452,12 @@ static int sai_config_set(const struct device *dev,
 				  rx_config, tx_config);
 #endif /* CONFIG_SAI_IMX93_ERRATA_051421 */
 
+	if (sai_cfg->mclk_is_output) {
+		I2S_Type *base = UINT_TO_I2S(data->regmap);
+
+		base->TCSR = (base->TCSR & 0xFFE3FFFFU) | I2S_TCSR_BCE_MASK;
+	}
+
 	/* this is needed so that rates different from FSYNC_RATE
 	 * will not be allowed.
 	 *
