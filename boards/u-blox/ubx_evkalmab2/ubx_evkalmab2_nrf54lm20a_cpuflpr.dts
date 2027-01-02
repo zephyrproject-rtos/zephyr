@@ -1,0 +1,25 @@
+/*
+ * Copyright (c) 2025 Nordic Semiconductor ASA
+ * Copyright (c) 2026 u-blox AG
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/dts-v1/;
+
+#include <vendor/nordic/nrf54lm20a_cpuflpr.dtsi>
+#include <vendor/nordic/nrf54lm20_a_b_ipc_shared_ram.dtsi>
+#include "nrf54lm20_a_b_cpuflpr_common.dtsi"
+
+/ {
+	compatible = "u-blox,ubx_evkalmab2_nrf54lm20a-cpuflpr";
+	model = "u-blox ALMA-B2 EVK nRF54LM20A FLPR MCU";
+
+	chosen {
+		zephyr,console = &uart30;
+		zephyr,shell-uart = &uart30;
+		zephyr,code-partition = &cpuflpr_code_partition;
+		zephyr,flash = &cpuflpr_rram;
+		zephyr,sram = &cpuflpr_sram;
+	};
+};

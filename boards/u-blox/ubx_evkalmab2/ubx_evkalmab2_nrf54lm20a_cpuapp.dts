@@ -1,0 +1,24 @@
+/*
+ * Copyright (c) 2025 Nordic Semiconductor ASA
+ * Copyright (c) 2026 u-blox AG
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/dts-v1/;
+
+#include <nordic/nrf54lm20a_cpuapp.dtsi>
+#include "nrf54lm20_a_b_cpuapp_common.dtsi"
+
+/ {
+	compatible = "u-blox,ubx_evkalmab2_nrf54lm20a-cpuapp";
+	model = "u-blox ALMA-B2 EVK nRF54LM20A Application MCU";
+
+	chosen {
+		zephyr,code-partition = &slot0_partition;
+		zephyr,sram = &cpuapp_sram_app;
+	};
+};
+
+/* Include default memory partition configuration file */
+#include <vendor/nordic/nrf54lm20a_cpuapp_partition.dtsi>
