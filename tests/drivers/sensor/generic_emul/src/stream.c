@@ -202,6 +202,18 @@ ZTEST(drivers_sensor_generic_emul_stream, test_oneshot_read)
 						&fit, 1, &q31));
 }
 
+ZTEST(drivers_sensor_generic_emul_stream, test_energy_not_decoded)
+{
+	const struct sensor_chan_spec energy = {SENSOR_CHAN_ACTIVE_ENERGY_IMPORT, 0};
+	const struct sensor_decoder_api *decoder;
+	size_t base_size;
+	size_t frame_size;
+
+	/* Energy is decoded as a 64-bit counter, which the emulator does not produce */
+	zassert_ok(sensor_get_decoder(dev, &decoder));
+	zassert_equal(-ENOTSUP, decoder->get_size_info(energy, &base_size, &frame_size));
+}
+
 ZTEST(drivers_sensor_generic_emul_stream, test_oneshot_fetch_rc)
 {
 	uint8_t buf[128];

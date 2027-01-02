@@ -164,8 +164,16 @@ static void sensor_submit_fallback_sync(struct rtio_iodev_sqe *iodev_sqe)
 		struct sensor_value value[3];
 		const int num_samples = SENSOR_CHANNEL_3_AXIS(channels[i].chan_type) ? 3 : 1;
 
-		/* Get the current channel requested by the user */
-		rc = sensor_channel_get(dev, channels[i].chan_type, value);
+		if (SENSOR_CHANNEL_IS_ENERGY(channels[i].chan_type)) {
+			/*
+			 * An energy counter does not fit the q31 values of the frame: energy
+			 * channels are only read from drivers with their own decoder.
+			 */
+			rc = -ENOTSUP;
+		} else {
+			/* Get the current channel requested by the user */
+			rc = sensor_channel_get(dev, channels[i].chan_type, value);
+		}
 
 		if (num_samples == 3) {
 			header->channels[sample_idx++] = (struct sensor_chan_spec) {
@@ -375,6 +383,12 @@ int sensor_natively_supported_channel_size_info(struct sensor_chan_spec channel,
 
 	if (channel.chan_type >= SENSOR_CHAN_ALL) {
 		return -ENOTSUP;
+	}
+
+	if (SENSOR_CHANNEL_IS_ENERGY(channel.chan_type)) {
+		*base_size = sizeof(struct sensor_uint64_data);
+		*frame_size = sizeof(struct sensor_uint64_sample_data);
+		return 0;
 	}
 
 	switch (channel.chan_type) {
