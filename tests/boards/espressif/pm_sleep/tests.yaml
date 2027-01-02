@@ -17,6 +17,7 @@ tests:
       - esp8684_devkitm
       - esp32c6_devkitc/esp32c6/hpcore
       - esp32h2_devkitm
+      - esp32s31_function_coreboard/esp32s31/hpcore
   boards.espressif.pm_sleep.periph_pd:
     extra_configs:
       - CONFIG_SOC_FAMILY_ESPRESSIF_SLEEP_POWER_DOWN_FLASH=y
@@ -26,6 +27,7 @@ tests:
       - esp32c6_devkitc/esp32c6/hpcore
       - esp32h2_devkitm
       - esp32p4x_function_ev_board/esp32p4/hpcore
+      - esp32s31_function_coreboard/esp32s31/hpcore
   boards.espressif.pm_sleep.periph_pd.noflash:
     extra_configs:
       - CONFIG_SOC_FAMILY_ESPRESSIF_PM_POWER_DOWN_PERIPHERAL_IN_LIGHT_SLEEP=y

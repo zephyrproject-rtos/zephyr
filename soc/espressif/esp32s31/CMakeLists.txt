@@ -20,6 +20,7 @@ zephyr_include_directories(.)
 
 if(CONFIG_SOC_ESP32S31_HPCORE)
   zephyr_sources_ifndef(CONFIG_BOOTLOADER_MCUBOOT hw_init.c)
+  zephyr_library_sources_ifdef(CONFIG_PM ../common/power.c)
   zephyr_library_sources_ifdef(CONFIG_POWEROFF ../common/poweroff.c)
   zephyr_sources_ifdef(CONFIG_SOC_FAMILY_ESPRESSIF_ULP_ENABLED hpcore_init_ulp.c)
   zephyr_sources_ifdef(CONFIG_RISCV_PMP pmp_regions.c)
