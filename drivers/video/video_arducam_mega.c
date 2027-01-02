@@ -1087,6 +1087,47 @@ static int arducam_mega_get_caps(const struct device *dev, struct video_caps *ca
 	return 0;
 }
 
+/*
+ * The camera has one automatic mode for the exposure and the gain: switching either of them
+ * switches both, and so does the white balance. It is on while both controls are automatic.
+ * Otherwise write the manual values again; the other one stays as it was.
+ */
+static int arducam_mega_set_exposure_gain(const struct device *dev)
+{
+	struct arducam_mega_data *drv_data = dev->data;
+	struct video_ctrl *ctrls = drv_data->ctrls;
+	bool manual_exposure = ctrls[MEGA_CTRL_EXP_AUTO].val == VIDEO_EXPOSURE_MANUAL;
+	bool manual_gain = ctrls[MEGA_CTRL_GAIN_AUTO].val == 0;
+	int enable = !manual_exposure && !manual_gain;
+	int ret;
+
+	ret = arducam_mega_set_exposure_enable(dev, enable);
+	if (ret < 0) {
+		return ret;
+	}
+
+	ret = arducam_mega_set_gain_enable(dev, enable);
+	if (ret < 0) {
+		return ret;
+	}
+
+	if (manual_exposure) {
+		ret = arducam_mega_set_exposure(dev, ctrls[MEGA_CTRL_EXPOSURE].val);
+		if (ret < 0) {
+			return ret;
+		}
+	}
+
+	if (manual_gain) {
+		ret = arducam_mega_set_gain(dev, ctrls[MEGA_CTRL_GAIN].val);
+		if (ret < 0) {
+			return ret;
+		}
+	}
+
+	return 0;
+}
+
 static int arducam_mega_set_ctrl(const struct device *dev, uint32_t id)
 {
 	struct arducam_mega_data *drv_data = dev->data;
@@ -1095,22 +1136,20 @@ static int arducam_mega_set_ctrl(const struct device *dev, uint32_t id)
 
 	switch (id) {
 	case VIDEO_CID_EXPOSURE_AUTO:
-		return arducam_mega_set_exposure_enable(
-			dev, ctrls[MEGA_CTRL_EXP_AUTO].val == VIDEO_EXPOSURE_AUTO);
 	case VIDEO_CID_EXPOSURE:
-		return arducam_mega_set_exposure(dev, ctrls[MEGA_CTRL_EXPOSURE].val);
 	case VIDEO_CID_AUTOGAIN:
-		return arducam_mega_set_gain_enable(dev, ctrls[MEGA_CTRL_GAIN_AUTO].val);
 	case VIDEO_CID_GAIN:
-		return arducam_mega_set_gain(dev, ctrls[MEGA_CTRL_GAIN].val);
+		return arducam_mega_set_exposure_gain(dev);
 	case VIDEO_CID_BRIGHTNESS:
 		return arducam_mega_set_brightness(dev, ctrls[MEGA_CTRL_BRIGHTNESS].val);
 	case VIDEO_CID_SATURATION:
 		return arducam_mega_set_saturation(dev, ctrls[MEGA_CTRL_SATURATION].val);
 	case VIDEO_CID_AUTO_WHITE_BALANCE:
-		return arducam_mega_set_white_bal_enable(dev, ctrls[MEGA_CTRL_WHITEBALAUTO].val);
+		ret = arducam_mega_set_white_bal_enable(dev, ctrls[MEGA_CTRL_WHITEBALAUTO].val);
+		return ret < 0 ? ret : arducam_mega_set_exposure_gain(dev);
 	case VIDEO_CID_WHITE_BALANCE_TEMPERATURE:
-		return arducam_mega_set_white_bal(dev, ctrls[MEGA_CTRL_WHITEBAL].val);
+		ret = arducam_mega_set_white_bal(dev, ctrls[MEGA_CTRL_WHITEBAL].val);
+		return ret < 0 ? ret : arducam_mega_set_exposure_gain(dev);
 	case VIDEO_CID_CONTRAST:
 		return arducam_mega_set_contrast(dev, ctrls[MEGA_CTRL_CONTRAST].val);
 	case VIDEO_CID_JPEG_COMPRESSION_QUALITY:
