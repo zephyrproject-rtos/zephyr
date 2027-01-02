@@ -160,3 +160,13 @@ test_nordic_nrf_vbat: test_nordic_nrf_vbat {
 	invert-voltage;
 	status = "okay";
 };
+
+test_winsen_mq: winsen-mq {
+	compatible = "winsen,mq";
+	io-channels = <&test_adc 0>;
+	load-resistance-ohms = <10000>;
+	r0-ohms = <10000>;
+	curve-scale-milli = <35750>;
+	curve-exponent-milli = <(-1455)>;
+	status = "okay";
+};
