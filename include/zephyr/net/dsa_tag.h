@@ -20,37 +20,74 @@
  * @{
  */
 
-#include <zephyr/dt-bindings/ethernet/dsa_tag_proto.h>
+#include <zephyr/net/net_if.h>
+#include <zephyr/net/net_pkt.h>
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 /**
- * @brief Registration information for a dsa tag protocol
+ * @brief Tag protocol of a DSA switch
+ *
+ * Defined with @ref DSA_TAG_DEFINE. The driver of a switch refers to the protocol of its
+ * CPU port in the tag member of struct dsa_port_config.
  */
-struct dsa_tag_register {
-	/** Protocol ID */
-	int proto;
-
-	/** Received packet handler */
+struct dsa_tag_ops {
+	/**
+	 * Remove the tag of a packet received on the conduit interface
+	 *
+	 * @param iface Conduit interface
+	 * @param pkt Received packet
+	 *
+	 * @return Interface of the user port the packet is for, NULL to drop the packet
+	 */
 	struct net_if *(*recv)(struct net_if *iface, struct net_pkt *pkt);
 
 	/**
-	 * Transmit packet handler
+	 * Add the tag to a packet to transmit
 	 *
-	 * Tags @p pkt in place and returns it. Returns NULL if the packet cannot be tagged, in
-	 * which case it must be left unmodified and is still owned by the caller.
+	 * Tags @p pkt in place and returns it. If the packet cannot be tagged, it must be left
+	 * unmodified and is still owned by the caller.
+	 *
+	 * @param iface Interface of the user port the packet leaves from
+	 * @param pkt Packet to transmit
+	 *
+	 * @return Tagged packet, NULL on failure
 	 */
 	struct net_pkt *(*xmit)(struct net_if *iface, struct net_pkt *pkt);
 };
 
-#define DSA_TAG_REGISTER(_proto, _recv, _xmit)                                                     \
-	static const STRUCT_SECTION_ITERABLE(dsa_tag_register, __dsa_tag_register_##_proto) = {    \
-		.proto = _proto,                                                                   \
-		.recv = _recv,                                                                     \
-		.xmit = _xmit,                                                                     \
+/** @cond INTERNAL_HIDDEN */
+#define DSA_TAG_GET_NAME(_name) _dsa_tag_##_name
+/** @endcond */
+
+/**
+ * @brief Define a DSA tag protocol
+ *
+ * @param _name Name of the tag protocol
+ * @param _recv Function that removes the tag of a received packet
+ * @param _xmit Function that adds the tag to a packet to transmit
+ */
+#define DSA_TAG_DEFINE(_name, _recv, _xmit)                                                        \
+	const struct dsa_tag_ops DSA_TAG_GET_NAME(_name) = {                                       \
+		.recv = (_recv),                                                                   \
+		.xmit = (_xmit),                                                                   \
 	}
+
+/**
+ * @brief Declare a DSA tag protocol that another file defines
+ *
+ * @param _name Name of the tag protocol
+ */
+#define DSA_TAG_DECLARE(_name) extern const struct dsa_tag_ops DSA_TAG_GET_NAME(_name)
+
+/**
+ * @brief Get a pointer to a DSA tag protocol
+ *
+ * @param _name Name of the tag protocol
+ */
+#define DSA_TAG_GET(_name) (&DSA_TAG_GET_NAME(_name))
 
 /** @cond INTERNAL_HIDDEN */
 
@@ -73,13 +110,6 @@ struct net_if *dsa_tag_recv(struct net_if *iface, struct net_pkt *pkt);
  * Returns: Network packet tagged
  */
 struct net_pkt *dsa_tag_xmit(struct net_if *iface, struct net_pkt *pkt);
-
-/*
- * Set up DSA tag protocol
- *
- * param dev_cpu: Device of DSA CPU port
- */
-void dsa_tag_setup(const struct device *dev_cpu);
 
 /** @endcond */
 
