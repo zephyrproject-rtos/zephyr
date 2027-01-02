@@ -30,6 +30,10 @@
 		ncp_hci: bt-hci {
 			compatible = "silabs,ncp-hci";
 		};
+
+		ncp_wifi: wifi {
+			compatible = "silabs,ncp-wifi";
+		};
 	};
 };
 
