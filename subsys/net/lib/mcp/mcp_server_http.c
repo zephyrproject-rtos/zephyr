@@ -990,6 +990,12 @@ int mcp_server_http_init(mcp_server_ctx_t server_ctx)
 	LOG_INF("Initializing HTTP/SSE transport");
 
 	if (http_transport_state.initialized) {
+		if (http_transport_state.server_core != server_ctx) {
+			/* A single HTTP endpoint can only serve one server. */
+			LOG_ERR("HTTP transport is already serving another server");
+			return -EALREADY;
+		}
+
 		LOG_WRN("HTTP transport already initialized");
 		return 0;
 	}
