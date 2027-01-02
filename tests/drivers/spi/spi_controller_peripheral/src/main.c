@@ -12,19 +12,26 @@
 #include <zephyr/linker/devicetree_regions.h>
 #include <zephyr/ztest.h>
 
+#define SPI_WORD SPI_WORD_SET(CONFIG_TESTED_SPI_WORD_SIZE)
+
 #if CONFIG_TESTED_SPI_MODE == 0
-#define SPI_MODE (SPI_WORD_SET(8) | SPI_LINES_SINGLE | SPI_TRANSFER_LSB)
+#define SPI_MODE (SPI_WORD | SPI_LINES_SINGLE | SPI_TRANSFER_LSB)
 #elif CONFIG_TESTED_SPI_MODE == 1
-#define SPI_MODE (SPI_WORD_SET(8) | SPI_LINES_SINGLE | SPI_TRANSFER_MSB | SPI_MODE_CPHA)
+#define SPI_MODE (SPI_WORD | SPI_LINES_SINGLE | SPI_TRANSFER_MSB | SPI_MODE_CPHA)
 #elif CONFIG_TESTED_SPI_MODE == 2
-#define SPI_MODE (SPI_WORD_SET(8) | SPI_LINES_SINGLE | SPI_TRANSFER_LSB | SPI_MODE_CPOL)
+#define SPI_MODE (SPI_WORD | SPI_LINES_SINGLE | SPI_TRANSFER_LSB | SPI_MODE_CPOL)
 #elif CONFIG_TESTED_SPI_MODE == 3
-#define SPI_MODE (SPI_WORD_SET(8) | SPI_LINES_SINGLE | SPI_TRANSFER_MSB | SPI_MODE_CPHA \
-				| SPI_MODE_CPOL)
+#define SPI_MODE (SPI_WORD | SPI_LINES_SINGLE | SPI_TRANSFER_MSB | SPI_MODE_CPHA | SPI_MODE_CPOL)
 #endif
 
 #define SPIM_OP	 (SPI_OP_MODE_CONTROLLER | SPI_MODE)
 #define SPIS_OP	 (SPI_OP_MODE_PERIPHERAL | SPI_MODE)
+
+/* Data frame size in bytes. SPI API counts transferred data in frames, buffers in bytes. */
+#define DFS ((CONFIG_TESTED_SPI_WORD_SIZE + 7) / 8)
+
+/* Round a length in bytes up to a whole number of data frames. */
+#define FRAME_ALIGN(len) ROUND_UP((len), DFS)
 
 #if CONFIG_TEST_INCORRECT_SCK_STATE && DT_NODE_HAS_PROP(DT_PATH(zephyr_user), sck_gpios)
 static const struct gpio_dt_spec sck = GPIO_DT_SPEC_GET(DT_PATH(zephyr_user), sck_gpios);
@@ -57,8 +64,8 @@ static struct k_poll_event async_evt_spim =
 				 ())),                                                             \
 		    ())
 
-static uint8_t spim_buffer[32] MEMORY_SECTION(DT_BUS(DT_NODELABEL(dut_spi_dt)));
-static uint8_t spis_buffer[32] MEMORY_SECTION(DT_NODELABEL(dut_spis));
+static uint8_t spim_buffer[32] __aligned(4) MEMORY_SECTION(DT_BUS(DT_NODELABEL(dut_spi_dt)));
+static uint8_t spis_buffer[32] __aligned(4) MEMORY_SECTION(DT_NODELABEL(dut_spis));
 
 struct test_data {
 	struct k_work_delayable test_work;
@@ -89,6 +96,11 @@ static uint8_t *buf_alloc(size_t len, bool spim)
 	uint8_t *buf = spim ? spim_buffer : spis_buffer;
 	size_t total = spim ? sizeof(spim_buffer) : sizeof(spis_buffer);
 	uint8_t *rv;
+
+	/* Buffers must hold a whole number of frames and be aligned to the frame size. */
+	zassert_equal(len % DFS, 0, "Buffer length %zu is not a multiple of frame size %d", len,
+		      DFS);
+	*idx = ROUND_UP(*idx, DFS);
 
 	if (*idx + len > total) {
 		zassert_false(true);
@@ -212,13 +224,14 @@ static int check_buffers(struct spi_buf_set *tx_set, struct spi_buf_set *rx_set,
 	return memcmp(tx_data, rx_data, rx_len);
 }
 
-/** Calculate expected number of received bytes by the SPI peripheral.
+/** Calculate expected number of frames received by the SPI peripheral.
  *
  * It is used to check if SPI API call for peripheral SPI device returns correct value.
+ * The API returns the number of data frames, not bytes.
  * @param tx_set TX set.
  * @param rx_set RX set.
  *
- * @return Expected amount of received bytes.
+ * @return Expected amount of received frames.
  */
 static int peripheral_rx_len(struct spi_buf_set *tx_set, struct spi_buf_set *rx_set)
 {
@@ -237,7 +250,7 @@ static int peripheral_rx_len(struct spi_buf_set *tx_set, struct spi_buf_set *rx_
 		rx_len += rx_set->buffers[i].len;
 	}
 
-	return MIN(rx_len, tx_len);
+	return MIN(rx_len, tx_len) / DFS;
 }
 
 /** Generic function which runs the test with sets prepared in the test data structure. */
@@ -398,11 +411,11 @@ static void test_short_rx(bool async)
 	tdata.bufs[0].buf = buf_alloc(len, true);
 	tdata.bufs[0].len = len;
 	tdata.bufs[1].buf = buf_alloc(len, true);
-	tdata.bufs[1].len = len - 3; /* RX buffer */
+	tdata.bufs[1].len = len - FRAME_ALIGN(3); /* RX buffer */
 	tdata.bufs[2].buf = buf_alloc(len, false);
 	tdata.bufs[2].len = len;
 	tdata.bufs[3].buf = buf_alloc(len, false);
-	tdata.bufs[3].len = len - 4; /* RX buffer */
+	tdata.bufs[3].len = len - FRAME_ALIGN(4); /* RX buffer */
 
 	for (int i = 0; i < 4; i++) {
 		tdata.sets[i].buffers = &tdata.bufs[i];
@@ -468,8 +481,8 @@ ZTEST(spi_controller_peripheral, test_only_tx_async)
 /** Test where only SPI controller transmits and SPI peripheral receives in chunks. */
 static void test_only_tx_in_chunks(bool async)
 {
-	size_t len1 = 7;
-	size_t len2 = 8;
+	size_t len1 = FRAME_ALIGN(7);
+	size_t len2 = FRAME_ALIGN(8);
 
 	/* MTX buffer */
 	tdata.bufs[0].buf = buf_alloc(len1 + len2, true);
@@ -543,8 +556,8 @@ ZTEST(spi_controller_peripheral, test_only_rx_async)
 /** Test where only SPI peripheral transmits in chunks. */
 static void test_only_rx_in_chunks(bool async)
 {
-	size_t len1 = 7;
-	size_t len2 = 9;
+	size_t len1 = FRAME_ALIGN(7);
+	size_t len2 = FRAME_ALIGN(9);
 
 	/* MTX buffer */
 	tdata.bufs[0].buf = buf_alloc(len1 + len2, true);
@@ -609,7 +622,7 @@ static void run_half_duplex_test(int len)
 		return;
 	}
 
-	zassert_equal(periph_rv, len);
+	zassert_equal(periph_rv, len / DFS);
 
 	k_sem_give(&tdata.half_duplex_sem);
 
