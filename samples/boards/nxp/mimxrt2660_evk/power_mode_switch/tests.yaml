@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: Copyright 2026 NXP
+# SPDX-License-Identifier: Apache-2.0
+
+sample:
+  name: RT2660 power mode switch
+tests:
+  sample.boards.nxp.mimxrt2660_evk.power_mode_switch:
+    platform_allow:
+      - mimxrt2660_evk/mimxrt2663/cm85
+    tags:
+      - pm
+      - regulator
+    harness: console
+    harness_config:
+      type: multi_line
+      ordered: true
+      regex:
+        - "Wait -> Run, VBAT LPTMR pending, DCDC [0-9]+ uV"
+        - "Sleep -> Run, VBAT LPTMR pending, DCDC [0-9]+ uV"
+        - "Deep Sleep -> Run, VBAT LPTMR pending, DCDC [0-9]+ uV"
+        - "Power mode switch complete"
