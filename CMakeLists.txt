@@ -129,6 +129,27 @@ zephyr_include_directories(
   ${STDINCLUDE}
 )
 
+# Reject unsupported execution addresses before an architecture can link at the storage address.
+if(CONFIG_FLASH_USES_MAPPED_PARTITION)
+  dt_chosen(code_partition PROPERTY "zephyr,code-partition")
+  dt_prop(partition_reg_names PATH "${code_partition}" PROPERTY "reg-names")
+  if(partition_reg_names)
+    if(NOT partition_reg_names STREQUAL "cpu-mapped;execution")
+      message(FATAL_ERROR "Code partition reg-names must be cpu-mapped followed by execution")
+    endif()
+    if(NOT CONFIG_MAPPED_PARTITION_EXECUTION)
+      message(FATAL_ERROR
+        "The execution entry requires CONFIG_MAPPED_PARTITION_EXECUTION "
+        "(Arm Cortex-M XIP with a standard linker script)")
+    endif()
+  else()
+    dt_num_regs(partition_reg_count PATH "${code_partition}")
+    if(NOT partition_reg_count EQUAL 1)
+      message(FATAL_ERROR "A code partition without reg-names must have exactly one reg entry")
+    endif()
+  endif()
+endif()
+
 include(${ZEPHYR_BASE}/cmake/linker_script/${ARCH}/linker.cmake OPTIONAL)
 
 zephyr_include_directories(${SOC_FULL_DIR})
