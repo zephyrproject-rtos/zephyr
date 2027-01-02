@@ -12,4 +12,13 @@ config SAMPLE_TAP_DETECTION
 config ACTIVITY_DETECTION
 	bool "Set activity detection as trigger in the sample"
 
+# Drivers default to no trigger: use each driver's own thread where the
+# devicetree describes the interrupt line.
+ICM20689_COMPAT := invensense,icm20689
+
+choice ICM20689_TRIGGER_MODE
+	default ICM20689_TRIGGER_OWN_THREAD \
+		if $(dt_compat_any_has_prop,$(ICM20689_COMPAT),int-gpios)
+endchoice
+
 source "Kconfig.zephyr"
