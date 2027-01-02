@@ -44,6 +44,11 @@ LOG_MODULE_REGISTER(dma_intel_adsp_gpdma);
 /* Device run time data */
 struct intel_adsp_gpdma_data {
 	struct dw_dma_dev_data dw_data;
+	/* Per-channel 7-bit GPDMA_CHLLPC_DHRS handshake slot, programmed on
+	 * start because the shim may be powered off at config time, or -1
+	 * when the channel has no peripheral handshake.
+	 */
+	int32_t dma_slot[DW_CHAN_COUNT];
 };
 
 /* Device constant configuration parameters */
@@ -119,9 +124,11 @@ static inline void intel_adsp_gpdma_llp_disable(const struct device *dev,
 	const struct intel_adsp_gpdma_cfg *const dev_cfg = dev->config;
 	uint32_t val;
 
+	/* Clearing GPDMA_CHLLPC_EN stops the linear link position counter
+	 * and also resets it to 0.
+	 */
 	val = dw_read(dev_cfg->shim, GPDMA_CHLLPC_OFFSET(channel));
-	dw_write(dev_cfg->shim, GPDMA_CHLLPC_OFFSET(channel),
-		 val | GPDMA_CHLLPC_EN);
+	dw_write(dev_cfg->shim, GPDMA_CHLLPC_OFFSET(channel), val & ~GPDMA_CHLLPC_EN);
 #endif
 }
 
@@ -147,33 +154,65 @@ static inline void intel_adsp_gpdma_llp_read(const struct device *dev,
 static int intel_adsp_gpdma_config(const struct device *dev, uint32_t channel,
 				struct dma_config *cfg)
 {
+	struct intel_adsp_gpdma_data *const gpdma_data = dev->data;
 	int res = dw_dma_config(dev, channel, cfg);
 
 	if (res != 0) {
 		return res;
 	}
 
-	/* Assume all scatter/gathers are for the same device? */
+	/* Assume all scatter/gathers are for the same device? LLP itself is
+	 * programmed in intel_adsp_gpdma_start() once the controller is powered.
+	 */
 	switch (cfg->channel_direction) {
 	case MEMORY_TO_PERIPHERAL:
 	case PERIPHERAL_TO_MEMORY:
-		LOG_DBG("%s: channel %d configuring llp for %x", dev->name, channel, cfg->dma_slot);
-		intel_adsp_gpdma_llp_config(dev, channel, cfg->dma_slot);
+		LOG_DBG("%s: channel %d llp slot %x", dev->name, channel, cfg->dma_slot);
+		gpdma_data->dma_slot[channel] = cfg->dma_slot;
 		break;
 	default:
+		gpdma_data->dma_slot[channel] = -1;
 		break;
 	}
 
 	return res;
 }
 
+/* Channel has been started and not yet stopped (or completed). Software state
+ * is used so the check does not touch hardware that may be powered off.
+ */
+static inline bool intel_adsp_gpdma_is_running(const struct device *dev, uint32_t channel)
+{
+	struct intel_adsp_gpdma_data *const gpdma_data = dev->data;
+	enum dw_dma_state state = gpdma_data->dw_data.chan[channel].state;
+
+	return state == DW_DMA_ACTIVE || state == DW_DMA_SUSPENDED;
+}
+
 static int intel_adsp_gpdma_start(const struct device *dev, uint32_t channel)
 {
+	struct intel_adsp_gpdma_data *const gpdma_data = dev->data;
 	int ret = 0;
 #if CONFIG_PM_DEVICE && CONFIG_SOC_SERIES_INTEL_ADSP_ACE
 	bool first_use = false;
 	enum pm_device_state state;
+#endif
 
+	if (channel >= DW_CHAN_COUNT) {
+		return -EINVAL;
+	}
+
+	/* dw_dma_config() refuses to reconfigure a running channel, so a repeated
+	 * start can only be for the current configuration. Keep dw_dma_start()
+	 * semantics and return success, but do not touch the LLP registers of an
+	 * in-flight transfer.
+	 */
+	if (intel_adsp_gpdma_is_running(dev, channel)) {
+		LOG_WRN("%s: channel %u already started", dev->name, channel);
+		return 0;
+	}
+
+#if CONFIG_PM_DEVICE && CONFIG_SOC_SERIES_INTEL_ADSP_ACE
 	/* We need to power-up device before using it. So in case of a GPDMA, we need to check if
 	 * the current instance is already active, and if not, we let the power manager know that
 	 * we want to use it.
@@ -189,6 +228,10 @@ static int intel_adsp_gpdma_start(const struct device *dev, uint32_t channel)
 	}
 #endif
 
+	/* Program LLP only now: shim writes made while it is powered off are lost */
+	if (gpdma_data->dma_slot[channel] >= 0) {
+		intel_adsp_gpdma_llp_config(dev, channel, gpdma_data->dma_slot[channel]);
+	}
 	intel_adsp_gpdma_llp_enable(dev, channel);
 	ret = dw_dma_start(dev, channel);
 	if (ret != 0) {
@@ -201,7 +244,12 @@ static int intel_adsp_gpdma_start(const struct device *dev, uint32_t channel)
 	 * calls are balanced.
 	 */
 	if (first_use) {
-		ret = pm_device_runtime_put(dev);
+		int pm_ret = pm_device_runtime_put(dev);
+
+		/* do not hide a dw_dma_start() failure */
+		if (ret == 0) {
+			ret = pm_ret;
+		}
 	}
 #endif
 
@@ -210,11 +258,60 @@ static int intel_adsp_gpdma_start(const struct device *dev, uint32_t channel)
 
 static int intel_adsp_gpdma_stop(const struct device *dev, uint32_t channel)
 {
-	int ret = dw_dma_stop(dev, channel);
+	struct intel_adsp_gpdma_data *const gpdma_data = dev->data;
+	int ret;
+#if CONFIG_PM_DEVICE
+	enum pm_device_state state;
+#endif
+#if CONFIG_PM_DEVICE && CONFIG_SOC_SERIES_INTEL_ADSP_ACE
+	bool pm_held = false;
+#endif
 
+	if (channel >= DW_CHAN_COUNT) {
+		return -EINVAL;
+	}
+
+	/* A completed transfer may still hold its PM reference (e.g. block
+	 * callback mode), let dw_dma_stop() release it.
+	 */
+	if (!intel_adsp_gpdma_is_running(dev, channel) &&
+	    !atomic_get(&gpdma_data->dw_data.chan[channel].pm_ref)) {
+		LOG_DBG("%s: channel %u already stopped", dev->name, channel);
+		return 0;
+	}
+
+#if CONFIG_PM_DEVICE
+	if (pm_device_state_get(dev, &state) != -ENOSYS) {
+		/* dw_dma_stop() does nothing on a suspended controller and the
+		 * LLP registers must not be touched while it is powered off.
+		 */
+		if (state != PM_DEVICE_STATE_ACTIVE) {
+			LOG_DBG("%s: channel %u controller suspended", dev->name, channel);
+			return 0;
+		}
+#if CONFIG_SOC_SERIES_INTEL_ADSP_ACE
+		/* dw_dma_stop() drops the reference taken by dw_dma_start(), which
+		 * can power the controller off. Hold it until LLP is disabled.
+		 */
+		pm_held = pm_device_runtime_get(dev) == 0;
+#endif
+	}
+#endif
+
+	ret = dw_dma_stop(dev, channel);
 	if (ret == 0) {
 		intel_adsp_gpdma_llp_disable(dev, channel);
 	}
+
+#if CONFIG_PM_DEVICE && CONFIG_SOC_SERIES_INTEL_ADSP_ACE
+	if (pm_held) {
+		int pm_ret = pm_device_runtime_put(dev);
+
+		if (ret == 0) {
+			ret = pm_ret;
+		}
+	}
+#endif
 
 	return ret;
 }
@@ -237,6 +334,7 @@ static int intel_adsp_gpdma_copy(const struct device *dev, uint32_t channel,
 	for (int i = 0; i < chan_data->lli_count; i++) {
 		chan_data->lli[i].ctrl_hi &= ~DW_CTLH_DONE(1);
 	}
+	sys_cache_data_flush_range(chan_data->lli, sizeof(struct dw_lli) * chan_data->lli_count);
 
 	chan_data->ptr_data.current_ptr += size;
 	if (chan_data->ptr_data.current_ptr >= chan_data->ptr_data.end_ptr) {
@@ -465,7 +563,12 @@ static int gpdma_pm_action(const struct device *dev, enum pm_device_action actio
 
 int intel_adsp_gpdma_init(const struct device *dev)
 {
-	struct dw_dma_dev_data *const dev_data = dev->data;
+	struct intel_adsp_gpdma_data *const gpdma_data = dev->data;
+	struct dw_dma_dev_data *const dev_data = &gpdma_data->dw_data;
+
+	for (int i = 0; i < DW_CHAN_COUNT; i++) {
+		gpdma_data->dma_slot[i] = -1;
+	}
 
 	/* Setup context and atomics for channels */
 	dev_data->dma_ctx.magic = DMA_MAGIC;

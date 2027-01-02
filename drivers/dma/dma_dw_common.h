@@ -234,6 +234,8 @@ struct dw_dma_chan_data {
 	void *blkuser_data;
 	dma_callback_t dma_tfrcallback;
 	void *tfruser_data;
+	/* 1 while the channel holds the runtime PM reference taken on start */
+	atomic_t pm_ref;
 };
 
 /* use array to get burst_elems for specific slot number setting.
