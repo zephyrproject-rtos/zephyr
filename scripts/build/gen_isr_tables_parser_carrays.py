@@ -28,7 +28,7 @@ typedef void (* ISR)(const void *);
 #endif
 """
 
-    def __init__(self, intlist_data, config, log):
+    def __init__(self, intlist_data, config, log, intlist_addr=None):
         """Initialize the parser.
 
         The function prepares parser to work.
@@ -36,13 +36,17 @@ typedef void (* ISR)(const void *);
         - intlist_data: The binary data from intlist section
         - config: The configuration object
         - log: The logging object, has to have error and debug methods
+        - intlist_addr: The address of the intlist section in the image. It is only needed to
+          look up relocations, so it is required for position independent images only.
         """
         self.__config = config
         self.__log = log
-        intlist = self.__read_intlist(intlist_data)
-        self.__vt, self.__swt, self.__nv = self.__parse_intlist(intlist)
+        intlist, raw_addr, entry_sz, param_offset = self.__read_intlist(intlist_data, intlist_addr)
+        self.__vt, self.__swt, self.__nv, self.__param_reloc = self.__parse_intlist(
+            intlist, raw_addr, entry_sz, param_offset
+        )
 
-    def __read_intlist(self, intlist_data):
+    def __read_intlist(self, intlist_data, intlist_addr):
         """read a binary file containing the contents of the kernel's .intList
         section. This is an instance of a header created by
         include/zephyr/linker/intlist.ld:
@@ -75,6 +79,7 @@ typedef void (* ISR)(const void *);
         header_raw = struct.unpack_from(intlist_header_fmt, intlist_data, 0)
         self.__log.debug(str(header_raw))
 
+        raw_addr = None if intlist_addr is None else intlist_addr + header_sz
         intlist["num_vectors"] = header_raw[0]
         intlist["offset"] = header_raw[1]
         intdata = intlist_data[header_sz:]
@@ -82,8 +87,14 @@ typedef void (* ISR)(const void *);
         # Extract information about interrupts
         if self.__config.check_64b():
             intlist_entry_fmt = prefix + "iiQQ"
+            ptr_sz = 8
         else:
             intlist_entry_fmt = prefix + "iiII"
+            ptr_sz = 4
+
+        entry_sz = struct.calcsize(intlist_entry_fmt)
+        # "param" is the last field of struct _isr_list, right after "func"
+        param_offset = entry_sz - ptr_sz
 
         intlist["interrupts"] = [i for i in struct.iter_unpack(intlist_entry_fmt, intdata)]
 
@@ -94,9 +105,9 @@ typedef void (* ISR)(const void *);
         for irq in intlist["interrupts"]:
             self.__log.debug(f"{hex(irq[2]):<10} {irq[0]:<3} {irq[1]:<3}   {hex(irq[3])}")
 
-        return intlist
+        return intlist, raw_addr, entry_sz, param_offset
 
-    def __parse_intlist(self, intlist):
+    def __parse_intlist(self, intlist, raw_addr, entry_sz, param_offset):
         """All the intlist data are parsed into swt and vt arrays.
 
         The vt array is prepared for hardware interrupt table.
@@ -110,12 +121,24 @@ typedef void (* ISR)(const void *);
 
         Parameters:
         - intlist: The preprocessed list of intlist section content (see read_intlist)
+        - raw_addr: The address of the first _isr_list entry in the intlist section
+        - entry_sz: The size in bytes of a single _isr_list entry
+        - param_offset: The byte offset of the "param" field within a _isr_list entry
 
         Return:
-        vt, swt - parsed vt and swt arrays (see function description above)
+        vt, swt, nvec, param_reloc - parsed vt and swt arrays (see function description
+        above), the number of vectors, and the list of (table_index, client_index) pairs
+        whose parameter needs relocation
         """
         nvec = intlist["num_vectors"]
         offset = intlist["offset"]
+        param_reloc = []
+        is_reloc_image = self.__config.check_relocatable()
+
+        if is_reloc_image:
+            self.__log.debug("We are handling relocatable image")
+            if raw_addr is None:
+                self.__log.error("The intlist address is required for relocatable images")
 
         if nvec > pow(2, 15):
             raise ValueError('nvec is too large, check endianness.')
@@ -135,8 +158,24 @@ typedef void (* ISR)(const void *);
         else:
             swt = None
 
+        ptr_sz = entry_sz - param_offset
+        func_offset = param_offset - ptr_sz
+        ptr_mask = (1 << (8 * ptr_sz)) - 1
+
         # Process intlist and write to the tables created
         for irq, flags, func, param in intlist["interrupts"]:
+            param_addend = None
+            if is_reloc_image:
+                # GNU ld leaves the words covered by R_RISCV_RELATIVE zero and
+                # stores the link-time value only in the addend, so take the
+                # pointers from .rela.dyn when it has an entry for them.
+                func_addend = self.__config.get_reloc_addend(raw_addr + func_offset)
+                if func_addend is not None:
+                    func = func_addend & ptr_mask
+                param_addend = self.__config.get_reloc_addend(raw_addr + param_offset)
+                if param_addend is not None:
+                    param = param_addend & ptr_mask
+
             if self.__config.test_isr_direct(flags):
                 if not vt:
                     self.__log.error(
@@ -177,9 +216,22 @@ typedef void (* ISR)(const void *);
                             + "\nHas IRQ_CONNECT or IRQ_DIRECT_CONNECT accidentally been invoked "
                             + "on the same irq multiple times?"
                         )
+                if param_addend is not None:
+                    # Record its table_index as well as its index in shared structure
+                    # (if it applies). Please note that if the 2nd item is 0, we can not
+                    # determine whether it is a shared interrupt or not, we will have to
+                    # check other data.
+                    param_reloc.append((table_index, len(swt[table_index])))
+                    self.__log.debug(
+                        f"Relocation needed: parameter {param:#08x}, index {table_index}"
+                    )
+
                 swt[table_index].append((param, func))
 
-        return vt, swt, nvec
+            if raw_addr is not None:
+                raw_addr += entry_sz
+
+        return vt, swt, nvec, param_reloc
 
     def __write_code_irq_vector_table(self, fp):
         fp.write(self.source_assembly_header)
@@ -199,8 +251,28 @@ typedef void (* ISR)(const void *);
             fp.write(f"\t__asm(ARCH_IRQ_VECTOR_JUMP_CODE({func_as_string}));\n")
         fp.write("}\n")
 
-    def __write_address_irq_vector_table(self, fp):
-        fp.write(f"const uintptr_t __irq_vector_table _irq_vector_table[{self.__nv}] = {{\n")
+    def __write_isr_text_anchor(self, fp):
+        """Emit the zephyr_pre0.elf address of the text anchor for handler relocation.
+
+        Handler addresses stored in the tables are taken from zephyr_pre0.elf. The
+        final link can move the tables relative to .text if a section placed between
+        them changes size between the two links, so the boot fix-up measures the
+        handler shift on a code symbol instead of on the table.
+
+        z_irq_spurious is the anchor since it is the default handler of every unused
+        table slot, so it is always linked in and referenced when the generated
+        tables are used, and it lives in .text like the ordinary ISR handlers.
+        """
+        anchor = "z_irq_spurious"
+        anchor_addr = self.__config.get_sym(anchor)
+        if anchor_addr is None:
+            self.__log.error(f"Cannot resolve {anchor} address from zephyr_pre0.elf")
+        fp.write(f"uintptr_t __isr_reloc_info z_isr_text_anchor_pre0_addr = {anchor_addr:#x};\n")
+
+    def __write_address_irq_vector_table(self, fp, reloc=False):
+        if not self.__config.check_sym("CONFIG_POSITION_INDEPENDENT"):
+            fp.write("const ")
+        fp.write(f"uintptr_t __irq_vector_table _irq_vector_table[{self.__nv}] = {{\n")
         for i in range(self.__nv):
             func = self.__vt[i]
 
@@ -210,12 +282,20 @@ typedef void (* ISR)(const void *);
             if isinstance(func, int):
                 fp.write(f"\t{func},\n")
             else:
-                fp.write(f"\t((uintptr_t)&{func}),\n")
+                if reloc:
+                    addr = self.__config.get_sym(func)
+                    if addr is None:
+                        self.__log.error(f"Cannot resolve {func} address from zephyr_pre0.elf")
+                    fp.write(f"\t{addr},\n")
+                else:
+                    fp.write(f"\t((uintptr_t)&{func}),\n")
 
         fp.write("};\n")
 
-    def __write_shared_table(self, fp):
-        if not self.__config.check_sym("CONFIG_DYNAMIC_INTERRUPTS"):
+    def __write_shared_table(self, fp, reloc=False):
+        if not self.__config.check_sym("CONFIG_DYNAMIC_INTERRUPTS") and not self.__config.check_sym(
+            "CONFIG_POSITION_INDEPENDENT"
+        ):
             fp.write("const ")
         fp.write(
             "struct z_shared_isr_table_entry __shared_sw_isr_table"
@@ -231,17 +311,30 @@ typedef void (* ISR)(const void *);
                 client_list = self.__swt[i]
 
             if client_num <= 1:
-                fp.write("\t{ },\n")
+                if reloc:
+                    # explicitly state that there is 0 elements here
+                    fp.write("\t{ .client_num = 0, .clients = {}  },\n")
+                else:
+                    fp.write("\t{ },\n")
             else:
                 fp.write(f"\t{{ .client_num = {client_num}, .clients = {{ ")
                 for j in range(0, client_num):
                     routine = client_list[j][1]
                     arg = client_list[j][0]
 
-                    fp.write(
-                        f"{{ .isr = (ISR){hex(routine) if isinstance(routine, int) else routine}, "
-                        f".arg = (const void *){hex(arg)} }},"
-                    )
+                    if reloc:
+                        if not isinstance(routine, int):
+                            addr = self.__config.get_sym(routine)
+                            if addr is None:
+                                self.__log.error(
+                                    f"Cannot resolve {routine} address from zephyr_pre0.elf"
+                                )
+                        else:
+                            addr = routine
+                        fp.write(f"{{ .isr = (ISR){hex(addr)}, .arg = (const void *){hex(arg)} }},")
+                    else:
+                        isr = hex(routine) if isinstance(routine, int) else routine
+                        fp.write(f"{{ .isr = (ISR){isr}, .arg = (const void *){hex(arg)} }},")
 
                 fp.write(" },\n},\n")
 
@@ -299,7 +392,9 @@ typedef void (* ISR)(const void *);
         self.write_isr_case_default_block(fp)
 
     def write_isr_table_array(self, fp):
-        if not self.__config.check_sym("CONFIG_DYNAMIC_INTERRUPTS"):
+        if not self.__config.check_sym("CONFIG_DYNAMIC_INTERRUPTS") and not self.__config.check_sym(
+            "CONFIG_POSITION_INDEPENDENT"
+        ):
             fp.write("const ")
         fp.write(f"struct _isr_table_entry __sw_isr_table _sw_isr_table[{self.__nv}] = {{\n")
 
@@ -322,6 +417,11 @@ typedef void (* ISR)(const void *);
 
             if isinstance(func, int):
                 func_as_string = f"{func:#x}"
+            elif self.__config.check_relocatable():
+                addr = self.__config.get_sym(func)
+                if addr is None:
+                    self.__log.error(f"Cannot resolve {func} address from zephyr_pre0.elf")
+                func_as_string = f"{addr:#x}"
             else:
                 func_as_string = func
 
@@ -337,11 +437,17 @@ typedef void (* ISR)(const void *);
         fp.write(self.source_header)
 
         if self.__config.check_shared_interrupts():
-            self.__write_shared_table(fp)
+            self.__write_shared_table(fp, self.__config.check_relocatable())
+
+        if self.__config.check_relocatable() and (
+            self.__swt
+            or (self.__vt and self.__config.check_sym("CONFIG_IRQ_VECTOR_TABLE_JUMP_BY_ADDRESS"))
+        ):
+            self.__write_isr_text_anchor(fp)
 
         if self.__vt:
             if self.__config.check_sym("CONFIG_IRQ_VECTOR_TABLE_JUMP_BY_ADDRESS"):
-                self.__write_address_irq_vector_table(fp)
+                self.__write_address_irq_vector_table(fp, self.__config.check_relocatable())
             elif self.__config.check_sym("CONFIG_IRQ_VECTOR_TABLE_JUMP_BY_CODE"):
                 self.__write_code_irq_vector_table(fp)
             else:
@@ -349,6 +455,13 @@ typedef void (* ISR)(const void *);
 
         if not self.__swt:
             return
+
+        if self.__config.check_relocatable():
+            fp.write("struct _isr_reloc_param_info __isr_reloc_info reloc_param_list[] = { \n")
+            for idx1, idx2 in self.__param_reloc:
+                fp.write(f"\t{{ {idx1}, {idx2}  }}, \n")
+            fp.write("\t{ -1, -1 }, \n")
+            fp.write("};\n")
 
         fp.write("\n")
 

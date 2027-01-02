@@ -39,6 +39,11 @@ void soc_early_reset_hook(void);
  *
  * This hook is implemented by the SoC and can be used to perform any
  * SoC-specific initialization.
+ *
+ * With :kconfig:option:`CONFIG_POSITION_INDEPENDENT` the hook runs before
+ * the image is relocated. It must be position independent and must not rely
+ * on global data, the GOT, or any other address that is only valid after
+ * relocation. Use :c:func:`soc_prep_hook` for code that needs them.
  */
 void soc_reset_hook(void);
 #else
