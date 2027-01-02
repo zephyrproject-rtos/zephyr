@@ -9,4 +9,9 @@ if BOARD_FRDM_MCXC444
 config WDT_DISABLE_AT_BOOT
 	default y
 
+# Die temperature readings use the alternate reference pair.
+choice ADC_MCUX_ADC16_VREF
+	default ADC_MCUX_ADC16_VREF_ALTERNATE if TEMP_KINETIS
+endchoice
+
 endif #BOARD_FRDM_MCXC444
