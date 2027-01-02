@@ -1,0 +1,58 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Microchip Technology Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+title: Microchip XDMAC g1 driver
+
+description: |
+  Microchip XDMAC g1 driver
+  The supported devices :
+    - module name="XDMAC" id="11161" version="K"
+
+compatible: "microchip,xdmac-g1-dma"
+
+include: dma-controller.yaml
+
+properties:
+  reg:
+    required: true
+
+  interrupts:
+    required: true
+
+  clocks:
+    required: true
+
+  "#dma-cells":
+    const: 2
+
+  dma-channels:
+    type: int
+    required: true
+    description: |
+      The number of DMA channels available in the DMA controller.
+
+  microchip,default-if:
+    type: int
+    enum: [0, 1]
+    required: true
+    description: |
+      AHB master interface used for addresses not covered by
+      microchip,if0-regions or microchip,if1-regions.
+
+  microchip,if0-regions:
+    type: phandles
+    description: |
+      Nodes whose reg regions are accessed through AHB master
+      interface 0. A node must not be listed in both
+      microchip,if0-regions and microchip,if1-regions.
+
+  microchip,if1-regions:
+    type: phandles
+    description: |
+      Nodes whose reg regions are accessed through AHB master
+      interface 1. A node must not be listed in both
+      microchip,if0-regions and microchip,if1-regions.
+
+dma-cells:
+  - channel
+  - perid
