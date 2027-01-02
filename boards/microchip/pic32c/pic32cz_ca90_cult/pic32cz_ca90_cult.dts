@@ -23,6 +23,8 @@
 		zephyr,console = &sercom1;
 		zephyr,shell-uart = &sercom1;
 		zephyr,entropy = &trng;
+		zephyr,code-partition = &slot0_partition;
+		zephyr,romstart = &boot_partition;
 	};
 
 	aliases {
@@ -73,9 +75,10 @@
 
 		/* 128kB for boot partition */
 		boot_partition: partition@0 {
-			compatible = "zephyr,mapped-partition";
+			compatible = "zephyr,memory-region", "zephyr,mapped-partition";
 			reg = <0x00000000 DT_SIZE_K(128)>;
 			label = "mcuboot";
+			zephyr,memory-region = "BFM";
 		};
 
 		/* 3.75MB for slot0 partition */
