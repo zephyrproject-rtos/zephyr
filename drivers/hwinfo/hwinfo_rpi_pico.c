@@ -14,6 +14,7 @@
 #include <zephyr/sys/byteorder.h>
 #include <pico/bootrom.h>
 #include <hardware/structs/powman.h>
+#include <hardware/structs/watchdog.h>
 #endif
 
 #define FLASH_RUID_DATA_BYTES 8
@@ -104,6 +105,17 @@ int z_impl_hwinfo_get_reset_cause(uint32_t *cause)
 			      POWMAN_CHIP_RESET_HAD_WATCHDOG_RESET_SWCORE_BITS |
 			      POWMAN_CHIP_RESET_HAD_WATCHDOG_RESET_POWMAN_BITS |
 			      POWMAN_CHIP_RESET_HAD_WATCHDOG_RESET_POWMAN_ASYNC_BITS)) {
+		flags |= RESET_WATCHDOG;
+	}
+
+	/*
+	 * CHIP_RESET only records chip-level resets. The watchdog driver resets
+	 * through the PSM, which leaves CHIP_RESET unchanged and is recorded in
+	 * the watchdog's own REASON register. The bootrom also uses the watchdog
+	 * timer to reboot, e.g. after a UF2 download, hence the boot type check.
+	 */
+	if ((watchdog_hw->reason & WATCHDOG_REASON_TIMER_BITS) &&
+	    rom_get_last_boot_type() == BOOT_TYPE_NORMAL) {
 		flags |= RESET_WATCHDOG;
 	}
 #endif
