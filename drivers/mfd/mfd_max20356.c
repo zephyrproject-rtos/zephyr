@@ -283,7 +283,14 @@ int mfd_max20356_mpc_int_route(const struct device *dev, enum max20356_mpc_int_s
 	return mfd_max20356_reg_update(dev, reg, mask, val);
 }
 
-static int mfd_max20356_init_regs(const struct device *dev)
+/* Init registers with fields that a CHGIN edge resets when UsbOkselect is CHGIN Rise. */
+static bool mfd_max20356_reset_by_chgin(uint8_t reg)
+{
+	return (reg == MAX20356_REG_ILIMCTRL1) || (reg == MAX20356_REG_ILIMCTRL2) ||
+	       (reg == MAX20356_REG_DROPCTRL);
+}
+
+static int mfd_max20356_init_regs(const struct device *dev, bool chgin_reset_only)
 {
 	const struct mfd_max20356_config *config = dev->config;
 	int ret;
@@ -291,7 +298,7 @@ static int mfd_max20356_init_regs(const struct device *dev)
 	for (uint8_t i = 0U; i < config->num_init_regs; i++) {
 		const struct mfd_max20356_init_reg *e = &config->init_regs[i];
 
-		if (e->mask == 0U) {
+		if ((e->mask == 0U) || (chgin_reset_only && !mfd_max20356_reset_by_chgin(e->reg))) {
 			continue;
 		}
 
@@ -303,6 +310,11 @@ static int mfd_max20356_init_regs(const struct device *dev)
 	}
 
 	return 0;
+}
+
+int mfd_max20356_reapply_config(const struct device *dev)
+{
+	return mfd_max20356_init_regs(dev, true);
 }
 
 static int mfd_max20356_init(const struct device *dev)
@@ -325,7 +337,7 @@ static int mfd_max20356_init(const struct device *dev)
 		return ret;
 	}
 
-	ret = mfd_max20356_init_regs(dev);
+	ret = mfd_max20356_init_regs(dev, false);
 	if (ret != 0) {
 		LOG_ERR("Failed to init registers: %d", ret);
 		return ret;
