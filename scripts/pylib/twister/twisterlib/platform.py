@@ -163,8 +163,9 @@ class Platform:
         self.binaries = testing_var.get("binaries", self.binaries)
         self.flash_before = testing_var.get("flash_before", self.flash_before)
         renode = testing.get("renode", {})
-        self.uart = renode.get("uart", "")
-        self.resc = renode.get("resc", "")
+        renode_var = testing_var.get("renode", renode)
+        self.uart = renode_var.get("uart", renode.get("uart", ""))
+        self.resc = renode_var.get("resc", renode.get("resc", ""))
 
         self.supported = set()
         for supp_feature in variant_data.get("supported", data.get("supported", [])):
