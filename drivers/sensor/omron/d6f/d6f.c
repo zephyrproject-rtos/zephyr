@@ -137,5 +137,5 @@ DT_INST_FOREACH_STATUS_OKAY_VARGS(D6F_INIT, DT_DRV_COMPAT, d6f_p0001_polynomial_
 #undef DT_DRV_COMPAT
 #define DT_DRV_COMPAT omron_d6f_p0010
 static __maybe_unused const float d6f_p0010_polynomial_coefficients[] = {
-	-0.269996, 1.060657, -1.601495, 1.374705, 1.374705, -0.564312, 0.094003};
+	-0.269996, 1.060657, -1.601495, 1.374705, -0.564312, 0.094003};
 DT_INST_FOREACH_STATUS_OKAY_VARGS(D6F_INIT, DT_DRV_COMPAT, d6f_p0010_polynomial_coefficients)
