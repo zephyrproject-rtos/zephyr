@@ -1,0 +1,12 @@
+# Copyright (c) 2026 Charles Dias
+# SPDX-License-Identifier: Apache-2.0
+
+config VIDEO_MAX96724
+	bool "ADI MAX96724 GMSL2 deserializer"
+	select I2C
+	depends on DT_HAS_ADI_MAX96724_ENABLED
+	default y
+	help
+	  Enable driver for the ADI MAX96724 quad GMSL2 deserializer.
+	  The MAX96724 receives video data over a GMSL2 coaxial link
+	  and outputs it via MIPI CSI-2 D-PHY.
