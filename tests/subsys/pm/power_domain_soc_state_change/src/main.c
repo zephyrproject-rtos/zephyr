@@ -8,12 +8,15 @@
 #include <zephyr/pm/device.h>
 
 #define TEST_DEV DT_NODELABEL(test_dev_soc_state_change)
+#define TEST_DEV_SUBSTATE DT_NODELABEL(test_dev_substate)
 
 static int testing_domain_on_notitication;
 static int testing_domain_off_notitication;
 static int testing_dev_suspend;
 static int testing_dev_resume;
 static bool testing_dev_fail_turn_on;
+static int testing_substate_domain_on_notitication;
+static int testing_substate_domain_off_notitication;
 
 void pm_state_set(enum pm_state state, uint8_t substate_id)
 {
@@ -76,6 +79,25 @@ PM_DEVICE_DT_DEFINE(TEST_DEV, dev_pm_action);
 DEVICE_DT_DEFINE(TEST_DEV, NULL, PM_DEVICE_DT_GET(TEST_DEV), NULL, NULL, PRE_KERNEL_1,
 		 CONFIG_KERNEL_INIT_PRIORITY_DEFAULT, NULL);
 
+static int dev_substate_pm_action(const struct device *dev, enum pm_device_action pm_action)
+{
+	ARG_UNUSED(dev);
+
+	if (pm_action == PM_DEVICE_ACTION_TURN_ON) {
+		testing_substate_domain_on_notitication++;
+	}
+
+	if (pm_action == PM_DEVICE_ACTION_TURN_OFF) {
+		testing_substate_domain_off_notitication++;
+	}
+
+	return 0;
+}
+
+PM_DEVICE_DT_DEFINE(TEST_DEV_SUBSTATE, dev_substate_pm_action);
+DEVICE_DT_DEFINE(TEST_DEV_SUBSTATE, NULL, PM_DEVICE_DT_GET(TEST_DEV_SUBSTATE), NULL, NULL,
+		 PRE_KERNEL_1, CONFIG_KERNEL_INIT_PRIORITY_DEFAULT, NULL);
+
 static void check_resumed(int expected)
 {
 	const struct device *dev = DEVICE_DT_GET(TEST_DEV);
@@ -119,6 +141,12 @@ ZTEST(power_domain_soc_state_change_1cpu, test_power_domain_soc_state_change)
 	zassert_equal(testing_domain_on_notitication, 2);
 	zassert_equal(testing_domain_off_notitication, 2);
 	check_resumed(2);
+
+	/* SUSPEND-TO-IDLE was entered with substate 0, the substate domain
+	 * only turns off for substate 1 of the same PM state.
+	 */
+	zassert_equal(testing_substate_domain_on_notitication, 0);
+	zassert_equal(testing_substate_domain_off_notitication, 0);
 
 	state = &cpu_states[0];
 	/* Sleep to transition to STATE: RUNTIME-IDLE */

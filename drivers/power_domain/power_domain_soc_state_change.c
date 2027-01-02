@@ -11,11 +11,14 @@
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(power_domain_soc_state_change, CONFIG_POWER_DOMAIN_LOG_LEVEL);
 
-/* Indicates the end of the onoff_power_states array */
-#define POWER_DOMAIN_DEVICE_ONOFF_STATE_MARKER 0xFF
+struct pd_onoff_state {
+	enum pm_state state;
+	uint8_t substate_id;
+};
 
 struct pd_deviceonoff_config {
-	uint8_t *onoff_power_states;
+	const struct pd_onoff_state *onoff_power_states;
+	size_t onoff_power_states_len;
 };
 
 struct pd_visitor_context {
@@ -58,9 +61,7 @@ static int pd_domain_visitor(const struct device *dev, void *context)
 static int pd_pm_action(const struct device *dev, enum pm_device_action action)
 {
 	const struct pd_deviceonoff_config *config = dev->config;
-	uint8_t i = 0;
 	const struct pm_state_info *next;
-	enum pm_state state;
 	struct pd_visitor_context context = {.domain = dev};
 
 	switch (action) {
@@ -84,18 +85,20 @@ static int pd_pm_action(const struct device *dev, enum pm_device_action action)
 		if (next == NULL) {
 			break;
 		}
-		state = next->state;
 
-		while (config->onoff_power_states[i] != POWER_DOMAIN_DEVICE_ONOFF_STATE_MARKER) {
-			/* Check if need to do the turn off action for this state */
-			if (state == config->onoff_power_states[i]) {
+		/*
+		 * Match the substate as well: several states of one SoC can share
+		 * the same pm_state and differ only in their substate-id, such as
+		 * the Stop modes of STM32 which are all suspend-to-idle.
+		 */
+		for (size_t i = 0; i < config->onoff_power_states_len; i++) {
+			if ((next->state == config->onoff_power_states[i].state) &&
+			    (next->substate_id == config->onoff_power_states[i].substate_id)) {
 				/* Notify devices on the domain that power is going down */
 				context.action = PM_DEVICE_ACTION_TURN_OFF;
 				(void)device_supported_foreach(dev, pd_domain_visitor, &context);
-				/* No need to go through the rest of the array of states */
 				break;
 			}
-			i++;
 		}
 		break;
 	case PM_DEVICE_ACTION_TURN_ON:
@@ -113,13 +116,16 @@ static int pd_pm_action(const struct device *dev, enum pm_device_action action)
 
 #define PM_STATE_FROM_DT(i, node_id, prop_name)						\
 	COND_CODE_1(DT_NODE_HAS_STATUS(DT_PHANDLE_BY_IDX(node_id, prop_name, i), okay),	\
-		(PM_STATE_DT_INIT(DT_PHANDLE_BY_IDX(node_id, prop_name, i)),), ())
+		({									\
+			.state = PM_STATE_DT_INIT(DT_PHANDLE_BY_IDX(node_id, prop_name, i)),	\
+			.substate_id = DT_PROP_OR(DT_PHANDLE_BY_IDX(node_id, prop_name, i),	\
+						  substate_id, 0),			\
+		},), ())
 
 #define POWER_DOMAIN_DEVICE_ONOFF_STATES(id, node_id)					\
-	uint8_t onoff_states_##id[] = {							\
+	static const struct pd_onoff_state onoff_states_##id[] = {			\
 		LISTIFY(DT_PROP_LEN_OR(node_id, onoff_power_states, 0),			\
 			PM_STATE_FROM_DT, (), node_id, onoff_power_states)		\
-		POWER_DOMAIN_DEVICE_ONOFF_STATE_MARKER					\
 	};
 
 #define POWER_DOMAIN_DEVICE(id)								\
@@ -127,6 +133,7 @@ static int pd_pm_action(const struct device *dev, enum pm_device_action action)
 											\
 	static const struct pd_deviceonoff_config pd_deviceonoff_##id##_cfg = {		\
 		.onoff_power_states = onoff_states_##id,				\
+		.onoff_power_states_len = ARRAY_SIZE(onoff_states_##id),		\
 	};										\
 	PM_DEVICE_DT_INST_DEFINE(id, pd_pm_action);					\
 	DEVICE_DT_INST_DEFINE(id, NULL, PM_DEVICE_DT_INST_GET(id),			\

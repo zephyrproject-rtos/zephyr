@@ -23,8 +23,37 @@
 		};
 	};
 
+	power-domains {
+		/* Vcore domain subset which is power-gated while in Stop2 mode */
+		stop2_core_domain: stop2-core-domain {
+			compatible = "power-domain-soc-state-change";
+			#power-domain-cells = <0>;
+
+			/*
+			 * All peripherals which are power-gated while in Stop2 mode
+			 * are also power-gated in Standby mode; list both states here.
+			 */
+			onoff-power-states = <&stop2 &standby>;
+		};
+
+		/* Vcore domain subset which is power-gated while in Standby mode */
+		standby_core_domain: standby-core-domain {
+			compatible = "power-domain-soc-state-change";
+			#power-domain-cells = <0>;
+			onoff-power-states = <&standby>;
+		};
+	};
+
 	soc {
 		compatible = "st,stm32wba65", "st,stm32wba", "simple-bus";
+
+		timers2: timers@40000000 {
+			power-domains = <&stop2_core_domain>;
+		};
+
+		timers3: timers@40000400 {
+			power-domains = <&stop2_core_domain>;
+		};
 
 		timers4: timers@40000800 {
 			compatible = "st,stm32-timers";
@@ -34,6 +63,7 @@
 			resets = <&rctl STM32_RESET(APB1L, 2)>;
 			interrupts = <72 0>;
 			interrupt-names = "global";
+			power-domains = <&stop2_core_domain>;
 			st,prescaler = <0>;
 			status = "disabled";
 
@@ -55,6 +85,10 @@
 			};
 		};
 
+		wwdg: watchdog@40002c00 {
+			power-domains = <&standby_core_domain>;
+		};
+
 		spi2: spi@40003800 {
 			compatible = "st,stm32h7-spi", "st,stm32-spi-fifo", "st,stm32-spi";
 			reg = <0x40003800 0x400>;
@@ -64,8 +98,13 @@
 			clocks = <&rcc STM32_CLOCK(APB1, 14)>;
 			fifo-size = <16>;
 			fifo-max-transfer-size = <65535>;
+			power-domains = <&stop2_core_domain>;
 			st,spi-data-width = "full-4-to-32-bit";
 			status = "disabled";
+		};
+
+		usart2: serial@40004400 {
+			power-domains = <&stop2_core_domain>;
 		};
 
 		usart3: serial@40004800 {
@@ -74,7 +113,12 @@
 			clocks = <&rcc STM32_CLOCK(APB1, 18)>;
 			resets = <&rctl STM32_RESET(APB1L, 18)>;
 			interrupts = <79 0>;
+			power-domains = <&stop2_core_domain>;
 			status = "disabled";
+		};
+
+		i2c1: i2c@40005400 {
+			power-domains = <&stop2_core_domain>;
 		};
 
 		i2c2: i2c@40005800 {
@@ -86,6 +130,7 @@
 			clocks = <&rcc STM32_CLOCK(APB1, 22)>;
 			interrupts = <73 0>, <74 0>;
 			interrupt-names = "event", "error";
+			power-domains = <&stop2_core_domain>;
 			status = "disabled";
 		};
 
@@ -98,7 +143,44 @@
 			clocks = <&rcc STM32_CLOCK(APB1_2, 1)>;
 			interrupts = <77 0>, <78 0>;
 			interrupt-names = "event", "error";
+			power-domains = <&stop2_core_domain>;
 			status = "disabled";
+		};
+
+		lptim2: timers@40009400 {
+			power-domains = <&stop2_core_domain>;
+		};
+
+		timers1: timers@40012c00 {
+			power-domains = <&stop2_core_domain>;
+		};
+
+		spi1: spi@40013000 {
+			power-domains = <&stop2_core_domain>;
+		};
+
+		usart1: serial@40013800 {
+			power-domains = <&stop2_core_domain>;
+		};
+
+		timers16: timers@40014400 {
+			power-domains = <&stop2_core_domain>;
+		};
+
+		timers17: timers@40014800 {
+			power-domains = <&stop2_core_domain>;
+		};
+
+		sai1: sai1@40015400 {
+			power-domains = <&stop2_core_domain>;
+		};
+
+		gpdma1: dma@40020000 {
+			power-domains = <&stop2_core_domain>;
+		};
+
+		crc: crc@40023000 {
+			power-domains = <&stop2_core_domain>;
 		};
 
 		pinctrl: pin-controller@42020000 {
@@ -137,6 +219,7 @@
 			ram-size = <4096>;
 			clocks = <&rcc STM32_CLOCK(AHB2, 14)>;
 			phys = <&otghs_phy>;
+			power-domains = <&stop2_core_domain>;
 			status = "disabled";
 
 			otghs_phy: usb-phy {
@@ -147,10 +230,39 @@
 			};
 		};
 
+		aes: crypto@420c0000 {
+			power-domains = <&stop2_core_domain>;
+		};
+
+		hash: crypto@420c0400 {
+			power-domains = <&stop2_core_domain>;
+		};
+
 		rng: rng@420c0800 {
 			nist-config = <0x8401f00>;
 			health-test-config = <0x6ea0>;
 			noise-source-control = <0x1ff>;
+			power-domains = <&stop2_core_domain>;
+		};
+
+		pka: pka@420c2000 {
+			power-domains = <&stop2_core_domain>;
+		};
+
+		spi3: spi@46002000 {
+			power-domains = <&standby_core_domain>;
+		};
+
+		lpuart1: serial@46002400 {
+			power-domains = <&standby_core_domain>;
+		};
+
+		i2c3: i2c@46002800 {
+			power-domains = <&standby_core_domain>;
+		};
+
+		lptim1: timers@46004400 {
+			power-domains = <&standby_core_domain>;
 		};
 
 		power@46020800 {
@@ -161,5 +273,15 @@
 				};
 			};
 		};
+
+		adc4_common: adc@46021000 {
+			adc4: adc@46021000 {
+				power-domains = <&stop2_core_domain>;
+			};
+		};
+	};
+
+	die_temp: dietemp {
+		power-domains = <&stop2_core_domain>;
 	};
 };
