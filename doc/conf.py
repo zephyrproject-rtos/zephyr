@@ -314,6 +314,18 @@ figure_align = "H" # Place figures exactly where they are defined in the source 
 # -- Options for zephyr.doxyrunner plugin ---------------------------------
 
 doxyrunner_doxygen = os.environ.get("DOXYGEN_EXECUTABLE", "doxygen")
+
+# Doxygen passes the command of an input filter to the shell: quote the paths,
+# they can contain spaces. The interpreter is the one that runs this build. The
+# Windows shell drops the quotes of a command that starts with one, hence "call".
+doxygen_filter = "".join(
+    (
+        "call " if os.name == "nt" else "",
+        f'\\"{sys.executable}\\" ',
+        f'\\"{ZEPHYR_BASE / "doc" / "_scripts" / "doxygen_attr_filter.py"}\\"',
+    )
+)
+
 doxyrunner_projects = {
     "zephyr": {
         "doxyfile": ZEPHYR_BASE / "doc" / "zephyr.doxyfile.in",
@@ -322,6 +334,7 @@ doxyrunner_projects = {
         "fmt_vars": {
             "ZEPHYR_BASE": str(ZEPHYR_BASE),
             "ZEPHYR_VERSION": version,
+            "DOXY_FILTER_PATTERNS": f'"*.h={doxygen_filter}"',
             # Directory with the generated requirement .dox files (populated by
             # the CMake 'requirements' target before the Sphinx build runs).
             "DOXY_REQ_INPUT": os.environ.get(

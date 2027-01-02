@@ -232,6 +232,11 @@ Parameters
 - Use ``@param[out]`` for pointers the function writes to.
 - Use ``@param[in,out]`` for pointers the function both reads and writes.
 - You may omit direction specifiers for const pointers and scalars (implicitly input-only).
+- To state that a pointer parameter must not be ``NULL``, add ``__attribute_nonnull()`` with the
+  index of the parameter to the declaration. The documentation build marks the parameter as
+  non-null from the attribute, so the ``@param`` entry does not have to repeat it.
+- Where the attribute cannot be used, for example on a function-like macro, start the description
+  of the parameter with ``@nonnull`` to get the same mark.
 
 Return Values
 =============
@@ -279,6 +284,14 @@ Example:
     * @retval -ENOSYS Driver does not implement the operation.
     */
    int gpio_add_callback(const struct device *port, struct gpio_callback *callback);
+
+   /**
+    * @brief Free memory allocated by k_heap_alloc()
+    *
+    * @param h Heap to which to return the memory
+    * @param mem A valid memory block, or NULL
+    */
+   void k_heap_free(struct k_heap *h, void *mem) __attribute_nonnull(1);
 
    /**
     * @brief Helper function for converting struct sensor_value to float.
