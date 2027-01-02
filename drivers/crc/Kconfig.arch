@@ -1,0 +1,19 @@
+# CPU instruction CRC driver configuration options
+
+# Copyright (c) 2026 Nokia
+# SPDX-License-Identifier: Apache-2.0
+
+config CRC_ARCH
+	bool "CPU instruction CRC driver"
+	default y
+	depends on ARCH_HAS_CRC32_IEEE || ARCH_HAS_CRC32_C
+	depends on !$(dt_chosen_enabled,$(DT_CHOSEN_Z_CRC))
+	select CRC_DRIVER_HAS_CRC32_IEEE if ARCH_HAS_CRC32_IEEE
+	select CRC_DRIVER_HAS_CRC32_C if ARCH_HAS_CRC32_C
+	help
+	  Make the CRC instructions of the CPU available through the CRC driver
+	  API. The device has no devicetree node, use crc_get_default_device()
+	  to get it.
+
+	  This driver is only needed by code that calls the CRC driver API. The
+	  functions in <zephyr/sys/crc.h> use the instructions without it.

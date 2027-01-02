@@ -1098,3 +1098,8 @@ GDB Stub APIs
 =============
 
 .. doxygengroup:: arch-gdbstub
+
+CRC APIs
+========
+
+.. doxygengroup:: arch-crc

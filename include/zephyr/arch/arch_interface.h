@@ -1666,6 +1666,54 @@ void arch_stack_walk(stack_trace_callback_fn callback_fn, void *cookie,
 
 /** @} */
 
+/**
+ * @defgroup arch-crc Architecture-specific CRC APIs
+ * @ingroup arch-interface
+ * @brief CRC functions based on CPU instructions
+ *
+ * The CRC subsystem uses these functions instead of its software
+ * implementation, unless a CRC driver handles the CRC type. An architecture
+ * that implements one of them selects the matching `ARCH_HAS_CRC32_*` Kconfig
+ * option.
+ *
+ * The functions are called from threads, including user mode threads, and from
+ * ISRs. They must be stateless and reentrant, must not block and must not use
+ * privileged instructions. They must not use FPU or SIMD registers, because
+ * those are not preserved in all of these contexts.
+ *
+ * @{
+ */
+
+/**
+ * @brief Update a CRC32 (IEEE) register value with a buffer
+ *
+ * Reflected CRC with polynomial 0x04C11DB7. The initial and the final XOR are
+ * not applied, that is up to the caller.
+ *
+ * @param crc Current CRC register value
+ * @param data Input data, no alignment is required
+ * @param len Number of bytes in @a data, can be 0
+ *
+ * @return New CRC register value
+ */
+uint32_t arch_crc32_ieee(uint32_t crc, const uint8_t *data, size_t len);
+
+/**
+ * @brief Update a CRC32C (Castagnoli) register value with a buffer
+ *
+ * Reflected CRC with polynomial 0x1EDC6F41. The initial and the final XOR are
+ * not applied, that is up to the caller.
+ *
+ * @param crc Current CRC register value
+ * @param data Input data, no alignment is required
+ * @param len Number of bytes in @a data, can be 0
+ *
+ * @return New CRC register value
+ */
+uint32_t arch_crc32_c(uint32_t crc, const uint8_t *data, size_t len);
+
+/** @} */
+
 #ifdef __cplusplus
 }
 #endif /* __cplusplus */

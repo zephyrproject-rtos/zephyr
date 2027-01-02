@@ -920,6 +920,21 @@ config ARCH_HAS_BIT_REV
 	  sys_bit_rev*() helpers when the toolchain does not offer a
 	  __builtin_bitreverse*() equivalent.
 
+config ARCH_HAS_CRC32_IEEE
+	bool
+	help
+	  This hidden option is selected by the target architecture if the
+	  CPU has instructions for CRC32 (IEEE) and the architecture provides
+	  arch_crc32_ieee(), which is then used by crc32_ieee() and
+	  crc32_ieee_update().
+
+config ARCH_HAS_CRC32_C
+	bool
+	help
+	  This hidden option is selected by the target architecture if the
+	  CPU has instructions for CRC32C (Castagnoli) and the architecture
+	  provides arch_crc32_c(), which is then used by crc32_c().
+
 config ARCH_HAS_LLEXT_ET_DYN
 	bool
 	help

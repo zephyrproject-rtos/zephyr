@@ -13,6 +13,13 @@ CRCs are commonly used to detect accidental changes to data in storage and commu
 The subsystem offers a comprehensive set of CRC algorithms including CRC-4, CRC-7, CRC-8, CRC-16,
 CRC-24, and CRC-32 variants, and provides optional hardware acceleration support when available.
 
+The same functions can be backed by three implementations. For each CRC algorithm, the first one in
+this list that supports it is used:
+
+#. A CRC peripheral, when the ``zephyr,crc`` chosen node is set.
+#. CRC instructions of the CPU, when the architecture provides them (see :ref:`crc_cpu_instructions`).
+#. The software implementation.
+
 .. note::
    This library is distinct from the :ref:`CRC hardware driver API <crc_api>`, which provides an
    interface to hardware CRC acceleration peripherals.
@@ -45,6 +52,26 @@ For streaming data processed in chunks, use the "update" variants:
 
 The generic :c:func:`crc_by_type` function provides a unified interface to select the CRC algorithm
 at runtime.
+
+.. _crc_cpu_instructions:
+
+CPU Instructions
+================
+
+Some CPUs have instructions for specific CRC algorithms. They are used by the functions below
+without any configuration by the application and without a CRC device. They can be called from user
+mode threads and from ISRs.
+
+* :c:func:`crc32_ieee` and :c:func:`crc32_ieee_update`, when
+  :kconfig:option:`CONFIG_ARCH_HAS_CRC32_IEEE` is selected.
+* :c:func:`crc32_c`, when :kconfig:option:`CONFIG_ARCH_HAS_CRC32_C` is selected.
+
+On Armv8-A and Armv9-A, the SoC selects :kconfig:option:`CONFIG_ARMV8_A_CRC` (AArch64) or
+:kconfig:option:`CONFIG_AARCH32_ARMV8_A_CRC` (AArch32) when its CPUs implement the CRC32
+instructions.
+
+On an SoC that also has a CRC peripheral, set :kconfig:option:`CONFIG_CRC_HW_HANDLER` to ``n`` to use
+the CPU instructions instead of the peripheral.
 
 Configuration
 *************

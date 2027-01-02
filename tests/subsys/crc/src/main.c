@@ -281,4 +281,71 @@ ZTEST(crc_subsys, test_crc_16_itu_t_remain_1)
 	zassert_equal(crc16_itu_t(0x0000, data, sizeof(data)), RESULT_CRC16_ITU_T_REMAIN_1);
 }
 
+#define CRC32_IEEE_REFLECTED_POLY 0xEDB88320U
+#define CRC32_C_REFLECTED_POLY    0x82F63B78U
+
+static uint32_t crc32_bitwise(uint32_t poly, const uint8_t *data, size_t len)
+{
+	uint32_t crc = UINT32_MAX;
+
+	for (size_t i = 0; i < len; i++) {
+		crc ^= data[i];
+		for (int bit = 0; bit < 8; bit++) {
+			crc = (crc >> 1) ^ (((crc & 1U) != 0U) ? poly : 0U);
+		}
+	}
+
+	return ~crc;
+}
+
+/**
+ * @brief Test the CRC32 functions with all combinations of alignment and length
+ *
+ * CPU instruction implementations process the unaligned head, the words and the
+ * tail of the buffer separately. Compare with a bitwise implementation.
+ */
+ZTEST(crc_subsys, test_crc_32_alignment_and_length)
+{
+	static uint8_t data[80] __aligned(16);
+
+	if (IS_ENABLED(CONFIG_CRC_HW_HANDLER)) {
+		/* CRC peripherals can have alignment and length restrictions */
+		ztest_test_skip();
+	}
+
+	for (size_t i = 0; i < sizeof(data); i++) {
+		data[i] = (uint8_t)(i * 167U + 13U);
+	}
+
+	for (size_t offset = 0; offset < 16; offset++) {
+		for (size_t len = 0; len <= sizeof(data) - 16; len++) {
+			const uint8_t *buf = &data[offset];
+
+			zassert_equal(crc32_ieee(buf, len),
+				      crc32_bitwise(CRC32_IEEE_REFLECTED_POLY, buf, len),
+				      "crc32_ieee() offset %zu length %zu", offset, len);
+			zassert_equal(crc32_c(0, buf, len, true, true),
+				      crc32_bitwise(CRC32_C_REFLECTED_POLY, buf, len),
+				      "crc32_c() offset %zu length %zu", offset, len);
+		}
+	}
+}
+
+/**
+ * @brief Test that the CRC32 functions can be called from a user mode thread
+ */
+ZTEST_USER(crc_subsys, test_crc_32_user)
+{
+	static const uint8_t data[] = "123456789";
+
+	if (IS_ENABLED(CONFIG_CRC_HW_HANDLER)) {
+		/* The CRC driver API has no system call verification handlers */
+		ztest_test_skip();
+	}
+
+	zassert_equal(k_is_user_context(), IS_ENABLED(CONFIG_USERSPACE));
+	zassert_equal(crc32_ieee(data, 9), 0xCBF43926U);
+	zassert_equal(crc32_c(0, data, 9, true, true), 0xE3069283U);
+}
+
 ZTEST_SUITE(crc_subsys, NULL, NULL, NULL, NULL, NULL);

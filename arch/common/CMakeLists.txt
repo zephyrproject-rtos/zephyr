@@ -132,3 +132,7 @@ if(CONFIG_COVERAGE)
 endif()
 
 zephyr_library_sources_ifdef(CONFIG_SEMIHOST semihost.c)
+
+if(CONFIG_ARMV8_A_CRC OR CONFIG_AARCH32_ARMV8_A_CRC)
+  zephyr_library_sources(crc32_armv8.c)
+endif()
