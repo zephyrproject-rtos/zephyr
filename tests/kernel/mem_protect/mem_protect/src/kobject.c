@@ -1399,6 +1399,62 @@ ZTEST(mem_protect_kobj, test_thread_alloc_out_of_idx)
 #endif
 }
 
+static void release_idx_child(void *p1, void *p2, void *p3)
+{
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+}
+
+/**
+ * @brief Test that releasing a thread object gives its thread index back
+ *
+ * @details A thread index is taken from a fixed pool for every dynamically
+ * allocated thread object. When the last permission on the object goes,
+ * through k_object_release() or the exit of the threads holding it, the
+ * object is freed and its index must go back to the pool, as it does with
+ * k_object_free(). Otherwise any thread can exhaust the pool and prevent
+ * every other thread, including supervisor threads, from allocating thread
+ * objects.
+ *
+ * Test steps:
+ * - More times than there are thread indexes: allocate a thread object, run
+ *   a thread on it, join it and release the object.
+ * - Compare the thread index pool with its state before the loop.
+ *
+ * Expected result:
+ * - Every allocation succeeds and the pool is back to its initial state.
+ *
+ * @see k_object_alloc(), k_object_release()
+ *
+ * @ingroup kernel_memprotect_tests
+ */
+ZTEST(mem_protect_kobj, test_thread_release_frees_idx)
+{
+#ifdef CONFIG_DYNAMIC_OBJECTS
+	uint8_t idx_map[CONFIG_MAX_THREAD_BYTES];
+	struct k_thread *thread;
+	k_tid_t tid;
+
+	(void)memcpy(idx_map, _thread_idx_map, sizeof(idx_map));
+
+	for (int i = 0; i <= MAX_THREAD_BITS; i++) {
+		thread = k_object_alloc(K_OBJ_THREAD);
+		zassert_not_null(thread, "no thread index left after %d releases", i);
+
+		tid = k_thread_create(thread, child_stack, KOBJECT_STACK_SIZE, release_idx_child,
+				      NULL, NULL, NULL, 0, 0, K_NO_WAIT);
+		zassert_ok(k_thread_join(tid, K_FOREVER));
+		k_object_release(thread);
+	}
+
+	zassert_mem_equal(idx_map, _thread_idx_map, sizeof(idx_map),
+			  "thread indexes not given back on release");
+#else
+	ztest_test_skip();
+#endif
+}
+
 /**
  * @brief Test kernel object allocation
  *
