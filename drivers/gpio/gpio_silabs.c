@@ -29,6 +29,13 @@ LOG_MODULE_REGISTER(gpio_silabs, CONFIG_GPIO_LOG_LEVEL);
 #define EM4WU_TO_INT(wu)     ((wu) + NUM_IRQ_LINES)
 #define INT_TO_EM4WU(int_no) ((int_no) - NUM_IRQ_LINES)
 
+/* DEVICE_DT_INST_DEFINE() names a device after its devicetree node. On SoCs where the registers of
+ * port A come first, the peripheral node and the port A node have the same name. The common device
+ * is therefore defined with DEVICE_DEFINE() and a different name, so that device_get_binding()
+ * finds port A.
+ */
+#define GPIO_SILABS_COMMON_DEV_ID(node_id) CONCAT(gpio_silabs_common_, DT_DEP_ORD(node_id))
+
 struct gpio_silabs_common_config {
 	/* IRQ configuration function */
 	void (*irq_connect)(const struct device *dev);
@@ -471,15 +478,16 @@ static int gpio_silabs_common_init(const struct device *dev)
 	},
 
 #define GPIO_CONTROLLER_INIT(idx)                                                                  \
+	DEVICE_DECLARE(GPIO_SILABS_COMMON_DEV_ID(DT_DRV_INST(idx)));                               \
 	static struct gpio_silabs_common_data gpio_silabs_common_data_##idx = {};                  \
 	static void gpio_silabs_irq_connect_##idx(const struct device *dev)                        \
 	{                                                                                          \
 		IRQ_CONNECT(DT_INST_IRQ_BY_NAME(idx, gpio_even, irq),                              \
 			    DT_INST_IRQ_BY_NAME(idx, gpio_even, priority), gpio_silabs_common_isr, \
-			    DEVICE_DT_INST_GET(idx), 0);                                           \
+			    DEVICE_GET(GPIO_SILABS_COMMON_DEV_ID(DT_DRV_INST(idx))), 0);           \
 		IRQ_CONNECT(DT_INST_IRQ_BY_NAME(idx, gpio_odd, irq),                               \
 			    DT_INST_IRQ_BY_NAME(idx, gpio_odd, priority), gpio_silabs_common_isr,  \
-			    DEVICE_DT_INST_GET(idx), 0);                                           \
+			    DEVICE_GET(GPIO_SILABS_COMMON_DEV_ID(DT_DRV_INST(idx))), 0);           \
 		irq_enable(DT_INST_IRQ_BY_NAME(idx, gpio_even, irq));                              \
 		irq_enable(DT_INST_IRQ_BY_NAME(idx, gpio_odd, irq));                               \
 	}                                                                                          \
@@ -488,9 +496,10 @@ static int gpio_silabs_common_init(const struct device *dev)
 		.clock = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR(idx)),                                  \
 		.clock_cfg = SILABS_DT_INST_CLOCK_CFG(idx),                                        \
 	};                                                                                         \
-	DEVICE_DT_INST_DEFINE(idx, gpio_silabs_common_init, NULL, &gpio_silabs_common_data_##idx,  \
-			      &gpio_silabs_common_config_##idx, PRE_KERNEL_1,                      \
-			      CONFIG_GPIO_SILABS_COMMON_INIT_PRIORITY, NULL);
+	DEVICE_DEFINE(GPIO_SILABS_COMMON_DEV_ID(DT_DRV_INST(idx)), "gpio_silabs_common_" #idx,     \
+		      gpio_silabs_common_init, NULL, &gpio_silabs_common_data_##idx,               \
+		      &gpio_silabs_common_config_##idx, PRE_KERNEL_1,                              \
+		      CONFIG_GPIO_SILABS_COMMON_INIT_PRIORITY, NULL);
 
 DT_INST_FOREACH_STATUS_OKAY(GPIO_CONTROLLER_INIT)
 
@@ -501,7 +510,7 @@ DT_INST_FOREACH_STATUS_OKAY(GPIO_CONTROLLER_INIT)
 	static const struct gpio_silabs_port_config gpio_silabs_port_config_##n = {                \
 		.common = GPIO_COMMON_CONFIG_FROM_DT_INST(n),                                      \
 		.gpio_index = GET_SILABS_GPIO_INDEX(n),                                            \
-		.common_dev = DEVICE_DT_GET(DT_INST_PARENT(n)),                                    \
+		.common_dev = DEVICE_GET(GPIO_SILABS_COMMON_DEV_ID(DT_INST_PARENT(n))),            \
 		.em4wu_pin_count = DT_INST_PROP_LEN_OR(n, silabs_wakeup_ints, 0),                  \
 		.em4wu_pins = COND_CODE_1(DT_INST_NODE_HAS_PROP(n, silabs_wakeup_ints),            \
 			({DT_INST_FOREACH_PROP_ELEM(n, silabs_wakeup_ints, EM4_WAKEUP_PIN)}),      \
