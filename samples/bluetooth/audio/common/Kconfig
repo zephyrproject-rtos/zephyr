@@ -73,6 +73,12 @@ config SAMPLE_BT_AUDIO_PLAYBACK_PCM_QUEUE_DEPTH
 
 if SAMPLE_BT_AUDIO_PLAYBACK_SINK_I2S
 
+config SAMPLE_BT_AUDIO_PLAYBACK_CODEC_CLOCK_CONTROLLER
+	bool "Use the codec as the bit and frame clock controller"
+	help
+	  Configure the codec to supply the I2S bit and frame clocks, and the
+	  SoC I2S peripheral to receive them.
+
 config SAMPLE_BT_AUDIO_PLAYBACK_MCLK_FREQUENCY
 	int "Codec MCLK input frequency in Hz"
 	range 0 $(INT32_MAX)
@@ -101,7 +107,7 @@ config SAMPLE_BT_AUDIO_PLAYBACK_CODEC_VOL_MIN
 	default 0
 	help
 	  Value written to AUDIO_PROPERTY_OUTPUT_VOLUME when the VCS volume
-	  is 0 (silence). The units and range are codec-specific: WM8962 uses
+	  is 0. The units and range are codec-specific: WM8962 uses
 	  a 0..127 register, while codecs such as TLV320 express volume in dB
 	  and use a negative range (e.g. -156). The VCS 0..255 scale is mapped
 	  linearly onto CODEC_VOL_MIN..CODEC_VOL_MAX, so boards should set
@@ -115,7 +121,7 @@ config SAMPLE_BT_AUDIO_PLAYBACK_CODEC_VOL_MAX
 	  Value written to AUDIO_PROPERTY_OUTPUT_VOLUME when the VCS volume
 	  is 255 (loudest). See CODEC_VOL_MIN. Defaults to the VCS maximum
 	  (255) for an identity mapping; boards should override it with their
-	  codec's loudest valid setting (e.g. 127 for the WM8962 register).
+	  codec's desired maximum output level (e.g. 121 for 0 dB on WM8962).
 
 endif # SAMPLE_BT_AUDIO_PLAYBACK_SINK_I2S
 

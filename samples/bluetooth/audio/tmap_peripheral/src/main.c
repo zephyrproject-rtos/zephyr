@@ -34,6 +34,7 @@
 #include <zephyr/toolchain.h>
 #include <zephyr/types.h>
 
+#include <audio_capture.h>
 #include <audio_playback.h>
 #include "tmap_peripheral.h"
 
@@ -409,6 +410,14 @@ int main(void)
 			return err;
 		}
 		printk("LE Audio playback initialized\n");
+	}
+
+	if (IS_ENABLED(CONFIG_SAMPLE_BT_AUDIO_CAPTURE)) {
+		err = sample_bt_audio_capture_init();
+		if (err != 0) {
+			printk("LE Audio capture init failed (err %d)\n", err);
+			return err;
+		}
 	}
 
 	err = bt_le_ext_adv_create(BT_BAP_ADV_PARAM_CONN_QUICK, &adv_cb, &adv);
