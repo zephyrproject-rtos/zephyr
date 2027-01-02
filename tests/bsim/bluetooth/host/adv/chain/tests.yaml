@@ -1,12 +1,39 @@
+common:
+  tags:
+    - bluetooth
+  depends_on: bsim
+  harness: bsim
 tests:
   bluetooth.host.adv.chain:
-    tags:
-      - bluetooth
-    depends_on: bsim
     platform_allow:
       - nrf52_bsim/native
       - nrf5340bsim/nrf5340/cpunet
-    harness: bsim
     harness_config:
       fixture: bsim_multi_test
       bsim_exe_name: tests_bsim_bluetooth_host_adv_chain_prj_conf
+      tests_scripts:
+        - tests_scripts/adv_chain.sh
+  bluetooth.host.adv.chain.scan_rsp:
+    build: false
+    platform_allow:
+      - nrf52_bsim/native
+      - nrf5340bsim/nrf5340/cpunet
+    harness_config:
+      fixture: bsim_multi_test
+      tests_scripts:
+        - tests_scripts/adv_chain_scan_rsp.sh
+        - tests_scripts/adv_chain_scan_rsp_frag.sh
+    required_applications:
+      - application: bluetooth.host.adv.chain
+  bluetooth.host.adv.chain.scan_rsp_adi:
+    platform_allow:
+      - nrf52_bsim/native
+      - nrf5340bsim/nrf5340/cpunet
+    harness_config:
+      fixture: bsim_multi_test
+      bsim_exe_name: tests_bsim_bluetooth_host_adv_chain_prj_scan_rsp_adi_conf
+      tests_scripts:
+        - tests_scripts/adv_chain_scan_rsp_adi.sh
+        - tests_scripts/adv_chain_scan_rsp_frag_adi.sh
+    extra_args:
+      EXTRA_CONF_FILE=prj_scan_rsp_adi.conf
