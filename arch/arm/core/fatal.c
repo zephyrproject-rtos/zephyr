@@ -172,6 +172,12 @@ void z_do_kernel_oops(const struct arch_esf *esf, _callee_saved_t *callee_regs, 
 		.callee = callee_regs,
 		.exc_return = exc_return,
 	};
+#if defined(CONFIG_CPU_CORTEX_M)
+	/* A frame on the main stack is passed in place, so esf is the MSP */
+	if ((exc_return & EXC_RETURN_SPSEL_Msk) == EXC_RETURN_SPSEL_MAIN) {
+		esf_copy.extra_info.msp = (uint32_t)esf;
+	}
+#endif
 
 	z_arm_fatal_error(reason, &esf_copy);
 #endif /* CONFIG_EXTRA_EXCEPTION_INFO */
