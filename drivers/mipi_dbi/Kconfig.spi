@@ -6,6 +6,7 @@ config MIPI_DBI_SPI
 	default y
 	depends on DT_HAS_ZEPHYR_MIPI_DBI_SPI_ENABLED
 	select SPI
+	imply SPI_INTERRUPT_DRIVEN
 	help
 	  Enable support for MIPI DBI SPI driver. This driver implements
 	  a MIPI-DBI mode C compatible controller using a SPI device, as well
