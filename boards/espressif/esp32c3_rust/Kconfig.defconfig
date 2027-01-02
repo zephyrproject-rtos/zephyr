@@ -1,0 +1,17 @@
+# Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+if BOARD_ESP32C3_RUST
+
+# MCUboot does not use these, and their drivers do not build in it
+if !MCUBOOT
+
+configdefault LED_STRIP
+	default y
+
+configdefault SENSOR
+	default y
+
+endif # !MCUBOOT
+
+endif # BOARD_ESP32C3_RUST
