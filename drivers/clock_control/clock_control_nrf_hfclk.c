@@ -30,9 +30,8 @@ static void clock_event_handler(void)
 	/* Check needed due to anomaly 201:
 	 * HFCLKSTARTED may be generated twice.
 	 */
-	if (COMMON_GET_STATUS(((common_clock_data_t *)CLOCK_DEVICE_HFCLK->data)->flags) ==
-	    CLOCK_CONTROL_STATUS_STARTING) {
-		common_clkstarted_handle(CLOCK_DEVICE_HFCLK);
+	if (common_get_state(CLOCK_DEVICE_HFCLK) == CLOCK_CONTROL_STATUS_STARTING) {
+		common_clk_ready_handle(CLOCK_DEVICE_HFCLK);
 	}
 }
 
@@ -51,8 +50,7 @@ static void generic_hfclk_start(void)
 			 * want to avoid handling that.
 			 */
 
-			common_set_on_state(
-				&((common_clock_data_t *)CLOCK_DEVICE_HFCLK->data)->flags);
+			common_set_on_state(CLOCK_DEVICE_HFCLK);
 		}
 	}
 
@@ -60,7 +58,7 @@ static void generic_hfclk_start(void)
 
 	if (already_started) {
 		/* Clock already started by z_nrf_clock_bt_ctlr_hf_request */
-		common_clkstarted_handle(CLOCK_DEVICE_HFCLK);
+		common_clk_ready_handle(CLOCK_DEVICE_HFCLK);
 		return;
 	}
 
