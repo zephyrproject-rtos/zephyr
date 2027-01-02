@@ -1072,6 +1072,34 @@ __syscall int device_init(const struct device *dev);
 __syscall int device_deinit(const struct device *dev);
 
 /**
+ * @brief Initialize a deferred device together with the devices it supports.
+ *
+ * Initialize @p dev and then, walking the devicetree dependency graph,
+ * initialize every device that (transitively) depends on it, parents before
+ * children. A device that is already initialized is left untouched, so the
+ * call is idempotent and tolerates partially brought-up subtrees. This brings
+ * up a whole pre-declared ``zephyr,deferred-init`` branch - for example an
+ * on-fabric bus controller and the devices sitting on it - with a single call,
+ * in dependency order, which plain device_init() does not do (it initializes
+ * one node and only checks, not initializes, its dependencies).
+ *
+ * The subtree walk requires CONFIG_DEVICE_DEPS. Without it only @p dev is
+ * initialized.
+ *
+ * @note This does not create devicetree nodes; every device must already exist
+ * in the image. It only defers their bring-up to runtime.
+ * @note This API is not available to unprivileged threads.
+ *
+ * @param dev root device of the subtree to initialize. Must not be null.
+ *
+ * @retval 0 If @p dev and all its supported devices initialized (or were
+ *         already initialized).
+ * @retval -ENODEV If @p dev is null.
+ * @retval -errno The first error returned by an underlying device_init().
+ */
+int device_init_deferred_tree(const struct device *dev);
+
+/**
  * @}
  */
 
