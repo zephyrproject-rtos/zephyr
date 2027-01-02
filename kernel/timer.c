@@ -302,6 +302,14 @@ void z_impl_k_timer_start(struct k_timer *timer, k_timeout_t duration,
 		return;
 	}
 
+	/* The period is an interval, which an absolute timeout cannot
+	 * express: the expiration handler would re-arm the timer in the
+	 * past and it would expire at every tick.
+	 */
+	CHECKIF(!Z_IS_TIMEOUT_RELATIVE(period) && !K_TIMEOUT_EQ(period, K_FOREVER)) {
+		period = K_FOREVER;
+	}
+
 	/* Hold the timer lock across abort + add to serialize against a
 	 * concurrent k_timer_start on the same timer. A handler in flight
 	 * and not yet past its check bails, as the re-arm below queues the

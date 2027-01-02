@@ -369,6 +369,48 @@ ZTEST_USER(timer_api, test_timer_period_k_forever)
 }
 
 /**
+ * @brief Verify that a timer started with an absolute period expires once.
+ *
+ * @details
+ * The period of a timer is an interval and an absolute timeout is not a
+ * valid one. k_timer_start() handles it as K_FOREVER, so the timer is a
+ * one-shot timer and does not expire again at the ticks that follow.
+ *
+ * Test steps:
+ * - Start a timer with a relative duration and an absolute timeout as period.
+ * - Wait for three times the duration.
+ *
+ * Expected result:
+ * - The expiry function ran once and the timer is stopped.
+ *
+ * @ingroup kernel_timer_tests
+ *
+ * @see k_timer_start()
+ * @see K_TIMEOUT_ABS_TICKS
+ */
+ZTEST_USER(timer_api, test_timer_period_absolute)
+{
+#ifndef CONFIG_TIMEOUT_64BIT
+	ztest_test_skip();
+#else
+	k_ticks_t remaining;
+
+	init_timer_data();
+	k_timer_start(
+		&period0_timer, K_MSEC(DURATION),
+		K_TIMEOUT_ABS_TICKS(k_uptime_ticks() + k_ms_to_ticks_ceil64(DURATION + PERIOD)));
+
+	busy_wait_ms(3 * DURATION);
+
+	remaining = k_timer_remaining_ticks(&period0_timer);
+	TIMER_ASSERT(tdata.expire_cnt == 1, &period0_timer);
+	TIMER_ASSERT(remaining == 0, &period0_timer);
+
+	k_timer_stop(&period0_timer);
+#endif
+}
+
+/**
  * @brief Test Timer without any timer expiry callback function
  *
  * Validates timer without any expiry_fn(set to NULL). expiry_fn() is a
