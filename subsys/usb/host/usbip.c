@@ -10,9 +10,11 @@
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/usb/usb_ch9.h>
 #include <zephyr/usb/usbh.h>
+#include <zephyr/usb/class/usb_hub.h>
 #include <zephyr/net/socket.h>
 #include <zephyr/net_buf.h>
 
+#include <usbh_class.h>
 #include <usbh_device.h>
 #include <usbh_ch9.h>
 #include <usbip.h>
@@ -35,18 +37,33 @@ K_KERNEL_STACK_ARRAY_DEFINE(dev_thread_stacks, CONFIG_USBIP_DEVICES_COUNT,
 
 static struct k_thread usbip_thread;
 
-#define USBIP_DEFAULT_PATH	"/sys/bus/usb/devices/usb1/1-"
+#define USBIP_DEFAULT_PATH	"/sys/bus/usb/devices/usb1/"
 
 #define USBIP_EXPORTED		BIT(0)
+/* The exported device has been removed */
+#define USBIP_REMOVED		BIT(1)
 
-/* Context of the exported device */
+/* How often a connection waiting for a command checks for the device removal */
+#define USBIP_IDLE_CHECK_MS	250
+
+/*
+ * Context of the exported device. It is a host class instance, the host
+ * support binds it to a device when the device is configured.
+ */
 struct usbip_dev_ctx {
+	/* Device bound to this context, NULL if there is none */
 	struct usb_device *udev;
+	/* Protects udev against the removal of the device */
+	struct k_mutex lock;
+	/* Orders the replies sent by the command and the completion threads */
+	struct k_mutex tx_lock;
 	struct k_thread thread;
 	struct k_event event;
 	sys_dlist_t dlist;
 	int connfd;
 	uint32_t devid;
+	/* Incremented on each import, to drop completions of an earlier one */
+	uint32_t session;
 };
 
 /* Context of the exported bus (not really used yet) */
@@ -64,10 +81,31 @@ struct usbip_cmd_node {
 	struct usbip_command cmd;
 	struct usbip_dev_ctx *ctx;
 	struct uhc_transfer *xfer;
+	uint32_t session;
+	/* Sequence number of an unlink request, answered when the transfer ends */
+	uint32_t unlink_seqnum;
+	bool unlinking;
 };
 
 K_MEM_SLAB_DEFINE_TYPE(usbip_slab, struct usbip_cmd_node,
 		       CONFIG_USBIP_SUBMIT_BACKLOG_COUNT);
+
+static int usbip_class_init(struct usbh_class_data *const c_data);
+static int usbip_class_probe(struct usbh_class_data *const c_data, struct usb_device *const udev,
+			     const uint8_t iface);
+static int usbip_class_removed(struct usbh_class_data *const c_data);
+
+/* The host support leaves a class without the init handler in error state */
+static struct usbh_class_api usbip_class_api = {
+	.init = usbip_class_init,
+	.probe = usbip_class_probe,
+	.removed = usbip_class_removed,
+};
+
+#define USBIP_CLASS_DEFINE(n, _)						\
+	USBH_DEFINE_CLASS(usbip_##n, &usbip_class_api, &default_bus_ctx.devs[n], NULL)
+
+LISTIFY(CONFIG_USBIP_DEVICES_COUNT, USBIP_CLASS_DEFINE, ())
 
 static ALWAYS_INLINE int usbip_send(int sock, const void *const buf, const size_t len)
 {
@@ -125,6 +163,15 @@ static void check_ctrl_request(struct usb_device *const udev,
 	}
 }
 
+/* Whether the connection the command came from is still open */
+static bool usbip_session_open(const struct usbip_cmd_node *const cmd_nd)
+{
+	struct usbip_dev_ctx *const dev_ctx = cmd_nd->ctx;
+
+	return k_event_test(&dev_ctx->event, USBIP_EXPORTED | USBIP_REMOVED) == USBIP_EXPORTED &&
+	       cmd_nd->session == dev_ctx->session;
+}
+
 static int usbip_req_cb(struct usb_device *const udev, struct uhc_transfer *const xfer)
 {
 	struct usbip_cmd_node *const cmd_nd = xfer->priv;
@@ -133,10 +180,18 @@ static int usbip_req_cb(struct usb_device *const udev, struct uhc_transfer *cons
 	struct net_buf *buf = xfer->buf;
 	struct usbip_return ret;
 	unsigned int key;
+	bool unlinking;
 	int err;
 
 	LOG_INF("SUBMIT seqnum %u finished err %d ep 0x%02x",
 		cmd->hdr.seqnum, xfer->err, xfer->ep);
+
+	k_mutex_lock(&dev_ctx->tx_lock, K_FOREVER);
+
+	key = irq_lock();
+	sys_dlist_remove(&cmd_nd->node);
+	unlinking = cmd_nd->unlinking;
+	irq_unlock(key);
 
 	ret.hdr.command = net_htonl(USBIP_RET_SUBMIT);
 	ret.hdr.seqnum = net_htonl(cmd->hdr.seqnum);
@@ -151,10 +206,10 @@ static int usbip_req_cb(struct usb_device *const udev, struct uhc_transfer *cons
 
 	if (xfer->err == -ECONNRESET) {
 		LOG_INF("URB seqnum %u unlinked (ECONNRESET)", cmd->hdr.seqnum);
-		goto usbip_req_cb_error;
+		goto usbip_req_cb_unlink;
 	}
 
-	if (!k_event_wait(&dev_ctx->event, USBIP_EXPORTED, false, K_NO_WAIT)) {
+	if (!usbip_session_open(cmd_nd)) {
 		LOG_WRN("Connection closed, drop completed seqnum %u", cmd->hdr.seqnum);
 		goto usbip_req_cb_error;
 	}
@@ -173,7 +228,7 @@ static int usbip_req_cb(struct usb_device *const udev, struct uhc_transfer *cons
 
 
 	if (USB_EP_GET_IDX(xfer->ep) == 0U) {
-		check_ctrl_request(dev_ctx->udev, xfer->ep, xfer->setup_pkt);
+		check_ctrl_request(udev, xfer->ep, xfer->setup_pkt);
 	}
 
 	err = usbip_send(dev_ctx->connfd, &ret, sizeof(ret));
@@ -192,10 +247,23 @@ static int usbip_req_cb(struct usb_device *const udev, struct uhc_transfer *cons
 		}
 	}
 
+usbip_req_cb_unlink:
+	/* Status 0 if the transfer completed before it could be cancelled */
+	if (unlinking && usbip_session_open(cmd_nd)) {
+		memset(&ret, 0, sizeof(ret));
+		ret.hdr.command = net_htonl(USBIP_RET_UNLINK);
+		ret.hdr.seqnum = net_htonl(cmd_nd->unlink_seqnum);
+		ret.hdr.devid = net_htonl(cmd->hdr.devid);
+		ret.unlink.status = net_htonl(xfer->err == -ECONNRESET ? -ECONNRESET : 0);
+
+		err = usbip_send(dev_ctx->connfd, &ret, sizeof(ret));
+		if (err != 0) {
+			LOG_ERR("Send RET_UNLINK failed err %d errno %d", err, errno);
+		}
+	}
+
 usbip_req_cb_error:
-	key = irq_lock();
-	sys_dlist_remove(&cmd_nd->node);
-	irq_unlock(key);
+	k_mutex_unlock(&dev_ctx->tx_lock);
 
 	k_mem_slab_free(&usbip_slab, (void *)cmd_nd);
 	if (xfer->buf) {
@@ -231,6 +299,11 @@ static int usbip_submit_req(struct usbip_cmd_node *const cmd_nd, const uint8_t e
 		}
 	} while (xfer == NULL && retry--);
 
+	if (xfer == NULL) {
+		LOG_ERR("Failed to allocate transfer");
+		return -ENOMEM;
+	}
+
 	if (setup != NULL) {
 		memcpy(xfer->setup_pkt, setup, sizeof(struct usb_setup_packet));
 		LOG_HEXDUMP_DBG(xfer->setup_pkt, 8U, "setup");
@@ -265,6 +338,7 @@ static int usbip_handle_submit(struct usbip_dev_ctx *const dev_ctx,
 	struct usb_setup_packet setup = {0};
 	struct usbip_cmd_node *cmd_nd;
 	struct net_buf *buf = NULL;
+	unsigned int key;
 	uint8_t ep;
 	int ret;
 
@@ -278,7 +352,7 @@ static int usbip_handle_submit(struct usbip_dev_ctx *const dev_ctx,
 	ep = cmd->hdr.ep;
 	if (cmd->submit.length != 0) {
 		if (USB_EP_GET_IDX(ep) == 0U) {
-			buf = usbh_xfer_buf_alloc(dev_ctx->udev, cmd->submit.length);
+			buf = uhc_xfer_buf_alloc(usbip_uhs_ctx.dev, cmd->submit.length);
 		} else {
 			buf = net_buf_alloc_len(&usbip_pool, cmd->submit.length, K_NO_WAIT);
 		}
@@ -318,18 +392,46 @@ static int usbip_handle_submit(struct usbip_dev_ctx *const dev_ctx,
 
 	if (k_mem_slab_alloc(&usbip_slab, (void **)&cmd_nd, K_MSEC(1000)) != 0) {
 		LOG_ERR("Failed to allocate slab");
-		net_buf_unref(buf);
+		if (buf != NULL) {
+			net_buf_unref(buf);
+		}
+
 		return -ENOMEM;
 	}
 
 	/* Make a copy of the command and add it to the backlog */
 	memcpy(&cmd_nd->cmd, cmd, sizeof(struct usbip_command));
 	cmd_nd->ctx = dev_ctx;
-	sys_dlist_append(&dev_ctx->dlist, &cmd_nd->node);
+	cmd_nd->session = dev_ctx->session;
+	cmd_nd->unlinking = false;
 
-	ret = usbip_submit_req(cmd_nd, ep, &setup, buf);
+	/* The device cannot be removed until the transfer is queued */
+	k_mutex_lock(&dev_ctx->lock, K_FOREVER);
+
+	if (dev_ctx->udev == NULL || k_event_test(&dev_ctx->event, USBIP_REMOVED)) {
+		ret = -ENODEV;
+	} else {
+		key = irq_lock();
+		sys_dlist_append(&dev_ctx->dlist, &cmd_nd->node);
+		irq_unlock(key);
+
+		ret = usbip_submit_req(cmd_nd, ep, &setup, buf);
+		if (ret != 0) {
+			key = irq_lock();
+			sys_dlist_remove(&cmd_nd->node);
+			irq_unlock(key);
+		}
+	}
+
+	k_mutex_unlock(&dev_ctx->lock);
+
 	if (ret != 0) {
 		LOG_ERR("Failed to submit request %d", ret);
+		k_mem_slab_free(&usbip_slab, (void *)cmd_nd);
+		if (buf != NULL) {
+			net_buf_unref(buf);
+		}
+
 		return ret;
 	}
 
@@ -345,6 +447,7 @@ static int usbip_handle_unlink(struct usbip_dev_ctx *const dev_ctx,
 			       struct usbip_command *const cmd)
 {
 	struct usbip_cmd_unlink *unlink = &cmd->unlink;
+	struct uhc_transfer *xfer = NULL;
 	struct usbip_return rsp;
 	struct usbip_cmd_node *cmd_nd;
 	unsigned int key;
@@ -365,23 +468,58 @@ static int usbip_handle_unlink(struct usbip_dev_ctx *const dev_ctx,
 
 	memset(&rsp.unlink, 0, sizeof(rsp.unlink));
 
+	/* Held until the reply is sent, the completion cannot free the node meanwhile */
+	k_mutex_lock(&dev_ctx->tx_lock, K_FOREVER);
+
 	key = irq_lock();
 	SYS_DLIST_FOR_EACH_CONTAINER(&dev_ctx->dlist, cmd_nd, node) {
 		if (cmd_nd->cmd.hdr.seqnum == cmd->unlink.seqnum) {
-			rsp.unlink.status = net_htonl(-ECONNRESET);
-			usbh_xfer_dequeue(dev_ctx->udev, cmd_nd->xfer);
+			cmd_nd->unlink_seqnum = cmd->hdr.seqnum;
+			cmd_nd->unlinking = true;
+			xfer = cmd_nd->xfer;
 			break;
 		}
 	}
 	irq_unlock(key);
 
-	return usbip_send(dev_ctx->connfd, &rsp, sizeof(rsp));
+	if (xfer != NULL) {
+		/* The completion of the transfer replies */
+		(void)uhc_ep_dequeue(usbip_uhs_ctx.dev, xfer);
+		ret = 0;
+	} else {
+		/* Completed already, and its RET_SUBMIT sent */
+		ret = usbip_send(dev_ctx->connfd, &rsp, sizeof(rsp));
+	}
+
+	k_mutex_unlock(&dev_ctx->tx_lock);
+
+	return ret;
 }
 
 static int usbip_handle_cmd(struct usbip_dev_ctx *const dev_ctx)
 {
+	struct zsock_pollfd pfd = {
+		.fd = dev_ctx->connfd,
+		.events = ZSOCK_POLLIN,
+	};
 	struct usbip_command cmd;
 	int ret;
+
+	/*
+	 * Wait for the next command. The removal of the device shuts the
+	 * socket down for reading, which ends the wait. Not all sockets
+	 * support it, check for the removal periodically as well.
+	 */
+	do {
+		if (k_event_test(&dev_ctx->event, USBIP_REMOVED)) {
+			return -ENODEV;
+		}
+
+		ret = zsock_poll(&pfd, 1, USBIP_IDLE_CHECK_MS);
+		if (ret < 0) {
+			return -errno;
+		}
+	} while (ret == 0);
 
 	ret = zsock_recv(dev_ctx->connfd, &cmd.hdr, sizeof(cmd.hdr), ZSOCK_MSG_WAITALL);
 	if (ret <= 0) {
@@ -405,6 +543,34 @@ static int usbip_handle_cmd(struct usbip_dev_ctx *const dev_ctx)
 	return ret;
 }
 
+/* Pending transfers are completed with -ECONNRESET */
+static void usbip_dequeue_all(struct usbip_dev_ctx *const dev_ctx)
+{
+	struct usbip_cmd_node *cmd_nd;
+	unsigned int key;
+
+	key = irq_lock();
+	SYS_DLIST_FOR_EACH_CONTAINER(&dev_ctx->dlist, cmd_nd, node) {
+		(void)uhc_ep_dequeue(usbip_uhs_ctx.dev, cmd_nd->xfer);
+	}
+	irq_unlock(key);
+}
+
+static void usbip_close(struct usbip_dev_ctx *const dev_ctx)
+{
+	k_mutex_lock(&dev_ctx->lock, K_FOREVER);
+
+	/* On removal, the pending transfers have already been dequeued */
+	if (!k_event_test(&dev_ctx->event, USBIP_REMOVED)) {
+		usbip_dequeue_all(dev_ctx);
+	}
+
+	zsock_close(dev_ctx->connfd);
+	k_event_clear(&dev_ctx->event, USBIP_EXPORTED);
+
+	k_mutex_unlock(&dev_ctx->lock);
+}
+
 static void usbip_thread_cmd(void *const a, void *const b, void *const c)
 {
 	struct usbip_dev_ctx *dev_ctx = a;
@@ -417,38 +583,96 @@ static void usbip_thread_cmd(void *const a, void *const b, void *const c)
 		ret = usbip_handle_cmd(dev_ctx);
 
 		if (ret) {
-			zsock_close(dev_ctx->connfd);
+			usbip_close(dev_ctx);
 			LOG_INF("CMD connection closed, errno %d", ret);
-			k_event_set_masked(&dev_ctx->event, 0, USBIP_EXPORTED);
 		}
 	}
 }
 
-static int handle_devlist_device(struct usb_device *const udev,
-				 const uint32_t busnum, int connfd)
+static int usbip_class_init(struct usbh_class_data *const c_data)
 {
+	ARG_UNUSED(c_data);
+
+	return 0;
+}
+
+static int usbip_class_probe(struct usbh_class_data *const c_data, struct usb_device *const udev,
+			     const uint8_t iface)
+{
+	struct usbip_dev_ctx *const dev_ctx = c_data->priv;
+
+	/* Only whole devices, hubs are left to the hub class */
+	if (iface != USBH_CLASS_IFNUM_DEVICE || udev->dev_desc.bDeviceClass == USB_HUB_CLASS_CODE) {
+		return -ENOTSUP;
+	}
+
+	k_mutex_lock(&dev_ctx->lock, K_FOREVER);
+	dev_ctx->udev = udev;
+	k_mutex_unlock(&dev_ctx->lock);
+
+	LOG_INF("USB device %u can be exported", udev->addr);
+
+	return 0;
+}
+
+static int usbip_class_removed(struct usbh_class_data *const c_data)
+{
+	struct usbip_dev_ctx *const dev_ctx = c_data->priv;
+
+	k_mutex_lock(&dev_ctx->lock, K_FOREVER);
+
+	if (k_event_test(&dev_ctx->event, USBIP_EXPORTED)) {
+		/* Reading from the socket returns end of file, the connection is closed */
+		usbip_dequeue_all(dev_ctx);
+		k_event_post(&dev_ctx->event, USBIP_REMOVED);
+		(void)zsock_shutdown(dev_ctx->connfd, ZSOCK_SHUT_RD);
+	}
+
+	dev_ctx->udev = NULL;
+	k_mutex_unlock(&dev_ctx->lock);
+
+	LOG_INF("USB device %u removed", c_data->udev->addr);
+
+	return 0;
+}
+
+static void usbip_busid(const struct usb_device *const udev, const uint32_t busnum,
+			char *const busid, const size_t len)
+{
+	snprintf(busid, len, "%u-%u", busnum, udev->addr);
+}
+
+/* Device list entry, filled with the context lock held and sent without it */
+static struct {
+	struct usbip_devlist_data dev;
+	struct usbip_devlist_iface_data ifaces[UHC_INTERFACES_MAX];
+	uint8_t num_ifaces;
+} usbip_entry;
+
+static void usbip_fill_entry(struct usb_device *const udev, const uint32_t busnum)
+{
+	struct usbip_devlist_data *const devlist = &usbip_entry.dev;
 	struct usb_device_descriptor *d_desc = &udev->dev_desc;
 	struct usb_cfg_descriptor *c_desc = udev->cfg_desc;
-	static struct usbip_devlist_data devlist;
 	const uint32_t devnum = udev->addr;
 
-	devlist.busnum = net_htonl(busnum);
-	devlist.devnum = net_htonl(devnum);
+	devlist->busnum = net_htonl(busnum);
+	devlist->devnum = net_htonl(devnum);
 
-	devlist.speed = net_htonl(udev->speed);
-	devlist.idVendor = net_htons(d_desc->idVendor);
-	devlist.idProduct = net_htons(d_desc->idProduct);
-	devlist.bcdDevice = net_htons(d_desc->bcdDevice);
-	devlist.bDeviceClass = d_desc->bDeviceClass;
-	devlist.bDeviceSubClass = d_desc->bDeviceSubClass;
-	devlist.bDeviceProtocol = d_desc->bDeviceProtocol;
+	devlist->speed = net_htonl(udev->speed);
+	devlist->idVendor = net_htons(d_desc->idVendor);
+	devlist->idProduct = net_htons(d_desc->idProduct);
+	devlist->bcdDevice = net_htons(d_desc->bcdDevice);
+	devlist->bDeviceClass = d_desc->bDeviceClass;
+	devlist->bDeviceSubClass = d_desc->bDeviceSubClass;
+	devlist->bDeviceProtocol = d_desc->bDeviceProtocol;
 
-	devlist.bConfigurationValue = c_desc->bConfigurationValue;
-	devlist.bNumConfigurations = d_desc->bNumConfigurations;
-	devlist.bNumInterfaces = c_desc->bNumInterfaces;
+	devlist->bConfigurationValue = c_desc->bConfigurationValue;
+	devlist->bNumConfigurations = d_desc->bNumConfigurations;
+	devlist->bNumInterfaces = c_desc->bNumInterfaces;
 
-	snprintf(devlist.path, sizeof(devlist.path), USBIP_DEFAULT_PATH "%d", devnum);
-	snprintf(devlist.busid, sizeof(devlist.busid), "1-%d", devnum);
+	usbip_busid(udev, busnum, devlist->busid, sizeof(devlist->busid));
+	snprintf(devlist->path, sizeof(devlist->path), USBIP_DEFAULT_PATH "%s", devlist->busid);
 
 	LOG_INF("bLength\t\t\t%u", c_desc->bLength);
 	LOG_INF("bDescriptorType\t\t%u", c_desc->bDescriptorType);
@@ -459,36 +683,61 @@ static int handle_devlist_device(struct usb_device *const udev,
 	LOG_INF("bmAttributes\t\t%02x", c_desc->bmAttributes);
 	LOG_INF("bMaxPower\t\t%u mA", c_desc->bMaxPower * 2);
 
-	return usbip_send(connfd, &devlist, sizeof(devlist));
-}
-
-static int handle_devlist_device_iface(struct usb_device *const udev, int connfd)
-{
-	struct usb_cfg_descriptor *c_desc = udev->cfg_desc;
-	static struct usbip_devlist_iface_data iface;
-	int err;
-
-	LOG_INF("Handle OP_REQ_DEVLIST, bNumInterfaces %u wTotalLength %u",
-		c_desc->bNumInterfaces, c_desc->wTotalLength);
-
-	for (unsigned int i = 0; i < c_desc->bNumInterfaces; i++) {
+	usbip_entry.num_ifaces = MIN(c_desc->bNumInterfaces, UHC_INTERFACES_MAX);
+	for (unsigned int i = 0; i < usbip_entry.num_ifaces; i++) {
 		struct usb_if_descriptor *if_d = (void *)udev->ifaces[i].dhp;
+		struct usbip_devlist_iface_data *const iface = &usbip_entry.ifaces[i];
 
 		LOG_DBG("bInterfaceNumber %u", if_d->bInterfaceNumber);
 
-		iface.bInterfaceClass = if_d->bInterfaceClass;
-		iface.bInterfaceSubClass = if_d->bInterfaceSubClass;
-		iface.bInterfaceProtocol = if_d->bInterfaceProtocol;
-		iface.padding = 0U;
+		iface->bInterfaceClass = if_d->bInterfaceClass;
+		iface->bInterfaceSubClass = if_d->bInterfaceSubClass;
+		iface->bInterfaceProtocol = if_d->bInterfaceProtocol;
+		iface->padding = 0U;
+	}
+}
 
-		err = usbip_send(connfd, &iface, sizeof(iface));
-		if (err != 0) {
-			LOG_ERR("Failed to send interface info %d", err);
-			return err;
+/*
+ * Fill the entry of the device bound to the context, if there is one. If busid
+ * is not NULL, only if the device has this bus ID and is not exported.
+ */
+static bool usbip_take_entry(struct usbip_dev_ctx *const dev_ctx, const uint32_t busnum,
+			     const char *const busid)
+{
+	bool found = false;
+	char my_busid[32];
+
+	k_mutex_lock(&dev_ctx->lock, K_FOREVER);
+
+	if (dev_ctx->udev != NULL) {
+		if (busid == NULL) {
+			found = true;
+		} else if (!k_event_test(&dev_ctx->event, USBIP_EXPORTED)) {
+			usbip_busid(dev_ctx->udev, busnum, my_busid, sizeof(my_busid));
+			found = strncmp(busid, my_busid, sizeof(my_busid)) == 0;
 		}
 	}
 
-	return 0;
+	if (found) {
+		usbip_fill_entry(dev_ctx->udev, busnum);
+	}
+
+	k_mutex_unlock(&dev_ctx->lock);
+
+	return found;
+}
+
+static int usbip_send_entry(int connfd, const bool ifaces)
+{
+	int err;
+
+	err = usbip_send(connfd, &usbip_entry.dev, sizeof(usbip_entry.dev));
+	if (err != 0 || !ifaces) {
+		return err;
+	}
+
+	return usbip_send(connfd, usbip_entry.ifaces,
+			  usbip_entry.num_ifaces * sizeof(usbip_entry.ifaces[0]));
 }
 
 static int usbip_handle_devlist(struct usbip_bus_ctx *const bus_ctx, int connfd)
@@ -497,14 +746,18 @@ static int usbip_handle_devlist(struct usbip_bus_ctx *const bus_ctx, int connfd)
 		.version = net_htons(USBIP_VERSION),
 		.code = net_htons(USBIP_OP_REP_DEVLIST),
 		.status = 0,
-		.ndev = net_htonl(1),
 	};
-	struct usb_device *udev;
 	uint32_t ndev = 0;
 	int err;
 
-	SYS_DLIST_FOR_EACH_CONTAINER(&bus_ctx->uhs_ctx->udevs, udev, node) {
-		ndev++;
+	for (unsigned int i = 0; i < CONFIG_USBIP_DEVICES_COUNT; i++) {
+		struct usbip_dev_ctx *const dev_ctx = &bus_ctx->devs[i];
+
+		k_mutex_lock(&dev_ctx->lock, K_FOREVER);
+		if (dev_ctx->udev != NULL) {
+			ndev++;
+		}
+		k_mutex_unlock(&dev_ctx->lock);
 	}
 
 	rep_hdr.ndev = net_htonl(ndev);
@@ -514,55 +767,21 @@ static int usbip_handle_devlist(struct usbip_bus_ctx *const bus_ctx, int connfd)
 		return err;
 	}
 
-	/* Send device info for each USB devices */
-	SYS_DLIST_FOR_EACH_CONTAINER(&bus_ctx->uhs_ctx->udevs, udev, node) {
-		err = handle_devlist_device(udev, bus_ctx->busnum, connfd);
-		if (err) {
-			return err;
-		}
-
-		err = handle_devlist_device_iface(udev, connfd);
-		if (err) {
-			return err;
-		}
-	}
-
-	return 0;
-}
-
-static struct usb_device *get_device_by_busid(struct usbip_bus_ctx *const bus_ctx,
-					      const char busid[static 32])
-{
-	struct usb_device *udev;
-	char my_busid[32];
-
-	LOG_HEXDUMP_DBG(busid, sizeof(my_busid), "import busid");
-
-	SYS_DLIST_FOR_EACH_CONTAINER(&bus_ctx->uhs_ctx->udevs, udev, node) {
-		snprintf(my_busid, sizeof(my_busid), "1-%d", udev->addr);
-
-		LOG_HEXDUMP_DBG(my_busid, sizeof(my_busid), "my busid");
-		if (!strncmp(busid, my_busid, sizeof(my_busid))) {
-			return udev;
-		}
-	}
-
-	return NULL;
-}
-
-static struct usbip_dev_ctx *get_free_dev_ctx(struct usbip_bus_ctx *const bus_ctx)
-{
-	for (unsigned int i = 0; i < CONFIG_USBIP_DEVICES_COUNT; i++) {
-		struct usbip_dev_ctx *const dev_ctx = &bus_ctx->devs[i];
-
-		if (k_event_wait(&dev_ctx->event, USBIP_EXPORTED, false, K_NO_WAIT)) {
+	/* A device removed in the meantime leaves the list short */
+	for (unsigned int i = 0; i < CONFIG_USBIP_DEVICES_COUNT && ndev > 0; i++) {
+		if (!usbip_take_entry(&bus_ctx->devs[i], bus_ctx->busnum, NULL)) {
 			continue;
 		}
 
-		return &bus_ctx->devs[i];
+		err = usbip_send_entry(connfd, true);
+		if (err != 0) {
+			return err;
+		}
+
+		ndev--;
 	}
 
-	return NULL;
+	return 0;
 }
 
 static int usbip_handle_import(struct usbip_bus_ctx *const bus_ctx, int connfd)
@@ -572,8 +791,8 @@ static int usbip_handle_import(struct usbip_bus_ctx *const bus_ctx, int connfd)
 		.code = net_htons(USBIP_OP_REP_IMPORT),
 		.status = 0,
 	};
-	struct usbip_dev_ctx *dev_ctx;
-	uint8_t busid[32];
+	struct usbip_dev_ctx *dev_ctx = NULL;
+	char busid[32];
 	int ret;
 
 	ret = zsock_recv(connfd, &busid, sizeof(busid), ZSOCK_MSG_WAITALL);
@@ -581,17 +800,18 @@ static int usbip_handle_import(struct usbip_bus_ctx *const bus_ctx, int connfd)
 		return ret == 0 ? -ENOTCONN : -errno;
 	}
 
-	dev_ctx = get_free_dev_ctx(bus_ctx);
+	busid[sizeof(busid) - 1] = '\0';
+
+	for (unsigned int i = 0; i < CONFIG_USBIP_DEVICES_COUNT; i++) {
+		if (usbip_take_entry(&bus_ctx->devs[i], bus_ctx->busnum, busid)) {
+			dev_ctx = &bus_ctx->devs[i];
+			break;
+		}
+	}
+
 	if (dev_ctx == NULL) {
 		rep_hdr.status = net_htonl(-1);
-		LOG_ERR("No free device context to export a device");
-	} else {
-		dev_ctx->udev = get_device_by_busid(bus_ctx, busid);
-		if (dev_ctx->udev == NULL) {
-			rep_hdr.status = net_htonl(-1);
-			dev_ctx = NULL;
-			LOG_ERR("No USB device with busid %s", busid);
-		}
+		LOG_ERR("No USB device with busid %s to export", busid);
 	}
 
 	ret = usbip_send(connfd, &rep_hdr, sizeof(rep_hdr));
@@ -599,18 +819,22 @@ static int usbip_handle_import(struct usbip_bus_ctx *const bus_ctx, int connfd)
 		return ret;
 	}
 
-	if (rep_hdr.status || dev_ctx == NULL) {
-		LOG_ERR("Device does not exits or cannot be exported");
-		return -1;
+	if (dev_ctx == NULL) {
+		return -ENODEV;
 	}
 
-	ret = handle_devlist_device(dev_ctx->udev, bus_ctx->busnum, connfd);
+	ret = usbip_send_entry(connfd, false);
 	if (ret) {
 		return ret;
 	}
 
+	k_mutex_lock(&dev_ctx->lock, K_FOREVER);
 	dev_ctx->connfd = connfd;
+	dev_ctx->session++;
+	k_event_clear(&dev_ctx->event, USBIP_REMOVED);
 	k_event_post(&dev_ctx->event, USBIP_EXPORTED);
+	k_mutex_unlock(&dev_ctx->lock);
+
 	LOG_INF("USB device %s exported", busid);
 
 	return 0;
@@ -722,6 +946,21 @@ static int usbip_init(void)
 	struct usbip_bus_ctx *const bus_ctx = &default_bus_ctx;
 	int err;
 
+	/* The contexts are class instances, ready before the host support */
+	for (int i = 0; i < CONFIG_USBIP_DEVICES_COUNT; i++) {
+		struct usbip_dev_ctx *ctx = &bus_ctx->devs[i];
+
+		/* busnum << 16 | devnum */
+		ctx->devid = (1U << 16) | i;
+		k_mutex_init(&ctx->lock);
+		k_mutex_init(&ctx->tx_lock);
+		sys_dlist_init(&ctx->dlist);
+		k_event_init(&ctx->event);
+	}
+
+	bus_ctx->uhs_ctx = &usbip_uhs_ctx;
+	bus_ctx->busnum = 1;
+
 	err = usbh_init(&usbip_uhs_ctx);
 	if (err) {
 		LOG_ERR("Failed to initialize host support");
@@ -741,16 +980,10 @@ static int usbip_init(void)
 	}
 
 	LOG_INF("Host controller enabled");
-	bus_ctx->uhs_ctx = &usbip_uhs_ctx;
-	bus_ctx->busnum = 1;
 
 	for (int i = 0; i < CONFIG_USBIP_DEVICES_COUNT; i++) {
 		struct usbip_dev_ctx *ctx = &bus_ctx->devs[i];
 
-		/* busnum << 16 | devnum */
-		ctx->devid = (1U << 16) | i;
-		sys_dlist_init(&ctx->dlist);
-		k_event_init(&ctx->event);
 		k_thread_create(&ctx->thread, dev_thread_stacks[i],
 				K_KERNEL_STACK_SIZEOF(dev_thread_stacks[i]),
 				usbip_thread_cmd, ctx, NULL, NULL,
