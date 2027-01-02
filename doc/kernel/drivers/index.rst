@@ -520,16 +520,17 @@ target, for example ``west build -t initlevels``.
 Error handling
 **************
 
-In general, it's best to use ``__ASSERT()`` macros instead of
-propagating return values unless the failure is expected to occur
-during the normal course of operation (such as a storage device
-full). Bad parameters, programming errors, consistency checks,
-pathological/unrecoverable failures, etc., should be handled by
-assertions.
+A driver reports every failure that can occur in a correct system to its caller: communication
+errors, hardware faults, timeouts, exhausted resources and unsupported configurations. Return 0 on
+success and a negative POSIX :file:`errno.h` code on failure, as specified by the API of the driver
+class. See :c:group:`system_errno` for details about this.
 
-When it is appropriate to return error conditions for the caller to
-check, 0 should be returned on success and a POSIX :file:`errno.h` code
-returned on failure. See :c:group:`system_errno` for details about this.
+Runtime assertions are compiled out of production builds, so they are reserved for programming
+defects: internal invariants and preconditions that the API places on its caller. A failure that
+is rare, or that the driver cannot recover from, is still an error to report and not a condition to
+assert. Where a failure is detected in a context that cannot return it, such as an interrupt
+handler, report it through the callback or the next call of the API. See :ref:`assert_usage` for
+the complete rules, including the use of ``CHECKIF()`` for argument checks.
 
 Memory Mapping
 **************
