@@ -844,7 +844,7 @@ static void modem_cmux_on_fcoff_command(struct modem_cmux *cmux)
 
 static void disconnect(struct modem_cmux *cmux)
 {
-	LOG_DBG("CMUX disconnected");
+	LOG_INF("CMUX disconnected");
 	k_work_cancel_delayable(&cmux->disconnect_work);
 	k_work_cancel_delayable(&cmux->connect_work);
 	set_state(cmux, MODEM_CMUX_STATE_DISCONNECTED);
@@ -886,7 +886,7 @@ static void modem_cmux_on_control_frame_ua(struct modem_cmux *cmux)
 		return;
 	}
 
-	LOG_DBG("CMUX connected");
+	LOG_INF("CMUX connected");
 	set_state(cmux, MODEM_CMUX_STATE_CONNECTED);
 	cmux->initiator = true;
 	k_mutex_lock(&cmux->transmit_rb_lock, K_FOREVER);
@@ -1059,7 +1059,7 @@ static void modem_cmux_on_control_frame_sabm(struct modem_cmux *cmux)
 		return;
 	}
 
-	LOG_DBG("CMUX connection request received");
+	LOG_INF("CMUX connection request received");
 	/* Stop retrying our own connection request */
 	k_work_cancel_delayable(&cmux->connect_work);
 	cmux->initiator = false;
@@ -1142,6 +1142,7 @@ static struct modem_cmux_dlci *modem_cmux_find_dlci(struct modem_cmux *cmux, uin
 
 static void dlci_close(struct modem_cmux_dlci *dlci)
 {
+	LOG_INF("DLCI %u closed", dlci->dlci_address);
 	dlci->state = MODEM_CMUX_DLCI_STATE_CLOSED;
 	modem_pipe_notify_closed(&dlci->pipe);
 	k_work_cancel_delayable(&dlci->close_work);
@@ -1150,7 +1151,6 @@ static void dlci_close(struct modem_cmux_dlci *dlci)
 
 static void modem_cmux_on_dlci_frame_dm(struct modem_cmux_dlci *dlci)
 {
-	LOG_DBG("Disconnected: DLCI %u", dlci->dlci_address);
 	dlci_close(dlci);
 }
 
@@ -1164,7 +1164,7 @@ static void modem_cmux_on_dlci_frame_ua(struct modem_cmux_dlci *dlci)
 
 	switch (dlci->state) {
 	case MODEM_CMUX_DLCI_STATE_OPENING:
-		LOG_DBG("DLCI %u opened", dlci->dlci_address);
+		LOG_INF("DLCI %u opened", dlci->dlci_address);
 		dlci->state = MODEM_CMUX_DLCI_STATE_OPEN;
 		modem_pipe_notify_opened(&dlci->pipe);
 		k_work_cancel_delayable(&dlci->open_work);
@@ -1181,7 +1181,6 @@ static void modem_cmux_on_dlci_frame_ua(struct modem_cmux_dlci *dlci)
 		break;
 
 	case MODEM_CMUX_DLCI_STATE_CLOSING:
-		LOG_DBG("DLCI %u closed", dlci->dlci_address);
 		dlci_close(dlci);
 		break;
 
@@ -1236,7 +1235,7 @@ static void modem_cmux_on_dlci_frame_sabm(struct modem_cmux_dlci *dlci)
 		return;
 	}
 
-	LOG_DBG("DLCI %u SABM request accepted, DLCI opened", dlci->dlci_address);
+	LOG_INF("DLCI %u SABM request accepted, DLCI opened", dlci->dlci_address);
 	dlci->state = MODEM_CMUX_DLCI_STATE_OPEN;
 	dlci->msc_sent = false;
 	modem_pipe_notify_opened(&dlci->pipe);
@@ -1257,7 +1256,7 @@ static void modem_cmux_on_dlci_frame_disc(struct modem_cmux_dlci *dlci)
 		return;
 	}
 
-	LOG_DBG("DLCI %u disconnected", dlci->dlci_address);
+	LOG_INF("DLCI %u disconnected", dlci->dlci_address);
 	dlci->state = MODEM_CMUX_DLCI_STATE_CLOSED;
 	modem_pipe_notify_closed(&dlci->pipe);
 }
