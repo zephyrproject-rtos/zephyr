@@ -1,0 +1,123 @@
+/*
+ * Copyright (c) 2026 A Blue Thing In The Cloud S.L.U.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/dts-v1/;
+
+#include <nordic/nrf54l15_cpuapp.dtsi>
+#include <zephyr/dt-bindings/gpio/gpio.h>
+#include <freq.h>
+#include "glaz_compact_nrf54l15-pinctrl.dtsi"
+
+/ {
+	compatible = "abtc,glaz-compact-nrf54l15";
+	model = "A Blue Thing In The Cloud Glaz Compact nRF54L15";
+
+	chosen {
+		zephyr,code-partition = &slot0_partition;
+		zephyr,sram = &cpuapp_sram;
+		zephyr,flash = &cpuapp_rram;
+		zephyr,flash-controller = &rram_controller;
+		zephyr,wifi = &wlan0;
+	};
+
+	nrf_radio_coex: coex {
+		compatible = "nordic,nrf7002-coex";
+		req-gpios = <&gpio1 5 GPIO_ACTIVE_HIGH>;
+		status0-gpios = <&gpio1 7 GPIO_ACTIVE_HIGH>;
+		grant-gpios = <&gpio1 4 (GPIO_PULL_DOWN | GPIO_ACTIVE_LOW)>;
+		swctrl1-gpios = <&gpio1 15 GPIO_ACTIVE_HIGH>;
+		status = "okay";
+	};
+};
+
+&cpuapp_sram {
+	status = "okay";
+};
+
+&regulators {
+	status = "okay";
+};
+
+&vregmain {
+	regulator-initial-mode = <NRF5X_REG_MODE_DCDC>;
+	status = "okay";
+};
+
+&grtc {
+	owned-channels = <0 1 2 3 4 5 6 7 8 9 10 11>;
+	/* Channels 3-4 are reserved for FLPR, 7-11 for zero-latency IRQs. */
+	child-owned-channels = <3 4 7 8 9 10 11>;
+	status = "okay";
+};
+
+&gpio0 {
+	status = "okay";
+};
+
+&gpio1 {
+	status = "okay";
+};
+
+&gpio2 {
+	status = "okay";
+};
+
+&gpiote20 {
+	status = "okay";
+};
+
+&gpiote30 {
+	status = "okay";
+};
+
+&radio {
+	status = "okay";
+};
+
+&clock {
+	status = "okay";
+};
+
+&xo {
+	status = "okay";
+};
+
+&lfclk {
+	/* The module does not populate a 32.768 kHz crystal. */
+	k32src = "rc";
+	k32src-accuracy-ppm = <250>;
+	status = "okay";
+};
+
+&spi00 {
+	pinctrl-0 = <&wifi_spi_default>;
+	pinctrl-1 = <&wifi_spi_sleep>;
+	pinctrl-names = "default", "sleep";
+	cs-gpios = <&gpio2 5 GPIO_ACTIVE_LOW>;
+	status = "okay";
+
+	nrf70: nrf7002-spi@0 {
+		compatible = "nordic,nrf7002-spi";
+		reg = <0>;
+		spi-max-frequency = <DT_FREQ_M(8)>;
+		iovdd-ctrl-gpios = <&gpio1 8 GPIO_ACTIVE_HIGH>;
+		bucken-gpios = <&gpio1 6 GPIO_ACTIVE_HIGH>;
+		host-irq-gpios = <&gpio1 14 GPIO_ACTIVE_HIGH>;
+		iovdd-power-up-delay-ms = <1>;
+
+		/* Use the upstream conservative defaults; retain the lower
+		 * ceiling from the existing board definition for this sub-band.
+		 */
+		wifi-max-tx-pwr-5g-low-mcs0 = <9>;
+		wifi-max-tx-pwr-5g-low-mcs7 = <9>;
+		status = "okay";
+
+		wlan0: wlan0 {
+			compatible = "nordic,wlan";
+		};
+	};
+};
+
+#include <vendor/nordic/nrf54l15_cpuapp_partition.dtsi>
