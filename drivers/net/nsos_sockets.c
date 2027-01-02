@@ -870,6 +870,36 @@ return_ret:
 	return ret;
 }
 
+static int nsos_shutdown(void *obj, int how)
+{
+	struct nsos_socket *sock = obj;
+	int how_mid;
+	int ret;
+
+	switch (how) {
+	case ZSOCK_SHUT_RD:
+		how_mid = NSOS_MID_SHUT_RD;
+		break;
+	case ZSOCK_SHUT_WR:
+		how_mid = NSOS_MID_SHUT_WR;
+		break;
+	case ZSOCK_SHUT_RDWR:
+		how_mid = NSOS_MID_SHUT_RDWR;
+		break;
+	default:
+		errno = EINVAL;
+		return -1;
+	}
+
+	ret = nsos_adapt_shutdown(sock->poll.mid.fd, how_mid);
+	if (ret < 0) {
+		errno = nsi_errno_from_mid(-ret);
+		return -1;
+	}
+
+	return ret;
+}
+
 static int nsos_listen(void *obj, int backlog)
 {
 	struct nsos_socket *sock = obj;
@@ -1773,6 +1803,7 @@ static const struct socket_op_vtable nsos_socket_fd_op_vtable = {
 	},
 	.bind = nsos_bind,
 	.connect = nsos_connect,
+	.shutdown = nsos_shutdown,
 	.listen = nsos_listen,
 	.accept = nsos_accept,
 	.sendto = nsos_sendto,
