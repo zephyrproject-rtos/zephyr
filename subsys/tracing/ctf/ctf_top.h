@@ -62,12 +62,31 @@ static inline uint64_t ctf_top_timestamp_get(void)
 }
 #endif /* CONFIG_TRACING_CTF_CONFIGURABLE_TIMESTAMP */
 
+#ifdef CONFIG_TRACING_SYSCALL
+/* Reading the timestamp can issue a syscall (e.g. the run-time timer frequency
+ * read with CONFIG_TIMER_READS_ITS_FREQUENCY_AT_RUNTIME). With syscall tracing
+ * enabled that syscall's enter/exit hooks re-enter CTF_EVENT, which takes
+ * another timestamp and recurses until the stack overflows. These guards mark
+ * the CPU as emitting an event so the nested event is dropped; CTF events run
+ * with interrupts locked, so a per-CPU flag needs no further synchronization.
+ */
+bool ctf_top_event_begin(void);
+void ctf_top_event_end(void);
+#else
+#define ctf_top_event_begin() (false)
+#define ctf_top_event_end()
+#endif /* CONFIG_TRACING_SYSCALL */
+
 #define CTF_EVENT(...)                                                                             \
 	{                                                                                          \
 		if (!is_tracing_enabled()) {                                                       \
 			return;                                                                    \
 		}                                                                                  \
 		int key = irq_lock();                                                              \
+		if (ctf_top_event_begin()) {                                                       \
+			irq_unlock(key);                                                           \
+			return;                                                                    \
+		}                                                                                  \
 		const uint16_t stream_id = 0;                                                      \
 		uint16_t packet_size = 0;                                                          \
 		const uint64_t tstamp = ctf_top_timestamp_get();                                   \
@@ -76,6 +95,7 @@ static inline uint64_t ctf_top_timestamp_get(void)
 					 ##__VA_ARGS__));                                          \
                                                                                                    \
 		CTF_GATHER_FIELDS(stream_id, packet_size, tstamp, __VA_ARGS__)                     \
+		ctf_top_event_end();                                                               \
 		irq_unlock(key);                                                                   \
 	}
 #else
