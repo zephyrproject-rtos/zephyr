@@ -577,7 +577,7 @@ static void test_zdsp_and_u8(const DSP_DATA uint8_t *input1, const DSP_DATA uint
 	DSP_DATA uint8_t *output;
 
 	/* Allocate output buffer */
-	output = (DSP_DATA q7_t *)malloc(length * sizeof(uint8_t));
+	output = (DSP_DATA uint8_t *)malloc(length * sizeof(uint8_t));
 	zassert_not_null(output, ASSERT_MSG_BUFFER_ALLOC_FAILED);
 
 	/* Run test function */
@@ -585,7 +585,7 @@ static void test_zdsp_and_u8(const DSP_DATA uint8_t *input1, const DSP_DATA uint
 
 	/* Validate output */
 	zassert_true(
-		test_equal_q7(length, output, ref),
+		test_equal_u8(length, output, ref),
 		ASSERT_MSG_INCORRECT_COMP_RESULT);
 
 	/* Free output buffer */
@@ -602,7 +602,7 @@ static void test_zdsp_and_u8_in_place(const DSP_DATA uint8_t *input1,
 	DSP_DATA uint8_t *output;
 
 	/* Allocate output buffer */
-	output = (DSP_DATA q7_t *)malloc(length * sizeof(uint8_t));
+	output = (DSP_DATA uint8_t *)malloc(length * sizeof(uint8_t));
 	zassert_not_null(output, ASSERT_MSG_BUFFER_ALLOC_FAILED);
 
 	/* Copy input data to output*/
@@ -612,7 +612,7 @@ static void test_zdsp_and_u8_in_place(const DSP_DATA uint8_t *input1,
 	zdsp_and_u8(output, input2, output, length);
 
 	/* Validate output */
-	zassert_true(test_equal_q7(length, output, ref), ASSERT_MSG_INCORRECT_COMP_RESULT);
+	zassert_true(test_equal_u8(length, output, ref), ASSERT_MSG_INCORRECT_COMP_RESULT);
 
 	/* Free output buffer */
 	free(output);
@@ -631,7 +631,7 @@ static void test_zdsp_or_u8(const DSP_DATA uint8_t *input1, const DSP_DATA uint8
 	DSP_DATA uint8_t *output;
 
 	/* Allocate output buffer */
-	output = (DSP_DATA q7_t *)malloc(length * sizeof(uint8_t));
+	output = (DSP_DATA uint8_t *)malloc(length * sizeof(uint8_t));
 	zassert_not_null(output, ASSERT_MSG_BUFFER_ALLOC_FAILED);
 
 	/* Run test function */
@@ -639,7 +639,7 @@ static void test_zdsp_or_u8(const DSP_DATA uint8_t *input1, const DSP_DATA uint8
 
 	/* Validate output */
 	zassert_true(
-		test_equal_q7(length, output, ref),
+		test_equal_u8(length, output, ref),
 		ASSERT_MSG_INCORRECT_COMP_RESULT);
 
 	/* Free output buffer */
@@ -656,7 +656,7 @@ static void test_zdsp_or_u8_in_place(const DSP_DATA uint8_t *input1, const DSP_D
 	DSP_DATA uint8_t *output;
 
 	/* Allocate output buffer */
-	output = (DSP_DATA q7_t *)malloc(length * sizeof(uint8_t));
+	output = (DSP_DATA uint8_t *)malloc(length * sizeof(uint8_t));
 	zassert_not_null(output, ASSERT_MSG_BUFFER_ALLOC_FAILED);
 
 	/* Copy input data to output*/
@@ -666,7 +666,7 @@ static void test_zdsp_or_u8_in_place(const DSP_DATA uint8_t *input1, const DSP_D
 	zdsp_or_u8(output, input2, output, length);
 
 	/* Validate output */
-	zassert_true(test_equal_q7(length, output, ref), ASSERT_MSG_INCORRECT_COMP_RESULT);
+	zassert_true(test_equal_u8(length, output, ref), ASSERT_MSG_INCORRECT_COMP_RESULT);
 
 	/* Free output buffer */
 	free(output);
@@ -681,7 +681,7 @@ static void test_zdsp_not_u8(const DSP_DATA uint8_t *input1, const uint8_t *ref,
 	DSP_DATA uint8_t *output;
 
 	/* Allocate output buffer */
-	output = (DSP_DATA q7_t *)malloc(length * sizeof(uint8_t));
+	output = (DSP_DATA uint8_t *)malloc(length * sizeof(uint8_t));
 	zassert_not_null(output, ASSERT_MSG_BUFFER_ALLOC_FAILED);
 
 	/* Run test function */
@@ -689,7 +689,7 @@ static void test_zdsp_not_u8(const DSP_DATA uint8_t *input1, const uint8_t *ref,
 
 	/* Validate output */
 	zassert_true(
-		test_equal_q7(length, output, ref),
+		test_equal_u8(length, output, ref),
 		ASSERT_MSG_INCORRECT_COMP_RESULT);
 
 	/* Free output buffer */
@@ -706,7 +706,7 @@ static void test_zdsp_not_u8_in_place(const DSP_DATA uint8_t *input1, const uint
 	DSP_DATA uint8_t *output;
 
 	/* Allocate output buffer */
-	output = (DSP_DATA q7_t *)malloc(length * sizeof(uint8_t));
+	output = (DSP_DATA uint8_t *)malloc(length * sizeof(uint8_t));
 	zassert_not_null(output, ASSERT_MSG_BUFFER_ALLOC_FAILED);
 
 	/* Copy input data to output*/
@@ -716,7 +716,7 @@ static void test_zdsp_not_u8_in_place(const DSP_DATA uint8_t *input1, const uint
 	zdsp_not_u8(output, output, length);
 
 	/* Validate output */
-	zassert_true(test_equal_q7(length, output, ref), ASSERT_MSG_INCORRECT_COMP_RESULT);
+	zassert_true(test_equal_u8(length, output, ref), ASSERT_MSG_INCORRECT_COMP_RESULT);
 
 	/* Free output buffer */
 	free(output);
@@ -732,7 +732,7 @@ static void test_zdsp_xor_u8(const DSP_DATA uint8_t *input1, const DSP_DATA uint
 	DSP_DATA uint8_t *output;
 
 	/* Allocate output buffer */
-	output = (DSP_DATA q7_t *)malloc(length * sizeof(uint8_t));
+	output = (DSP_DATA uint8_t *)malloc(length * sizeof(uint8_t));
 	zassert_not_null(output, ASSERT_MSG_BUFFER_ALLOC_FAILED);
 
 	/* Run test function */
@@ -740,7 +740,7 @@ static void test_zdsp_xor_u8(const DSP_DATA uint8_t *input1, const DSP_DATA uint
 
 	/* Validate output */
 	zassert_true(
-		test_equal_q7(length, output, ref),
+		test_equal_u8(length, output, ref),
 		ASSERT_MSG_INCORRECT_COMP_RESULT);
 
 	/* Free output buffer */
@@ -757,7 +757,7 @@ static void test_zdsp_xor_u8_in_place(const DSP_DATA uint8_t *input1,
 	DSP_DATA uint8_t *output;
 
 	/* Allocate output buffer */
-	output = (DSP_DATA q7_t *)malloc(length * sizeof(uint8_t));
+	output = (DSP_DATA uint8_t *)malloc(length * sizeof(uint8_t));
 	zassert_not_null(output, ASSERT_MSG_BUFFER_ALLOC_FAILED);
 
 	/* Copy input data to output*/
@@ -767,7 +767,7 @@ static void test_zdsp_xor_u8_in_place(const DSP_DATA uint8_t *input1,
 	zdsp_xor_u8(output, input2, output, length);
 
 	/* Validate output */
-	zassert_true(test_equal_q7(length, output, ref), ASSERT_MSG_INCORRECT_COMP_RESULT);
+	zassert_true(test_equal_u8(length, output, ref), ASSERT_MSG_INCORRECT_COMP_RESULT);
 
 	/* Free output buffer */
 	free(output);
