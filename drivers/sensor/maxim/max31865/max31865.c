@@ -124,6 +124,28 @@ static double calculate_temperature(double resistance, double resistance_0)
 
 #endif
 
+#ifdef CONFIG_SENSOR_MAX31865_NTC
+static int calculate_ntc_temperature(const struct max31865_config *config, double resistance,
+				     double *temperature)
+{
+	double inv_t;
+
+	if (resistance <= 0.0) {
+		return -ERANGE;
+	}
+
+	/* Beta equation: 1/T = 1/T0 + ln(R/R0)/B, with temperatures in kelvin. */
+	inv_t = config->thermistor_inv_t0 +
+		log(resistance / config->thermistor_ohms) / config->thermistor_beta;
+	if (inv_t <= 0.0) {
+		return -ERANGE;
+	}
+
+	*temperature = 1.0 / inv_t - 273.15;
+	return 0;
+}
+#endif
+
 /**
  * @brief Enable/Disable Vbias for MAX31865
  *
@@ -312,6 +334,12 @@ static int max31865_get_temperature(const struct device *dev)
 
 	resistance /= 32768;
 	resistance *= config->resistance_reference;
+
+#ifdef CONFIG_SENSOR_MAX31865_NTC
+	if (config->is_ntc) {
+		return calculate_ntc_temperature(config, resistance, &data->temperature);
+	}
+#endif
 	data->temperature = calculate_temperature(resistance, config->resistance_at_zero);
 	return 0;
 }
@@ -435,13 +463,28 @@ static DEVICE_API(sensor, max31865_api_funcs) = {
 	.attr_set = max31865_attr_set,
 };
 
+#define MAX31865_IS_NTC(inst) DT_INST_ENUM_HAS_VALUE(inst, sensor_type, ntc)
+#define MAX31865_INV_T0(inst) (1000.0 / DT_INST_PROP(inst, thermistor_reference_millikelvin))
+
 #define MAX31865_DEFINE(inst)                                                                      \
+	BUILD_ASSERT(MAX31865_IS_NTC(inst) != DT_INST_NODE_HAS_PROP(inst, resistance_at_zero),     \
+		     "Only RTDs require resistance-at-zero");                                      \
+	BUILD_ASSERT(MAX31865_IS_NTC(inst) == DT_INST_NODE_HAS_PROP(inst, thermistor_beta),        \
+		     "Only NTC thermistors require thermistor-beta");                              \
+	BUILD_ASSERT(MAX31865_IS_NTC(inst) == DT_INST_NODE_HAS_PROP(inst, thermistor_ohms),        \
+		     "Only NTC thermistors require thermistor-ohms");                              \
                                                                                                    \
 	static struct max31865_data max31865_data_##inst;                                          \
                                                                                                    \
 	static const struct max31865_config max31865_config_##inst = {                             \
 		.spi = SPI_DT_SPEC_INST_GET(inst, SPI_MODE_CPHA | SPI_WORD_SET(8)),                \
-		.resistance_at_zero = DT_INST_PROP(inst, resistance_at_zero),                      \
+		.resistance_at_zero = DT_INST_PROP_OR(inst, resistance_at_zero, 0),                \
+		IF_ENABLED(CONFIG_SENSOR_MAX31865_NTC,                                             \
+			   (.is_ntc = MAX31865_IS_NTC(inst),                                       \
+			    .thermistor_beta = DT_INST_PROP_OR(inst, thermistor_beta, 0),          \
+			    .thermistor_ohms = DT_INST_PROP_OR(inst, thermistor_ohms, 0),          \
+			    .thermistor_inv_t0 = MAX31865_INV_T0(inst),))                          \
+                                                                                                   \
 		.resistance_reference = DT_INST_PROP(inst, resistance_reference),                  \
 		.conversion_mode = false,                                                          \
 		.three_wire = DT_INST_PROP(inst, maxim_3_wire),                                    \

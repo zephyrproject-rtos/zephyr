@@ -11,6 +11,11 @@ config MAX31865
 	help
 	  Enable the driver for Maxim MAX31865 SPI Temperature Sensors.
 
+config SENSOR_MAX31865_NTC
+	def_bool $(dt_compat_any_has_prop,$(DT_COMPAT_MAXIM_MAX31865),sensor-type,ntc)
+	depends on MAX31865
+	select REQUIRES_FULL_LIBC
+
 config SENSOR_MAX31865_DRDY
 	bool "Wait on the DRDY output"
 	default y

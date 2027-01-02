@@ -4,6 +4,10 @@
 
 description: |
   Maxim MAX31865 SPI RTD-to-Digital Converter Temperature Sensor.
+  Set sensor-type to "ntc" for an NTC thermistor or "rtd" for a platinum RTD.
+  Choose a reference resistor larger than the maximum probe resistance
+  over the measurement range.
+
   Find the datasheet here:
   https://datasheets.maximintegrated.com/en/ds/MAX31865.pdf
 
@@ -12,13 +16,53 @@ compatible: "maxim,max31865"
 include: [sensor-device.yaml, spi-device.yaml]
 
 properties:
+  sensor-type:
+    type: string
+    enum:
+      - "rtd"
+      - "ntc"
+    default: "rtd"
+    description: |
+      Type of probe connected to the converter. The default preserves
+      the platinum RTD conversion for existing devicetree nodes.
+      For "rtd", specify resistance-at-zero. For "ntc", specify
+      thermistor-ohms and thermistor-beta instead.
+
   resistance-at-zero:
     type: int
-    required: true
-    description: Sensor resistance in ohms at 0 Celsius (100 ohms for PT100, 1000 ohms for PT1000)
+    min: 1
+    max: 65535
+    description: |
+      Platinum RTD resistance in ohms at 0 degrees Celsius (100 for PT100,
+      1000 for PT1000). Required for RTDs. Omit for NTC thermistors.
+
+  thermistor-beta:
+    type: int
+    min: 1
+    description: |
+      Beta coefficient of the NTC thermistor in kelvin.
+      Required for sensor-type "ntc". Omit for RTDs.
+
+  thermistor-ohms:
+    type: int
+    min: 1
+    description: |
+      Nominal NTC resistance in ohms at thermistor-reference-millikelvin.
+      Required for sensor-type "ntc". Omit for RTDs.
+
+  thermistor-reference-millikelvin:
+    type: int
+    min: 1
+    default: 298150
+    description: |
+      Reference temperature for the nominal NTC resistance in millikelvin.
+      The default corresponds to 25 degrees Celsius, the usual temperature
+      for thermistor resistance ratings (R25). Override it if the nominal
+      resistance is specified at another temperature.
 
   resistance-reference:
     type: int
+    min: 1
     required: true
     description: Circuit reference resistance in ohms (recommended on MAX31865 datasheet 400 ohms
       for PT100, 4000 ohms for PT1000, the Adafruit boards use 430 ohms and 4300 ohms)
@@ -49,3 +93,25 @@ properties:
   filter-50hz:
     type: boolean
     description: 50 Hz filter enabled (@a true) or 60 Hz filter enabled (@a false)
+
+examples:
+  - |
+    temperature-sensor@0 {
+        compatible = "maxim,max31865";
+        reg = <0>;
+        spi-max-frequency = <1000000>;
+        sensor-type = "rtd";
+        resistance-at-zero = <1000>;
+        resistance-reference = <4300>;
+    };
+
+  - |
+    temperature-sensor@1 {
+        compatible = "maxim,max31865";
+        reg = <1>;
+        spi-max-frequency = <1000000>;
+        sensor-type = "ntc";
+        resistance-reference = <10000>;
+        thermistor-ohms = <1000>;
+        thermistor-beta = <3200>;
+    };

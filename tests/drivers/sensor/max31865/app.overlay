@@ -1,0 +1,44 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+&spi0 {
+	ntc: temperature-sensor@0 {
+		compatible = "maxim,max31865";
+		reg = <0>;
+		spi-max-frequency = <1000000>;
+		sensor-type = "ntc";
+		resistance-reference = <10000>;
+		thermistor-ohms = <1000>;
+		thermistor-beta = <3200>;
+	};
+
+	rtd: temperature-sensor@1 {
+		compatible = "maxim,max31865";
+		reg = <1>;
+		spi-max-frequency = <1000000>;
+		resistance-reference = <4000>;
+		resistance-at-zero = <1000>;
+	};
+
+	ntc_custom: temperature-sensor@2 {
+		compatible = "maxim,max31865";
+		reg = <2>;
+		spi-max-frequency = <1000000>;
+		sensor-type = "ntc";
+		resistance-reference = <200000>;
+		thermistor-ohms = <100000>;
+		thermistor-beta = <3950>;
+		thermistor-reference-millikelvin = <323150>;
+	};
+
+	pt100: temperature-sensor@3 {
+		compatible = "maxim,max31865";
+		reg = <3>;
+		spi-max-frequency = <1000000>;
+		sensor-type = "rtd";
+		resistance-reference = <400>;
+		resistance-at-zero = <100>;
+	};
+};
