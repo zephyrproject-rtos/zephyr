@@ -20,5 +20,6 @@ unsigned int siwx91x_wifi_module_stats_event_handler(sl_wifi_event_t event, unsi
 unsigned int siwx91x_on_join(sl_wifi_event_t event, unsigned int status,
 			     void *data, uint32_t data_length, void *arg);
 void siwx91x_on_join_work(struct k_work *work);
+void siwx91x_on_unassoc_work(struct k_work *work);
 
 #endif
