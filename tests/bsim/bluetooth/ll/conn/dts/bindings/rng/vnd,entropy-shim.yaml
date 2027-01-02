@@ -1,0 +1,14 @@
+# Copyright (c) 2026 The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+title: BabbleSim test entropy shim
+
+description: |
+  Test-only entropy driver for BabbleSim tests. Replaces the real entropy
+  device to model a source that cannot provide the requested entropy in O(1)
+  execution time from entropy_get_entropy_isr(), regardless of
+  ENTROPY_BUSYWAIT, see CONFIG_TEST_BT_CTLR_ENTROPY_SHIM.
+
+compatible: vnd,entropy-shim
+
+include: base.yaml

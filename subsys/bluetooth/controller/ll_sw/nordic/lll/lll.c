@@ -382,6 +382,38 @@ int lll_deinit(void)
 	return 0;
 }
 
+/* Single non-blocking entropy_get_entropy_isr() attempt: the entropy source
+ * must provide the full requested length in O(1) execution time, without
+ * sleeping. Returns 0 when the buffer is full and a negative errno otherwise;
+ * a short read is not usable and is reported as -EAGAIN.
+ */
+static int rand_isr_get(void *buf, size_t len)
+{
+#if defined(CONFIG_ENTROPY_HAS_DRIVER)
+	int err;
+
+	err = entropy_get_entropy_isr(dev_entropy, buf, len, 0U);
+	if (err < 0) {
+		return err;
+	}
+
+	if ((size_t)err < len) {
+		/* Source could not provide the full buffer; do not use
+		 * partially randomised data.
+		 */
+		return -EAGAIN;
+	}
+
+	return 0;
+#else /* !CONFIG_ENTROPY_HAS_DRIVER */
+	/* FIXME: No suitable entropy device available yet.
+	 *        It is required by Controller to use random numbers.
+	 *        Hence, return uninitialized buf contents, for now.
+	 */
+	return 0;
+#endif /* !CONFIG_ENTROPY_HAS_DRIVER */
+}
+
 int lll_csrand_get(void *buf, size_t len)
 {
 #if defined(CONFIG_ENTROPY_HAS_DRIVER)
@@ -397,15 +429,7 @@ int lll_csrand_get(void *buf, size_t len)
 
 int lll_csrand_isr_get(void *buf, size_t len)
 {
-#if defined(CONFIG_ENTROPY_HAS_DRIVER)
-	return entropy_get_entropy_isr(dev_entropy, buf, len, 0);
-#else /* !CONFIG_ENTROPY_HAS_DRIVER */
-	/* FIXME: No suitable entropy device available yet.
-	 *        It is required by Controller to use random numbers.
-	 *        Hence, return uninitialized buf contents, for now.
-	 */
-	return 0;
-#endif /* !CONFIG_ENTROPY_HAS_DRIVER */
+	return rand_isr_get(buf, len);
 }
 
 int lll_rand_get(void *buf, size_t len)
@@ -423,15 +447,7 @@ int lll_rand_get(void *buf, size_t len)
 
 int lll_rand_isr_get(void *buf, size_t len)
 {
-#if defined(CONFIG_ENTROPY_HAS_DRIVER)
-	return entropy_get_entropy_isr(dev_entropy, buf, len, 0);
-#else /* !CONFIG_ENTROPY_HAS_DRIVER */
-	/* FIXME: No suitable entropy device available yet.
-	 *        It is required by Controller to use random numbers.
-	 *        Hence, return uninitialized buf contents, for now.
-	 */
-	return 0;
-#endif /* !CONFIG_ENTROPY_HAS_DRIVER */
+	return rand_isr_get(buf, len);
 }
 
 int lll_reset(void)
