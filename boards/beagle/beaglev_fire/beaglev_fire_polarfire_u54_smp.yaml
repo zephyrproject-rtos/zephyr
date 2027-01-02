@@ -4,7 +4,7 @@ type: mcu
 arch: riscv
 toolchain:
   - zephyr
-ram: 2048000
+ram: 63488
 testing:
   ignore_tags:
     - net
