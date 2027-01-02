@@ -10,6 +10,7 @@
 
 #include <zephyr/dt-bindings/input/input-event-codes.h>
 #include <zephyr/dt-bindings/pwm/stm32_pwm.h>
+#include <zephyr/dt-bindings/usb-c/pd.h>
 
 / {
 	compatible = "st,stm32h7p5i-dk";
@@ -24,6 +25,7 @@
 		pwm-led1 = &blue_pwm_led;
 		rtc = &rtc;
 		sw0 = &user_button;
+		usbc-port0 = &usb1_port;
 		volt-sensor0 = &vref1;
 		volt-sensor2 = &vref3;
 		volt-sensor3 = &vddcore;
@@ -66,6 +68,17 @@
 		};
 	};
 
+	ports {
+		usb1_port: usbc-port {
+			compatible = "usb-c-connector";
+			tcpc = <&ucpd1>;
+			vbus = <&usb1_vbus>;
+			data-role = "device";
+			power-role = "sink";
+			sink-pdos = <PDO_FIXED(5000, 500, PDO_FIXED_USB_COMM)>;
+		};
+	};
+
 	pwmleds {
 		compatible = "pwm-leds";
 
@@ -79,6 +92,14 @@
 		blue_pwm_led: led_2_pwm {
 			pwms = <&pwm17 1 PWM_MSEC(20) PWM_POLARITY_NORMAL>;
 		};
+	};
+
+	/* VBUS on USB1 Type-C port (CN13) */
+	usb1_vbus: vbus-usb1 {
+		compatible = "zephyr,usb-c-vbus-adc";
+		io-channels = <&adc2 4>;
+		output-ohms = <100000>;
+		full-ohms = <(68000 + 100000)>;
 	};
 };
 
@@ -244,7 +265,34 @@
 	};
 };
 
-/* ADC1 - used by analog sensors */
+/* User USB1 port and associated peripherals */
+zephyr_udc0: &usbotg_fs {
+	pinctrl-0 = <&otg_fs_dm_pa11 &otg_fs_dp_pa12>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+&ucpd1 {
+	pinctrl-0 = <&ucpd1_cc1_pa8 &ucpd1_cc2_pa9>;
+	pinctrl-names = "default";
+	dead-battery;
+	status = "okay";
+};
+
+&gpioh {
+	/*
+	 * Pull /DB pin of the on-board TCPP01-M12 high to disable
+	 * dead-battery mode and allow CCx signals to pass through.
+	 * This is necessary to use the UCPD1 peripheral.
+	 */
+	tcpp01-dbn-hog {
+		gpio-hog;
+		gpios = <15 GPIO_ACTIVE_HIGH>;
+		output-high;
+	};
+};
+
+/* ADC2 - used for VBUS_DETECT */
 &adc12_common {
 	/* adc_ker_ck = HCLK/4 = 260 MHz / 4 = 65 MHz */
 	clocks = <&rcc STM32_CLOCK(AHB3, 24)>,
@@ -254,6 +302,24 @@
 	status = "okay";
 };
 
+&adc2 {
+	#address-cells = <1>;
+	#size-cells = <0>;
+	pinctrl-0 = <&adc2_inp4_pa7>;
+	pinctrl-names = "default";
+	status = "okay";
+
+	channel@4 {
+		reg = <4>;
+		zephyr,gain = "ADC_GAIN_1";
+		zephyr,reference = "ADC_REF_INTERNAL";
+		zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+		zephyr,resolution = <12>;
+		zephyr,oversampling = <1>;
+	};
+};
+
+/* ADC1 - used by analog sensors */
 &adc1 {
 	status = "okay";
 };
