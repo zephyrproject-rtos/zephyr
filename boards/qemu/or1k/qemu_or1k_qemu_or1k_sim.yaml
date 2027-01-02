@@ -11,8 +11,9 @@ toolchain:
   - zephyr
   - cross-compile
 ram: 131072
+supported:
+  - netif:eth
 testing:
   ignore_tags:
-    - net
     - bluetooth
 vendor: qemu
