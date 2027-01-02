@@ -4711,11 +4711,18 @@ int bt_obex_generate_nonce(const uint8_t *pwd, size_t pwd_len,
 	int64_t timestamp = k_uptime_get();
 	uint8_t data[CONFIG_BT_OBEX_AUTH_PWD_LEN + 1U + sizeof(timestamp)];
 	struct net_buf_simple buf;
+	psa_status_t status;
 	size_t len;
 	int err;
 
 	if (pwd == NULL || nonce == NULL || pwd_len == 0 || pwd_len > CONFIG_BT_OBEX_AUTH_PWD_LEN) {
 		return -EINVAL;
+	}
+
+	status = psa_crypto_init();
+	if (status != PSA_SUCCESS) {
+		LOG_ERR("psa_crypto_init() failed %d", status);
+		return -EIO;
 	}
 
 	LOG_WRN("OBEX authentication relies on legacy MD5-based OBEX authentication");
@@ -4747,12 +4754,19 @@ int bt_obex_calculate_request_digest(const uint8_t *pwd, size_t pwd_len,
 {
 	uint8_t data[CONFIG_BT_OBEX_AUTH_PWD_LEN + BT_OBEX_CHALLENGE_TAG_NONCE_LEN + 1U];
 	struct net_buf_simple buf;
+	psa_status_t status;
 	size_t len;
 	int err;
 
 	if (pwd == NULL || nonce == NULL || digest == NULL || pwd_len == 0 ||
 	    pwd_len > CONFIG_BT_OBEX_AUTH_PWD_LEN) {
 		return -EINVAL;
+	}
+
+	status = psa_crypto_init();
+	if (status != PSA_SUCCESS) {
+		LOG_ERR("psa_crypto_init() failed %d", status);
+		return -EIO;
 	}
 
 	LOG_WRN("OBEX authentication relies on legacy MD5-based OBEX authentication");

@@ -46,6 +46,12 @@ static int bt_ccm_psa_op(bool encrypt, const uint8_t key[16], uint8_t nonce[13],
 	size_t out_len;
 	int err = 0;
 
+	status = psa_crypto_init();
+	if (status != PSA_SUCCESS) {
+		LOG_ERR("psa_crypto_init() failed %d", status);
+		return psa_status_to_errno(status);
+	}
+
 	psa_set_key_type(&attr, PSA_KEY_TYPE_AES);
 	psa_set_key_bits(&attr, 128);
 	psa_set_key_usage_flags(&attr, PSA_KEY_USAGE_ENCRYPT | PSA_KEY_USAGE_DECRYPT);

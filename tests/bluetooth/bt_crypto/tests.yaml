@@ -24,3 +24,17 @@ tests:
     integration_platforms:
       - native_sim
     tags: bluetooth
+  bluetooth.bt_crypto.psa.deferred_init:
+    filter: CONFIG_PSA_CRYPTO and CONFIG_MBEDTLS_PSA_CRYPTO_C
+    extra_args:
+      - EXTRA_DTC_OVERLAY_FILE="test.overlay"
+    extra_configs:
+      - CONFIG_PSA_CRYPTO_PROVIDER_MBEDTLS=y
+      - CONFIG_MBEDTLS_INIT=n
+      - CONFIG_MBEDTLS_ENABLE_HEAP=n
+    platform_allow:
+      - native_sim
+      - native_sim/native/64
+    integration_platforms:
+      - native_sim
+    tags: bluetooth
