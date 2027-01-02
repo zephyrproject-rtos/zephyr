@@ -117,6 +117,28 @@ This arms the wake-up request and retains the input pad configuration. PTD5
 :zephyr:code-sample:`frdm-mcxe31b-system-off` sample demonstrates RTC and PTE0
 (Arduino D12) wake-up, including a sysbuild dual-core shutdown handshake.
 
+QSPI Flash
+==========
+
+The FRDM-MCXE32B board is populated with an on-board Winbond W25Q64
+(64 Mbit) QSPI NOR flash. The QSPI data and clock signals are not connected
+to the flash by default, so the ``w25q64`` node is disabled on the default
+board target and enabled by the ``w25q64`` board revision. The QSPI pins are
+shared with the Ethernet RMII interface and the PHY reset.
+
+.. note::
+   In order to use the on-board QSPI flash, populate resistors R121, R126,
+   R128, R129, R130, R131 and R133, and remove resistors R153 and R154.
+
+Once the rework is done, build for the ``frdm_mcxe32b@w25q64/mcxe32b/cpu0``
+target to exercise the flash with the MSPI flash sample
+(``samples/drivers/mspi/mspi_flash``):
+
+.. zephyr-app-commands::
+   :zephyr-app: samples/drivers/mspi/mspi_flash
+   :board: frdm_mcxe32b@w25q64/mcxe32b/cpu0
+   :goals: flash
+
 Programming and Debugging
 *************************
 
