@@ -1,0 +1,26 @@
+# Copyright (c) 2026 Amlogic, Inc. All rights reserved.
+#
+# SPDX-License-Identifier: Apache-2.0
+
+description: Amlogic SPICC SPI controller
+
+compatible: "amlogic,spicc"
+
+include:
+  - name: spi-controller.yaml
+  - name: pinctrl-device.yaml
+
+properties:
+  reg:
+    required: true
+
+  interrupts:
+    required: true
+
+  clocks:
+    type: phandle-array
+    required: true
+    description: |
+      Bus gate (index 0) and functional clock (index 1), consumed through the
+      clock control API. Index 1 is also rate-configured and read back, so its
+      clock-tree divider stays owned by the clock controller.
