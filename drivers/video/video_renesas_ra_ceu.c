@@ -11,6 +11,9 @@
 #include <zephyr/drivers/video.h>
 #include <zephyr/irq.h>
 #include <zephyr/logging/log.h>
+#include <zephyr/spinlock.h>
+#include <zephyr/sys/atomic.h>
+#include <zephyr/sys/util.h>
 #include <soc.h>
 #include <errno.h>
 
@@ -43,6 +46,8 @@ LOG_MODULE_REGISTER(renesas_ra_video_ceu, CONFIG_VIDEO_LOG_LEVEL);
 #define VIDEO_RA_CEU_DEFAULT_START_Y         0U
 #define VIDEO_RA_CEU_DEFAULT_BYTES_PER_PIXEL 2U
 
+#define VIDEO_RA_CEU_STOP_TIMEOUT_US 1000U
+
 struct video_renesas_ra_ceu_config {
 	void (*irq_config_func)(const struct device *dev);
 	const struct device *clock_dev;
@@ -59,8 +64,13 @@ struct video_renesas_ra_ceu_data {
 	struct video_format fmt;
 	struct k_fifo fifo_in;
 	struct k_fifo fifo_out;
-	atomic_ptr_t vbuf;
-	atomic_t streaming;
+	struct video_buffer *vbuf;
+	bool streaming;
+	bool source_started;
+	struct k_spinlock lock;
+
+	/* Serialize stream control across source calls without holding the spinlock. */
+	atomic_t stream_busy;
 #ifdef CONFIG_POLL
 	struct k_poll_signal *signal;
 #endif
@@ -68,43 +78,93 @@ struct video_renesas_ra_ceu_data {
 
 extern void ceu_isr(void);
 
+static int video_renesas_ra_ceu_capture_next(struct video_renesas_ra_ceu_data *data,
+					     bool start_stream)
+{
+	struct video_buffer *vbuf = NULL;
+	int ret = 0;
+
+	K_SPINLOCK(&data->lock) {
+		if (start_stream) {
+			if (data->streaming || data->vbuf != NULL) {
+				ret = -EBUSY;
+				K_SPINLOCK_BREAK;
+			}
+		} else if (!data->streaming || data->vbuf != NULL) {
+			/* Shutdown or another capture may have won the race. */
+			K_SPINLOCK_BREAK;
+		}
+
+		vbuf = k_fifo_get(&data->fifo_in, K_NO_WAIT);
+		if (vbuf == NULL) {
+			ret = start_stream ? -EAGAIN : 0;
+			K_SPINLOCK_BREAK;
+		}
+
+		if (R_CEU_CaptureStart(data->fsp_ctrl, vbuf->buffer) != FSP_SUCCESS) {
+			ret = -EIO;
+			K_SPINLOCK_BREAK;
+		}
+
+		data->vbuf = vbuf;
+		data->streaming = true;
+	}
+
+	if (ret == -EIO) {
+		k_fifo_put(&data->fifo_out, vbuf);
+		LOG_DBG("Failed to start CEU capture");
+	}
+
+	return ret;
+}
+
 static void video_renesas_ra_ceu_callback(capture_callback_args_t *p_args)
 {
 	const struct device *dev = p_args->p_context;
 	struct video_renesas_ra_ceu_data *data = dev->data;
-	struct video_buffer *curr_vbuf;
-	struct video_buffer *next_vbuf;
-	fsp_err_t err;
+	struct video_buffer *vbuf = NULL;
 
-	if (p_args->event & CEU_EVENT_FRAME_END) {
-		curr_vbuf = atomic_ptr_get(&data->vbuf);
-		if (curr_vbuf && atomic_ptr_cas(&data->vbuf, curr_vbuf, NULL)) {
-			curr_vbuf->timestamp = k_uptime_get_32();
-			k_fifo_put(&data->fifo_out, curr_vbuf);
-		}
+	if ((p_args->event & CEU_EVENT_FRAME_END) == 0U) {
+		return;
+	}
 
-		next_vbuf = k_fifo_get(&data->fifo_in, K_NO_WAIT);
-		if (next_vbuf == NULL) {
-			return;
+	K_SPINLOCK(&data->lock) {
+		if (data->streaming) {
+			vbuf = data->vbuf;
+			data->vbuf = NULL;
 		}
+	}
 
-		if (!atomic_ptr_cas(&data->vbuf, NULL, next_vbuf)) {
-			k_fifo_put(&data->fifo_in, next_vbuf);
-			return;
-		}
-
-		err = R_CEU_CaptureStart(data->fsp_ctrl, next_vbuf->buffer);
-		if (err != FSP_SUCCESS) {
-			atomic_ptr_clear(&data->vbuf);
-			k_fifo_put(&data->fifo_out, next_vbuf);
-			return;
-		}
+	if (vbuf != NULL) {
+		vbuf->timestamp = k_uptime_get_32();
+		k_fifo_put(&data->fifo_out, vbuf);
+		(void)video_renesas_ra_ceu_capture_next(data, false);
 	}
 }
 
-static void video_renesas_ra_ceu_capture_stop(void)
+static int video_renesas_ra_ceu_release_buffer(struct video_renesas_ra_ceu_data *data,
+					       uint32_t timeout_us)
 {
-	R_CEU->CAPSR = R_CEU_CAPSR_CPKIL_Msk;
+	struct video_buffer *vbuf;
+
+	if (!WAIT_FOR((R_CEU->CAPSR & (R_CEU_CAPSR_CPKIL_Msk | R_CEU_CAPSR_CE_Msk)) == 0U &&
+			      (R_CEU->CSTSR & R_CEU_CSTSR_CPTON_Msk) == 0U,
+		      timeout_us, k_busy_wait(1U))) {
+		return -EIO;
+	}
+
+	K_SPINLOCK(&data->lock) {
+		vbuf = data->streaming ? NULL : data->vbuf;
+		if (vbuf != NULL) {
+			data->vbuf = NULL;
+		}
+	}
+
+	if (vbuf != NULL) {
+		k_fifo_put(&data->fifo_out, vbuf);
+	}
+
+	return 0;
 }
 
 static int video_renesas_ra_ceu_get_format(const struct device *dev, struct video_format *fmt)
@@ -187,70 +247,90 @@ static int video_renesas_ra_ceu_get_caps(const struct device *dev, struct video_
 	return video_get_caps(config->source_dev, caps);
 }
 
-static int video_renesas_ra_ceu_set_stream(const struct device *dev, bool enable,
-					   enum video_buf_type type)
+static int video_renesas_ra_ceu_stop(const struct device *dev, enum video_buf_type type,
+				     bool retry_source)
 {
 	const struct video_renesas_ra_ceu_config *config = dev->config;
 	struct video_renesas_ra_ceu_data *data = dev->data;
-	struct video_buffer *next_vbuf;
-	fsp_err_t err;
-	int ret;
+	bool streaming;
+	uint32_t timeout_us = 0U;
+	int release_ret;
+	int ret = 0;
 
-	if (!enable) {
-		ret = video_stream_stop(config->source_dev, type);
-		if (ret < 0) {
-			LOG_DBG("Failed to stop source device stream");
-			return -EIO;
-		}
-
-		video_renesas_ra_ceu_capture_stop();
-		atomic_clear(&data->streaming);
-
-		return 0;
+	/* Serialize shutdown with capture restarts in enqueue and the ISR. */
+	K_SPINLOCK(&data->lock) {
+		streaming = data->streaming;
+		data->streaming = false;
 	}
 
-	if (atomic_get(&data->streaming)) {
+	/* Only an explicit stop retries a failed source stop. */
+	if (data->source_started && (streaming || retry_source)) {
+		ret = video_stream_stop(config->source_dev, type);
+		if (ret == 0) {
+			data->source_started = false;
+		}
+	}
+
+	if (streaming) {
+		R_CEU->CAPSR = R_CEU_CAPSR_CPKIL_Msk;
+		timeout_us = VIDEO_RA_CEU_STOP_TIMEOUT_US;
+	}
+
+	/* Later stops and the automatic flush only recheck whether the CEU is idle. */
+	release_ret = video_renesas_ra_ceu_release_buffer(data, timeout_us);
+	if (streaming && release_ret < 0) {
+		LOG_ERR("Timed out stopping CEU capture");
+	}
+
+	return (ret < 0) ? ret : release_ret;
+}
+
+static int video_renesas_ra_ceu_start(const struct device *dev, enum video_buf_type type)
+{
+	const struct video_renesas_ra_ceu_config *config = dev->config;
+	struct video_renesas_ra_ceu_data *data = dev->data;
+	int ret;
+
+	if (data->source_started) {
 		return -EBUSY;
 	}
 
-	next_vbuf = k_fifo_get(&data->fifo_in, K_NO_WAIT);
-	if (next_vbuf == NULL) {
-		LOG_DBG("No enqueued video buffers available to start streaming");
-		return -EAGAIN;
-	}
-
-	if (!atomic_ptr_cas(&data->vbuf, NULL, next_vbuf)) {
-		k_fifo_put(&data->fifo_in, next_vbuf);
-		return 0;
-	}
-
-	err = R_CEU_CaptureStart(data->fsp_ctrl, next_vbuf->buffer);
-	if (err != FSP_SUCCESS) {
-		LOG_DBG("Failed to start CEU capture");
-		atomic_ptr_clear(&data->vbuf);
-		k_fifo_put(&data->fifo_out, next_vbuf);
-		return -EIO;
+	ret = video_renesas_ra_ceu_capture_next(data, true);
+	if (ret < 0) {
+		return ret;
 	}
 
 	ret = video_stream_start(config->source_dev, type);
 	if (ret < 0) {
 		LOG_DBG("Failed to start source device stream");
-		atomic_ptr_clear(&data->vbuf);
-		video_renesas_ra_ceu_capture_stop();
-		return -EIO;
+		(void)video_renesas_ra_ceu_stop(dev, type, false);
+	} else {
+		data->source_started = true;
 	}
 
-	atomic_set(&data->streaming, 1);
+	return ret;
+}
 
-	return 0;
+static int video_renesas_ra_ceu_set_stream(const struct device *dev, bool enable,
+					   enum video_buf_type type)
+{
+	struct video_renesas_ra_ceu_data *data = dev->data;
+	int ret;
+
+	if (!atomic_cas(&data->stream_busy, 0, 1)) {
+		return -EBUSY;
+	}
+
+	ret = enable ? video_renesas_ra_ceu_start(dev, type)
+		     : video_renesas_ra_ceu_stop(dev, type, true);
+	atomic_clear(&data->stream_busy);
+	return ret;
 }
 
 static int video_renesas_ra_ceu_enqueue(const struct device *dev, struct video_buffer *vbuf)
 {
 	struct video_renesas_ra_ceu_data *data = dev->data;
-	struct video_buffer *next_vbuf;
 	const uint32_t buffer_size = data->fmt.pitch * data->fmt.height;
-	fsp_err_t err;
 
 	if (buffer_size > vbuf->size) {
 		LOG_DBG("Enqueue buffer too small");
@@ -259,37 +339,9 @@ static int video_renesas_ra_ceu_enqueue(const struct device *dev, struct video_b
 
 	vbuf->bytesused = buffer_size;
 	vbuf->line_offset = 0;
-
 	k_fifo_put(&data->fifo_in, vbuf);
 
-	if (!atomic_get(&data->streaming)) {
-		return 0;
-	}
-
-	if (atomic_ptr_get(&data->vbuf)) {
-		return 0;
-	}
-
-	next_vbuf = k_fifo_get(&data->fifo_in, K_NO_WAIT);
-	if (!next_vbuf) {
-		LOG_DBG("No enqueued video buffers available to restart streaming");
-		return -EAGAIN;
-	}
-
-	if (!atomic_ptr_cas(&data->vbuf, NULL, next_vbuf)) {
-		k_fifo_put(&data->fifo_in, next_vbuf);
-		return 0;
-	}
-
-	err = R_CEU_CaptureStart(data->fsp_ctrl, next_vbuf->buffer);
-	if (err != FSP_SUCCESS) {
-		LOG_DBG("Failed to start CEU capture");
-		atomic_ptr_clear(&data->vbuf);
-		k_fifo_put(&data->fifo_out, next_vbuf);
-		return -EIO;
-	}
-
-	return 0;
+	return video_renesas_ra_ceu_capture_next(data, false);
 }
 
 static int video_renesas_ra_ceu_dequeue(const struct device *dev, struct video_buffer **buf,
@@ -332,24 +384,24 @@ static int video_renesas_ra_ceu_flush(const struct device *dev, bool cancel)
 {
 	struct video_renesas_ra_ceu_data *data = dev->data;
 	struct video_buffer *vbuf;
+	int ret = 0;
 
 	if (cancel) {
-		if (atomic_cas(&data->streaming, 1, 0)) {
-			video_renesas_ra_ceu_set_stream(dev, false, VIDEO_BUF_TYPE_OUTPUT);
+		if (!atomic_cas(&data->stream_busy, 0, 1)) {
+			return -EBUSY;
 		}
 
-		vbuf = atomic_ptr_get(&data->vbuf);
-		if (vbuf && atomic_ptr_cas(&data->vbuf, vbuf, NULL)) {
-			k_fifo_put(&data->fifo_out, vbuf);
-		}
-
+		ret = video_renesas_ra_ceu_stop(dev, VIDEO_BUF_TYPE_OUTPUT, false);
 		while ((vbuf = k_fifo_get(&data->fifo_in, K_NO_WAIT)) != NULL) {
 			k_fifo_put(&data->fifo_out, vbuf);
 		}
+		atomic_clear(&data->stream_busy);
 
 #ifdef CONFIG_POLL
-		if (data->signal) {
-			k_poll_signal_raise(data->signal, VIDEO_BUF_ABORTED);
+		if (data->signal != NULL) {
+			int result = (ret < 0) ? VIDEO_BUF_ERROR : VIDEO_BUF_ABORTED;
+
+			k_poll_signal_raise(data->signal, result);
 		}
 #endif
 
@@ -359,7 +411,7 @@ static int video_renesas_ra_ceu_flush(const struct device *dev, bool cancel)
 		}
 	}
 
-	return 0;
+	return ret;
 }
 
 #ifdef CONFIG_POLL
@@ -404,8 +456,10 @@ static int video_renesas_ra_ceu_init(const struct device *dev)
 		return -EIO;
 	}
 
-	atomic_clear(&data->streaming);
-	atomic_ptr_clear(&data->vbuf);
+	data->streaming = false;
+	data->source_started = false;
+	atomic_clear(&data->stream_busy);
+	data->vbuf = NULL;
 	k_fifo_init(&data->fifo_in);
 	k_fifo_init(&data->fifo_out);
 
