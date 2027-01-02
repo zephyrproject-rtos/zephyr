@@ -9,6 +9,14 @@
 
 #define DT_DRV_COMPAT infineon_scb_spi
 
+/*
+ * Compatibles served by this driver, for DEVICE_DT_ASSUME_ANY(). DT_DRV_COMPAT
+ * is defined with the literal compatible rather than these names, as tools
+ * that scan driver sources look for the literal value.
+ */
+#define IFX_SPI_COMPAT      infineon_scb_spi
+#define IFX_SPI_FLAT_COMPAT infineon_spi
+
 #define LOG_LEVEL CONFIG_SPI_LOG_LEVEL
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(cat1_spi);
@@ -271,7 +279,7 @@ static int ifx_cat1_spi_transceive_sync(const struct device *dev, const struct s
 					const struct spi_buf_set *tx_bufs,
 					const struct spi_buf_set *rx_bufs)
 {
-	DEVICE_DT_INST_ASSUME_ANY(dev);
+	DEVICE_DT_ASSUME_ANY(dev, IFX_SPI_COMPAT, IFX_SPI_FLAT_COMPAT);
 
 	return transceive(dev, spi_cfg, tx_bufs, rx_bufs, false, NULL, NULL);
 }
@@ -282,7 +290,7 @@ static int ifx_cat1_spi_transceive_async(const struct device *dev, const struct 
 					 const struct spi_buf_set *rx_bufs, spi_callback_t cb,
 					 void *userdata)
 {
-	DEVICE_DT_INST_ASSUME_ANY(dev);
+	DEVICE_DT_ASSUME_ANY(dev, IFX_SPI_COMPAT, IFX_SPI_FLAT_COMPAT);
 
 	return transceive(dev, spi_cfg, tx_bufs, rx_bufs, true, cb, userdata);
 }
@@ -290,7 +298,7 @@ static int ifx_cat1_spi_transceive_async(const struct device *dev, const struct 
 
 static int ifx_cat1_spi_release(const struct device *dev, const struct spi_config *spi_cfg)
 {
-	DEVICE_DT_INST_ASSUME_ANY(dev);
+	DEVICE_DT_ASSUME_ANY(dev, IFX_SPI_COMPAT, IFX_SPI_FLAT_COMPAT);
 
 	struct ifx_cat1_spi_data *const data = dev->data;
 
@@ -312,7 +320,7 @@ static DEVICE_API(spi, ifx_cat1_spi_api) = {
 
 static int ifx_cat1_spi_init(const struct device *dev)
 {
-	DEVICE_DT_INST_ASSUME_ANY(dev);
+	DEVICE_DT_ASSUME_ANY(dev, IFX_SPI_COMPAT, IFX_SPI_FLAT_COMPAT);
 
 	struct ifx_cat1_spi_data *const data = dev->data;
 	const struct ifx_cat1_spi_config *const config = dev->config;
