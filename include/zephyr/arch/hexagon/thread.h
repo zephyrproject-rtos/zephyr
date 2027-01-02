@@ -22,7 +22,7 @@
  * below it, so the thread keeps all of the stack size it asked for.
  */
 #ifdef CONFIG_HEXAGON_EVENT_SAVE_CALLEE_REGS
-/* r16-r27 in the event frame */
+/* Coredump and the GDB stub add r16-r27 to the event frame. */
 #define ARCH_KERNEL_STACK_RESERVED 192
 #define ARCH_THREAD_STACK_RESERVED 192
 #else

@@ -16,6 +16,7 @@
 #include <zephyr/logging/log.h>
 #include <kernel_internal.h>
 #include <hexagon_mmu.h>
+#include <hexagon_gdbstub.h>
 
 LOG_MODULE_DECLARE(os, CONFIG_KERNEL_LOG_LEVEL);
 
@@ -343,6 +344,9 @@ FUNC_NORETURN void arch_syscall_oops(void *ssf)
 {
 	struct arch_esf *esf = (struct arch_esf *)ssf;
 
+	if (IS_ENABLED(CONFIG_GDBSTUB)) {
+		z_hexagon_gdb_abort(K_ERR_KERNEL_OOPS);
+	}
 	z_fatal_error(K_ERR_KERNEL_OOPS, esf);
 	CODE_UNREACHABLE;
 }
@@ -351,6 +355,9 @@ void z_impl_hexagon_user_fault(unsigned int reason)
 {
 	if (reason != K_ERR_STACK_CHK_FAIL) {
 		reason = K_ERR_KERNEL_OOPS;
+	}
+	if (IS_ENABLED(CONFIG_GDBSTUB)) {
+		z_hexagon_gdb_abort(reason);
 	}
 	z_fatal_error(reason, NULL);
 	CODE_UNREACHABLE;

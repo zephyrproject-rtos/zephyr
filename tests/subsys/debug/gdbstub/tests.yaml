@@ -17,12 +17,14 @@ tests:
       - qemu_x86
       - qemu_cortex_a9
       - qemu_cortex_a53
+      - qemu_hexagon/qemu_hexagon_virt
     build_only: true
 
   debug.gdbstub.lldb.build_only:
     platform_allow:
       - qemu_x86
       - qemu_cortex_a9
+      - qemu_hexagon/qemu_hexagon_virt
     build_only: true
     extra_configs:
       - CONFIG_GDBSTUB_LLDB=y
