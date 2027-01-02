@@ -6,3 +6,4 @@ board:
     - name: mcxw236
       variants:
         - name: ns
+    - name: mcxw235
