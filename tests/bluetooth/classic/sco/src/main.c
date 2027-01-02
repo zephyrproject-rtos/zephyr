@@ -22,6 +22,7 @@ BUILD_ASSERT(BT_BUF_CMD_TX_COUNT == 1, "The test requires exactly one command bu
 static const bt_addr_t peer = {{1, 2, 3, 4, 5, 6}};
 static struct bt_conn acl;
 static struct bt_conn sco;
+static struct bt_conn linked;
 static struct bt_sco_chan chan;
 static uint16_t expected_opcode;
 static uint8_t expected_params[sizeof(struct bt_hci_cp_accept_sync_conn_req)];
@@ -29,6 +30,7 @@ static size_t expected_len;
 static unsigned int hook_count;
 static unsigned int send_count;
 static unsigned int cleanup_count;
+static unsigned int accept_count;
 static int send_result;
 
 struct bt_conn *__wrap_bt_conn_add_sco(const bt_addr_t *addr, int link_type)
@@ -164,6 +166,35 @@ static int server_accept(const struct bt_sco_accept_info *info, struct bt_sco_ch
 	return 0;
 }
 
+static int accept_no_chan(const struct bt_sco_accept_info *info, struct bt_sco_chan **channel)
+{
+	zassert_equal_ptr(info->acl, &acl);
+	zassert_not_null(channel);
+	accept_count++;
+	return 0;
+}
+
+static int accept_null_ops(const struct bt_sco_accept_info *info, struct bt_sco_chan **channel)
+{
+	zassert_equal_ptr(info->acl, &acl);
+	chan.ops = NULL;
+	*channel = &chan;
+	accept_count++;
+	return 0;
+}
+
+static int accept_channel_busy(const struct bt_sco_accept_info *info,
+			       struct bt_sco_chan **channel)
+{
+	zassert_equal_ptr(info->acl, &acl);
+	linked.sco.chan = &chan;
+	chan.sco = &linked;
+	chan.state = BT_SCO_STATE_CONNECTED;
+	*channel = &chan;
+	accept_count++;
+	return 0;
+}
+
 static struct bt_sco_server server = {
 	.sec_level = BT_SECURITY_L1,
 	.accept = server_accept,
@@ -175,6 +206,7 @@ static void before(void *fixture)
 
 	memset(&acl, 0, sizeof(acl));
 	memset(&sco, 0, sizeof(sco));
+	memset(&linked, 0, sizeof(linked));
 	memset(&chan, 0, sizeof(chan));
 	/* The reference of the ACL connection while it is up */
 	(void)atomic_set(&acl.ref, 1);
@@ -193,8 +225,10 @@ static void before(void *fixture)
 	hook_count = 0;
 	send_count = 0;
 	cleanup_count = 0;
+	accept_count = 0;
 	send_result = 0;
 	expected_len = 0;
+	server.accept = server_accept;
 	zassert_ok(bt_sco_hci_cb_register(&hooks));
 	zassert_ok(bt_sco_server_register(&server));
 }
@@ -205,6 +239,21 @@ static void after(void *fixture)
 	zassert_ok(bt_sco_server_unregister(&server));
 	zassert_equal(send_count, 1);
 	zassert_equal(hook_count, 2);
+	zassert_equal(atomic_get(&acl.ref), 1, "ACL connection reference not released");
+	check_command_buffer_available();
+}
+
+static void after_reject(void *fixture)
+{
+	ARG_UNUSED(fixture);
+
+	zassert_ok(bt_sco_hci_cb_unregister(&hooks));
+	zassert_ok(bt_sco_server_unregister(&server));
+	zassert_equal(send_count, 0);
+	zassert_equal(hook_count, 0);
+	zassert_equal(accept_count, 1);
+	zassert_equal(cleanup_count, 1);
+	zassert_is_null(sco.sco.chan);
 	zassert_equal(atomic_get(&acl.ref), 1, "ACL connection reference not released");
 	check_command_buffer_available();
 }
@@ -253,4 +302,30 @@ ZTEST(sco_hooks, test_accept_send_error)
 	zassert_equal(cleanup_count, 1);
 }
 
+ZTEST(sco_accept_reject, test_no_chan)
+{
+	server.accept = accept_no_chan;
+	zassert_equal(accept_connection(), BT_HCI_ERR_UNSPECIFIED);
+	zassert_equal(chan.state, BT_SCO_STATE_DISCONNECTED);
+	zassert_is_null(chan.sco);
+}
+
+ZTEST(sco_accept_reject, test_null_ops)
+{
+	server.accept = accept_null_ops;
+	zassert_equal(accept_connection(), BT_HCI_ERR_UNSPECIFIED);
+	zassert_equal(chan.state, BT_SCO_STATE_DISCONNECTED);
+	zassert_is_null(chan.sco);
+}
+
+ZTEST(sco_accept_reject, test_channel_busy)
+{
+	server.accept = accept_channel_busy;
+	zassert_equal(accept_connection(), BT_HCI_ERR_UNSPECIFIED);
+	zassert_equal(chan.state, BT_SCO_STATE_CONNECTED);
+	zassert_equal_ptr(chan.sco, &linked);
+	zassert_equal_ptr(linked.sco.chan, &chan);
+}
+
 ZTEST_SUITE(sco_hooks, NULL, NULL, before, after, NULL);
+ZTEST_SUITE(sco_accept_reject, NULL, NULL, before, after_reject, NULL);
