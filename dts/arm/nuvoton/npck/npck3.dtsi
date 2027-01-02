@@ -78,6 +78,24 @@
 					 0x7f>; /* No eSPI */
 		};
 
+		pdma0: dma@40011800 {
+			compatible = "nuvoton,npcx-pdma";
+			reg = <0x40011800 0x48c>;
+			/*
+			 * PDMA and GDMA share IRQ 22. Set CONFIG_SHARED_INTERRUPTS=y to enable
+			 * both pdma0 and gdma0.
+			 */
+			interrupts = <22 3>;
+			/* PDMA share the same power down bit with GDMA */
+			clocks = <&pcc NPCX_CLOCK_BUS_AHB6 NPCX_PWDWN_CTL3 7>;
+			dma-channels = <6>;
+			dma-requests = <11>;
+			#dma-cells = <3>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
 		/* Wake-up input source mapping for GPIOs in npck3 series */
 		gpio0: gpio@40081000 {
 			wui-maps = <&wui_none &wui_io01 &wui_io02 &wui_io03

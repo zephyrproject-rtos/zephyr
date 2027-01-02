@@ -15,5 +15,6 @@ ram: 256
 flash: 640
 supported:
   - clock
+  - dma
   - gpio
   - uart

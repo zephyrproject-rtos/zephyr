@@ -1,0 +1,78 @@
+# Copyright (c) 2026 Nuvoton Technology Corporation.
+# SPDX-License-Identifier: Apache-2.0
+
+description: Nuvoton NPCX PDMA (peripheral DMA) controller
+
+compatible: "nuvoton,npcx-pdma"
+
+include: dma-controller.yaml
+
+properties:
+  reg:
+    required: true
+  "#dma-cells":
+    type: int
+    const: 3
+    required: true
+    description: |
+      Number of items to expect in a DMA specifier.
+
+      A phandle to the PDMA controller plus the following three integer cells:
+        1. channel: the dma channel, each channel supports one PDMA request line.
+          0: channel 0
+          1: channel 1
+        2. slot: the peripheral request ID, which is device dependent.
+                 For example, for NPCK3 series, the peripheral request ID is defined as follows:
+                    0: No Peripheral Request (used for memory to memory transfer)
+                    1: I3CI1_RX
+                    2: I3CI1_TX
+                    3: SPIP2_TX
+                    4: SPIP2_RX
+                    5: SPIP1_TX
+                    6: SPIP1_RX
+                    7: CR_UART_TX
+                    8: CR_UART_RX
+                    9: I3CI2_RX
+                   10: I3CI2_TX
+        3. config: A 32bit mask specifying the PDMA channel configuration. The PDMA
+           driver does not read this cell: consumer drivers decode it into the
+           struct dma_config they pass to dma_config(). Build it from the NPCX_PDMA_*
+           flags in include/zephyr/dt-bindings/dma/npcx_pdma.h.
+            - bit 0-5: Reserved. (default: 0x0)
+            - bit 6-7: Direction  (see dma.h)
+                       - 0x0: MEM to MEM
+                       - 0x1: MEM to PERIPH
+                       - 0x2: PERIPH to MEM
+                       - 0x3: reserved for PERIPH to PERIPH
+                       Note: The direction is determined implicitly by the peripheral
+                             request ID (slot).
+            - bit 8-9: Transfer Width Select. The address width must be aligned
+                       with the selected data width.
+                       - 0x0: Byte (8 bits)
+                       - 0x1: Word (16 bits)
+                       - 0x2: Double-Word (32 bits)
+                       - 0x3: Reserved
+            - bit 10-12: Reserved. (default: 0x0) PDMA addresses either increment or
+                         stay fixed; decrementing addresses are not supported.
+            - bit 13:  Destination address fixed.
+                       - 0x0: Destination address incremented after each data
+                              transfer. (default)
+                       - 0x1: Fixed address is used for each data transfer to
+                              the destination.
+            - bit 14:  Source address fixed.
+                       - 0x0: Source address incremented after each data
+                              transfer. (default)
+                       - 0x1: Fixed address is used for each data transfer from
+                              the source.
+            - bit 15 : Channel priority
+                       - 0x0: Round-robin priority (default)
+                       - 0x1: Fixed priority
+
+# -#dma-cells :
+# channel: the dma channel, each channel supports one DMA request line.
+# slot: the peripheral request ID
+# config : A 32bit mask specifying the DMA channel configuration
+dma-cells:
+  - channel
+  - slot
+  - config

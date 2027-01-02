@@ -1,0 +1,9 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Nuvoton Technology Corporation
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+tst_dma0: &pdma0 {
+	status = "okay";
+};
