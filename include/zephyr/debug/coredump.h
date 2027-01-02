@@ -34,12 +34,11 @@ extern "C" {
  *
  * @defgroup coredump_apis Coredump APIs
  * @since 2.4
- * @version 1.0.0
+ * @version 1.0.1
  * @ingroup debug
  * @brief Coredump APIs
  * @{
  */
-
 
 /** Query ID */
 enum coredump_query_id {

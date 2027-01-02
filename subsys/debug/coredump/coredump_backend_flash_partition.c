@@ -183,14 +183,14 @@ static int data_read(off_t off, uint8_t *dst, size_t len,
 			copy_sz = remaining;
 		}
 
-		ret = flash_area_read(backend_ctx.flash_area, offset,
-				      data_read_buf, FLASH_BUF_SIZE);
+		ret = flash_area_read(backend_ctx.flash_area, offset, data_read_buf, copy_sz);
 		if (ret != 0) {
 			break;
 		}
 
 		if (dst != NULL) {
 			(void)memcpy(ptr, data_read_buf, copy_sz);
+			ptr += copy_sz;
 		}
 
 		if (cb != NULL) {
@@ -200,12 +200,11 @@ static int data_read(off_t off, uint8_t *dst, size_t len,
 			}
 		}
 
-		ptr += copy_sz;
 		offset += copy_sz;
 		remaining -= copy_sz;
 	}
 
-	if (cb != NULL) {
+	if ((ret == 0) && (cb != NULL)) {
 		ret = (*cb)(cb_arg, NULL, 0);
 	}
 
@@ -233,57 +232,45 @@ static int cb_calc_buf_checksum(void *arg, uint8_t *buf, size_t len)
 	return 0;
 }
 
-/**
- * @brief Process the stored coredump in flash partition.
- *
- * This reads the stored coredump data and processes it via
- * the callback function.
- *
- * @param cb callback to process the stored coredump data
- * @param cb_arg argument passed to callback
- * @return 1 if successful; 0 if stored coredump is not found
- *         or is not valid; error otherwise
+/*
+ * The caller holds the partition open. Return 1 for a valid dump, 0 for
+ * an absent or invalid dump, or a negative error if flash could not be read.
  */
-static int process_stored_dump(data_read_cb_t cb, void *cb_arg)
+static int verify_stored_dump(void)
 {
-	int ret;
 	struct flash_hdr_t hdr;
-	off_t offset;
+	size_t offset = ROUND_UP(sizeof(hdr), FLASH_WRITE_SIZE);
+	size_t capacity = backend_ctx.flash_area->fa_size;
+	int ret;
 
-	ret = partition_open();
-	if (ret != 0) {
-		goto out;
-	}
-
-	/* Read header */
 	ret = data_read(0, (uint8_t *)&hdr, sizeof(hdr), NULL, NULL);
 	if (ret != 0) {
-		goto out;
+		return ret;
 	}
 
-	/* Verify header signature */
-	if ((hdr.id[0] != 'C') || (hdr.id[1] != 'D')) {
-		ret = 0;
-		goto out;
-	}
-
-	/* Error encountered while dumping, so non-existent */
-	if (hdr.error != 0) {
-		ret = 0;
-		goto out;
+	if (hdr.id[0] != 'C' || hdr.id[1] != 'D' || hdr.hdr_version != HDR_VER || hdr.error != 0 ||
+	    hdr.size < sizeof(struct coredump_hdr_t) || offset >= capacity ||
+	    hdr.size > capacity - offset) {
+		return 0;
 	}
 
 	backend_ctx.checksum = 0;
-
-	offset = ROUND_UP(sizeof(struct flash_hdr_t), FLASH_WRITE_SIZE);
-	ret = data_read(offset, NULL, hdr.size, cb, cb_arg);
-
-	if (ret == 0) {
-		ret = (backend_ctx.checksum == hdr.checksum) ? 1 : 0;
+	ret = data_read(offset, NULL, hdr.size, cb_calc_buf_checksum, NULL);
+	if (ret != 0) {
+		return ret;
 	}
 
-out:
-	partition_close();
+	return backend_ctx.checksum == hdr.checksum;
+}
+
+static int process_stored_dump(void)
+{
+	int ret = partition_open();
+
+	if (ret == 0) {
+		ret = verify_stored_dump();
+		partition_close();
+	}
 
 	return ret;
 }
@@ -571,7 +558,7 @@ static int coredump_flash_backend_query(enum coredump_query_id query_id,
 		ret = backend_ctx.error;
 		break;
 	case COREDUMP_QUERY_HAS_STORED_DUMP:
-		ret = process_stored_dump(cb_calc_buf_checksum, NULL);
+		ret = process_stored_dump();
 		break;
 	case COREDUMP_QUERY_GET_STORED_DUMP_SIZE:
 		ret = get_stored_dump(0, NULL, 0);
@@ -602,7 +589,7 @@ static int coredump_flash_backend_cmd(enum coredump_cmd_id cmd_id,
 		backend_ctx.error = 0;
 		break;
 	case COREDUMP_CMD_VERIFY_STORED_DUMP:
-		ret = process_stored_dump(cb_calc_buf_checksum, NULL);
+		ret = process_stored_dump();
 		break;
 	case COREDUMP_CMD_ERASE_STORED_DUMP:
 		ret = erase_flash_partition();
