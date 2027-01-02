@@ -15,6 +15,7 @@
 
 #include <zephyr/kernel.h>
 #include <kernel_internal.h>
+#include <kthread.h>
 #include <inttypes.h>
 #include <zephyr/arch/exception.h>
 #include <zephyr/arch/common/exc_handle.h>
@@ -1225,6 +1226,18 @@ void z_arm_fault(uint32_t msp, uint32_t psp, uint32_t exc_return, _callee_saved_
 	}
 
 	z_arm_fatal_error(reason, &esf_copy);
+
+	if (!nested_exc && (_current != NULL) && is_thread_dummy(_current)) {
+		/* The fatal error aborted the thread this fault interrupted.
+		 * Drop what its exception entry left pending: the lazy FP
+		 * state, whose reserved area may be outside any stack, and
+		 * an SVC whose frame failed to stack.
+		 */
+#if defined(CONFIG_ARMV7_M_ARMV8_M_FP)
+		FPU->FPCCR &= ~FPU_FPCCR_LSPACT_Msk;
+#endif
+		SCB->SHCSR &= ~SCB_SHCSR_SVCALLPENDED_Msk;
+	}
 
 #if defined(CONFIG_USE_SWITCH)
 	/* The arch_switch implementation can expand the size of the
