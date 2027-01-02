@@ -668,7 +668,7 @@ static int mfd_rv3032_init(const struct device *dev)
                                                                                                    \
 	static struct mfd_rv3032_data mfd_rv3032_data##inst;                                       \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(inst, &mfd_rv3032_init, NULL, &mfd_rv3032_data##inst,                \
+	DEVICE_DT_INST_DEFINE(inst, mfd_rv3032_init, NULL, &mfd_rv3032_data##inst,                 \
 			      &mfd_rv3032_config##inst, POST_KERNEL,                               \
 			      CONFIG_MFD_MICROCRYSTAL_RV3032_INIT_PRIORITY, NULL);
 

@@ -347,7 +347,7 @@ static int ifx_autanalog_ctb_init(const struct device *dev)
 		.ctb_idx = CTB_IDX(n),                                                             \
 	};                                                                                         \
                                                                                                \
-	DEVICE_DT_INST_DEFINE(n, &ifx_autanalog_ctb_init, NULL, &ifx_autanalog_ctb_data_##n,       \
+	DEVICE_DT_INST_DEFINE(n, ifx_autanalog_ctb_init, NULL, &ifx_autanalog_ctb_data_##n,        \
 			      &ifx_autanalog_ctb_config_##n, POST_KERNEL,                          \
 			      CONFIG_MFD_INFINEON_AUTANALOG_CTB_INIT_PRIORITY, NULL);
 

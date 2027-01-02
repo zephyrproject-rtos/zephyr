@@ -697,7 +697,7 @@ int ifx_autanalog_init(void)
                                                                                                \
 	static struct ifx_autanalog_mfd_data ifx_autanalog_mfd_data_##n;                       \
                                                                                                \
-	DEVICE_DT_INST_DEFINE(n, &ifx_autanalog_mfd_init, NULL, &ifx_autanalog_mfd_data_##n,   \
+	DEVICE_DT_INST_DEFINE(n, ifx_autanalog_mfd_init, NULL, &ifx_autanalog_mfd_data_##n,    \
 			      &ifx_autanalog_mfd_config_##n, POST_KERNEL,                      \
 			      CONFIG_MFD_INFINEON_AUTANALOG_INIT_PRIORITY, NULL);              \
                                                                                                \

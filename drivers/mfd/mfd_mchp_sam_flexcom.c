@@ -38,7 +38,7 @@ static int sam_flexcomm_init(const struct device *dev)
 	};									\
 										\
 	DEVICE_DT_INST_DEFINE(n,						\
-			      &sam_flexcomm_init,				\
+			      sam_flexcomm_init,				\
 			      NULL,						\
 			      NULL,						\
 			      &sam_flexcomm_config_##n,				\

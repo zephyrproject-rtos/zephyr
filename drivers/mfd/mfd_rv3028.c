@@ -536,7 +536,7 @@ static int mfd_rv3028_init(const struct device *dev)
                                                                                                    \
 	static struct mfd_rv3028_data mfd_rv3028_data##inst;                                       \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(inst, &mfd_rv3028_init, NULL, &mfd_rv3028_data##inst,                \
+	DEVICE_DT_INST_DEFINE(inst, mfd_rv3028_init, NULL, &mfd_rv3028_data##inst,                 \
 			      &mfd_rv3028_config##inst, POST_KERNEL,                               \
 			      CONFIG_MFD_RV3028_INIT_PRIORITY, NULL);
 

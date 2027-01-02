@@ -155,7 +155,7 @@ static int ifx_autanalog_prb_init(const struct device *dev)
 		.parent = DEVICE_DT_GET(DT_INST_PARENT(n)),                                        \
 	};                                                                                         \
                                                                                                \
-	DEVICE_DT_INST_DEFINE(n, &ifx_autanalog_prb_init, NULL, &ifx_autanalog_prb_data_##n,       \
+	DEVICE_DT_INST_DEFINE(n, ifx_autanalog_prb_init, NULL, &ifx_autanalog_prb_data_##n,        \
 			      &ifx_autanalog_prb_config_##n, POST_KERNEL,                          \
 			      CONFIG_MFD_INFINEON_AUTANALOG_PRB_INIT_PRIORITY, NULL);
 

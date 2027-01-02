@@ -331,7 +331,7 @@ static int ifx_autanalog_ptcomp_init(const struct device *dev)
 		.parent = DEVICE_DT_GET(DT_INST_PARENT(n)),                                        \
 	};                                                                                         \
                                                                                                \
-	DEVICE_DT_INST_DEFINE(n, &ifx_autanalog_ptcomp_init, NULL, &ifx_autanalog_ptcomp_data_##n, \
+	DEVICE_DT_INST_DEFINE(n, ifx_autanalog_ptcomp_init, NULL, &ifx_autanalog_ptcomp_data_##n,  \
 			      &ifx_autanalog_ptcomp_config_##n, POST_KERNEL,                       \
 			      CONFIG_MFD_INFINEON_AUTANALOG_PTCOMP_INIT_PRIORITY, NULL);
 
