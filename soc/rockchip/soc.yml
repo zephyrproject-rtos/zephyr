@@ -8,6 +8,9 @@ family:
         socs:
           - name: rk3588s
           - name: rk3566
+          - name: rk3506
+            cpuclusters:
+              - name: a7
           - name: rk3568
           - name: rk3588
       - name: rv1106
