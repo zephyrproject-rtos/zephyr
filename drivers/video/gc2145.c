@@ -9,11 +9,13 @@
 #include <zephyr/kernel.h>
 #include <zephyr/device.h>
 
+#include <zephyr/drivers/clock_control.h>
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/drivers/i2c.h>
 #include <zephyr/drivers/video.h>
 #include <zephyr/dt-bindings/video/video-interfaces.h>
 #include <zephyr/logging/log.h>
+#include <zephyr/sys/util.h>
 #include <zephyr/video/video.h>
 
 #include "video_common.h"
@@ -39,6 +41,8 @@ LOG_MODULE_REGISTER(video_gc2145, CONFIG_VIDEO_LOG_LEVEL);
 #define GC2145_REG_BYPASS_MODE          0x89
 #define GC2145_REG_BYPASS_MODE_SWITCH   BIT(5)
 #define GC2145_REG_CHIP_ID		GC2145_REG16_BE(0xF0)
+#define GC2145_REG_CLK_DIV_MODE		GC2145_REG8(0xFA)
+#define GC2145_REG_CLK_DIV_MODE_DIV	GENMASK(7, 4)
 #define GC2145_REG_RESET                0xFE
 #define GC2145_REG_SW_RESET             0x80
 #define GC2145_REG_RESET_P0_REGS        0x00
@@ -58,6 +62,21 @@ LOG_MODULE_REGISTER(video_gc2145, CONFIG_VIDEO_LOG_LEVEL);
 #define GC2145_REG_SUBSAMPLE		GC2145_REG8(0x99)
 #define GC2145_REG_SUBSAMPLE_MODE       GC2145_REG8(0x9A)
 #define GC2145_SUBSAMPLE_MODE_SMOOTH    0x0E
+
+/*
+ * Sensor clock set by default_regs: PLL_mode2 (0xf8) multiplies the input clock
+ * by 6 and PLL_mode1 (0xf7) divides the result by 2. clk_div_mode (0xfa) divides
+ * the sensor clock further, which scales the pixel clock and the frame interval
+ * by the same factor.
+ */
+#define GC2145_PLL_MULT			6
+#define GC2145_PLL_DIV			2
+#define GC2145_CLK_DIV_MAX		16
+
+/* Horizontal blanking, vertical blanking and Sh_delay set by default_regs */
+#define GC2145_HBLANK			0x011C
+#define GC2145_VBLANK			0x0032
+#define GC2145_SH_DELAY			0x001D
 
 /* MIPI-CSI registers - on page 3 */
 #define GC2145_REG_DPHY_MODE1		0x01
@@ -756,7 +775,14 @@ struct gc2145_config {
 #if DT_ANY_INST_HAS_PROP_STATUS_OKAY(reset_gpios)
 	struct gpio_dt_spec reset_gpio;
 #endif
+#if DT_ANY_INST_HAS_PROP_STATUS_OKAY(clocks)
+	const struct device *clock_dev;
+	clock_control_subsys_t clock_subsys;
+#endif
 	int bus_type;
+	/* Pixel clocks the board allows on the parallel bus, from link-frequencies */
+	const uint32_t *link_freqs;
+	size_t link_freq_count;
 };
 
 enum gc2145_ctrl_idx {
@@ -772,7 +798,13 @@ struct gc2145_data {
 	struct video_rect crop;
 	uint16_t format_width;
 	uint16_t format_height;
+	uint32_t mclk_freq;
+	/* Pixel clocks of the allowed clock dividers, slowest divider first */
+	int64_t link_freqs[GC2145_CLK_DIV_MAX];
+	uint8_t clk_divs[GC2145_CLK_DIV_MAX];
+	uint8_t clk_div_count;
 	uint8_t ratio;
+	uint8_t clk_div;
 };
 
 #define GC2145_VIDEO_FORMAT_CAP_HL(width_l, width_h, height_l, height_h, format, step_w, step_h) \
@@ -1192,6 +1224,179 @@ static int gc2145_get_fmt(const struct device *dev, struct video_format *fmt)
 	return 0;
 }
 
+/* On the parallel bus with a known input clock the link frequency is the pixel clock */
+static bool gc2145_link_freq_is_pclk(const struct device *dev)
+{
+	const struct gc2145_config *cfg = dev->config;
+	struct gc2145_data *drv_data = dev->data;
+
+	return cfg->bus_type == VIDEO_BUS_TYPE_PARALLEL && drv_data->mclk_freq != 0U;
+}
+
+/* The clock divider at index idx of the allowed ones, the link frequency control follows it */
+static int gc2145_set_clk_div(const struct device *dev, uint8_t idx)
+{
+	const struct gc2145_config *cfg = dev->config;
+	struct gc2145_data *drv_data = dev->data;
+	uint8_t clk_div = drv_data->clk_divs[idx];
+	int ret;
+
+	ret = video_write_cci_reg(&cfg->i2c, GC2145_REG_CLK_DIV_MODE,
+				  FIELD_PREP(GC2145_REG_CLK_DIV_MODE_DIV, clk_div - 1U));
+	if (ret < 0) {
+		return ret;
+	}
+
+	drv_data->clk_div = clk_div;
+	if (gc2145_link_freq_is_pclk(dev)) {
+		drv_data->ctrls[GC2145_CTRL_LINKFREQ].val = idx;
+	}
+
+	return 0;
+}
+
+/*
+ * On the parallel bus the link frequency is the pixel clock, MCLK * 3 divided
+ * by the clock divider. The link-frequencies of the endpoint list the pixel
+ * clocks the board allows: only the dividers producing one of them are used.
+ * Without the property every divider is allowed.
+ */
+static int gc2145_init_clk_divs(const struct device *dev)
+{
+	const struct gc2145_config *cfg = dev->config;
+	struct gc2145_data *drv_data = dev->data;
+	uint32_t pclk = drv_data->mclk_freq * GC2145_PLL_MULT / GC2145_PLL_DIV;
+
+	drv_data->clk_div_count = 0U;
+
+	if (cfg->link_freq_count == 0U) {
+		for (uint8_t clk_div = 1U; clk_div <= GC2145_CLK_DIV_MAX; clk_div++) {
+			drv_data->clk_divs[drv_data->clk_div_count] = clk_div;
+			drv_data->link_freqs[drv_data->clk_div_count] =
+				(int64_t)pclk / (int64_t)clk_div;
+			drv_data->clk_div_count++;
+		}
+
+		return 0;
+	}
+
+	for (size_t i = 0; i < cfg->link_freq_count; i++) {
+		uint32_t freq = cfg->link_freqs[i];
+		uint32_t clk_div = freq > 0U ? pclk / freq : 0U;
+
+		if (clk_div == 0U || clk_div > GC2145_CLK_DIV_MAX || clk_div * freq != pclk) {
+			LOG_ERR("No clock divider gives a %u Hz pixel clock from %u Hz", freq,
+				drv_data->mclk_freq);
+			return -EINVAL;
+		}
+
+		drv_data->clk_divs[drv_data->clk_div_count] = (uint8_t)clk_div;
+		drv_data->link_freqs[drv_data->clk_div_count] = (int64_t)freq;
+		drv_data->clk_div_count++;
+	}
+
+	return 0;
+}
+
+/*
+ * Frame time in pixel clock cycles for the readout window programmed by
+ * gc2145_set_resolution(): VB + win_height rows of Hb + Sh_delay + win_width
+ * + 4 pixels (datasheet section 7.1.1), each pixel taking two cycles on the
+ * 8-bit bus.
+ */
+static uint32_t gc2145_frame_cycles(uint32_t width, uint32_t height)
+{
+	uint32_t ratio = CLAMP(MIN(RESOLUTION_UXGA_W / width, RESOLUTION_UXGA_H / height), 1, 3);
+	uint32_t win_width = width * ratio + 16;
+	uint32_t win_height = height * ratio + 8;
+
+	return 2 * (GC2145_HBLANK + GC2145_SH_DELAY + win_width + 4) *
+	       (win_height + GC2145_VBLANK);
+}
+
+static void gc2145_frmival_of(const struct gc2145_data *drv_data, uint32_t width, uint32_t height,
+			      uint8_t clk_div, struct video_frmival *frmival)
+{
+	frmival->numerator = clk_div * gc2145_frame_cycles(width, height);
+	frmival->denominator = drv_data->mclk_freq * GC2145_PLL_MULT / GC2145_PLL_DIV;
+}
+
+static int gc2145_enum_frmival(const struct device *dev, struct video_frmival_enum *fie)
+{
+	struct gc2145_data *drv_data = dev->data;
+	size_t idx;
+
+	if (!gc2145_link_freq_is_pclk(dev)) {
+		return -ENOTSUP;
+	}
+
+	if (fie->format == NULL || video_format_caps_index(fmts, fie->format, &idx) < 0 ||
+	    fie->index >= drv_data->clk_div_count) {
+		return -EINVAL;
+	}
+
+	fie->type = VIDEO_FRMIVAL_TYPE_DISCRETE;
+	gc2145_frmival_of(drv_data, fie->format->width, fie->format->height,
+			  drv_data->clk_divs[fie->index], &fie->discrete);
+
+	return 0;
+}
+
+/* Cropping keeps the readout window of the format, so that one sets the timing */
+static int gc2145_get_frmival(const struct device *dev, struct video_frmival *frmival)
+{
+	struct gc2145_data *drv_data = dev->data;
+
+	if (!gc2145_link_freq_is_pclk(dev)) {
+		return -ENOTSUP;
+	}
+
+	gc2145_frmival_of(drv_data, drv_data->format_width, drv_data->format_height,
+			  drv_data->clk_div, frmival);
+
+	return 0;
+}
+
+static int gc2145_set_frmival(const struct device *dev, struct video_frmival *frmival)
+{
+	struct gc2145_data *drv_data = dev->data;
+	struct video_frmival unit;
+	uint64_t target;
+	uint64_t step;
+	uint8_t best = 0U;
+	int ret;
+
+	if (!gc2145_link_freq_is_pclk(dev)) {
+		return -ENOTSUP;
+	}
+
+	if (frmival->denominator == 0U) {
+		return -EINVAL;
+	}
+
+	/* The interval is a multiple of the one at clk_div 1: take the closest allowed divider */
+	gc2145_frmival_of(drv_data, drv_data->format_width, drv_data->format_height, 1U, &unit);
+	target = (uint64_t)frmival->numerator * unit.denominator;
+	step = (uint64_t)frmival->denominator * unit.numerator;
+
+	for (uint8_t i = 1U; i < drv_data->clk_div_count; i++) {
+		uint64_t cur = drv_data->clk_divs[i] * step;
+		uint64_t cur_best = drv_data->clk_divs[best] * step;
+
+		if ((cur > target ? cur - target : target - cur) <
+		    (cur_best > target ? cur_best - target : target - cur_best)) {
+			best = i;
+		}
+	}
+
+	ret = gc2145_set_clk_div(dev, best);
+	if (ret < 0) {
+		return ret;
+	}
+
+	return gc2145_get_frmival(dev, frmival);
+}
+
 static int gc2145_set_stream_dvp(const struct device *dev, bool enable)
 {
 	const struct gc2145_config *cfg = dev->config;
@@ -1305,11 +1510,21 @@ static DEVICE_API(video, gc2145_driver_api) = {
 	.set_ctrl = gc2145_set_ctrl,
 	.set_selection = gc2145_set_selection,
 	.get_selection = gc2145_get_selection,
+	.set_frmival = gc2145_set_frmival,
+	.get_frmival = gc2145_get_frmival,
+	.enum_frmival = gc2145_enum_frmival,
 };
 
 static int gc2145_init_controls(const struct device *dev)
 {
 	struct gc2145_data *drv_data = dev->data;
+	struct video_ctrl *linkfreq = &drv_data->ctrls[GC2145_CTRL_LINKFREQ];
+
+	/* On the parallel bus the control reports the pixel clock of the divider in use */
+	if (gc2145_link_freq_is_pclk(dev)) {
+		linkfreq->range = (struct video_ctrl_range){.max = drv_data->clk_div_count - 1};
+		linkfreq->int_menu = drv_data->link_freqs;
+	}
 
 	return video_register_ctrls(drv_data->ctrls, ARRAY_SIZE(drv_data->ctrls), dev);
 }
@@ -1324,13 +1539,35 @@ static int gc2145_init(const struct device *dev)
 	};
 	int ret;
 	const struct gc2145_config *cfg = dev->config;
+	struct gc2145_data *drv_data = dev->data;
 	(void) cfg;
+	(void) drv_data;
 
 	if (!i2c_is_ready_dt(&cfg->i2c)) {
 		LOG_ERR("Bus device is not ready");
 		return -ENODEV;
 	}
 
+#if DT_ANY_INST_HAS_PROP_STATUS_OKAY(clocks)
+	if (cfg->clock_dev != NULL) {
+		if (!device_is_ready(cfg->clock_dev)) {
+			LOG_ERR("%s: device %s is not ready", dev->name, cfg->clock_dev->name);
+			return -ENODEV;
+		}
+
+		ret = clock_control_on(cfg->clock_dev, cfg->clock_subsys);
+		if (ret < 0) {
+			LOG_ERR("Failed to enable the input clock (%d)", ret);
+			return ret;
+		}
+
+		ret = clock_control_get_rate(cfg->clock_dev, cfg->clock_subsys,
+					     &drv_data->mclk_freq);
+		if (ret < 0) {
+			drv_data->mclk_freq = 0U;
+		}
+	}
+#endif
 #if DT_ANY_INST_HAS_PROP_STATUS_OKAY(pwdn_gpios)
 	if (cfg->pwdn_gpio.port != NULL) {
 		if (!gpio_is_ready_dt(&cfg->pwdn_gpio)) {
@@ -1377,6 +1614,16 @@ static int gc2145_init(const struct device *dev)
 		return ret;
 	}
 
+	ret = gc2145_init_clk_divs(dev);
+	if (ret < 0) {
+		return ret;
+	}
+
+	ret = gc2145_set_clk_div(dev, 0U);
+	if (ret < 0) {
+		return ret;
+	}
+
 	ret = gc2145_set_fmt(dev, &fmt);
 	if (ret) {
 		LOG_ERR("Unable to configure default format");
@@ -1398,7 +1645,21 @@ static int gc2145_init(const struct device *dev)
 #define GC2145_GET_PWDN_GPIO(n)
 #endif
 
+#if DT_ANY_INST_HAS_PROP_STATUS_OKAY(clocks)
+#define GC2145_GET_CLOCK(n)									\
+	.clock_dev = DEVICE_DT_GET_OR_NULL(DT_INST_CLOCKS_CTLR(n)),				\
+	.clock_subsys = (clock_control_subsys_t)DT_INST_PHA_OR(n, clocks, id, 0),
+#else
+#define GC2145_GET_CLOCK(n)
+#endif
+
+#define GC2145_ENDPOINT(n) DT_INST_ENDPOINT_BY_ID(n, 0, 0)
+
 #define GC2145_INIT(n)										\
+	BUILD_ASSERT(DT_PROP_LEN_OR(GC2145_ENDPOINT(n), link_frequencies, 0) <=			\
+		     GC2145_CLK_DIV_MAX, "gc2145 supports at most 16 link-frequencies");	\
+	static const uint32_t gc2145_link_freqs_##n[] =						\
+		DT_PROP_OR(GC2145_ENDPOINT(n), link_frequencies, {0});				\
 	static struct gc2145_data gc2145_data_##n = {						\
 		.ctrls = {									\
 			[GC2145_CTRL_HFLIP] = {.id = VIDEO_CID_HFLIP},				\
@@ -1416,8 +1677,13 @@ static int gc2145_init(const struct device *dev)
 		.i2c = I2C_DT_SPEC_INST_GET(n),							\
 		GC2145_GET_PWDN_GPIO(n)								\
 		GC2145_GET_RESET_GPIO(n)							\
-		.bus_type = DT_PROP_OR(DT_INST_ENDPOINT_BY_ID(n, 0, 0), bus_type,		\
-				       VIDEO_BUS_TYPE_PARALLEL),				\
+		.bus_type = DT_PROP_OR(GC2145_ENDPOINT(n), bus_type, VIDEO_BUS_TYPE_PARALLEL),	\
+		.link_freqs = gc2145_link_freqs_##n,						\
+		.link_freq_count =								\
+			DT_PROP_OR(GC2145_ENDPOINT(n), bus_type, VIDEO_BUS_TYPE_PARALLEL) ==	\
+			VIDEO_BUS_TYPE_PARALLEL ?						\
+			DT_PROP_LEN_OR(GC2145_ENDPOINT(n), link_frequencies, 0) : 0,		\
+		GC2145_GET_CLOCK(n)								\
 	};											\
 												\
 	DEVICE_DT_INST_DEFINE(n, gc2145_init, NULL, &gc2145_data_##n, &gc2145_cfg_##n,		\

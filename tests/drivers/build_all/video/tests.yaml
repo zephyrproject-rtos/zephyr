@@ -63,6 +63,9 @@ tests:
       - esp32p4x_function_ev_board/esp32p4/hpcore
     extra_args:
       - SHIELD=espressif_sc2336_cam_module
+  drivers.video.esp32_i2s_cam.build:
+    platform_allow:
+      - esp32_cam/esp32/procpu
   drivers.video.stm32_dcmipp.build:
     platform_allow:
       - stm32n6570_dk/stm32n657xx/sb
