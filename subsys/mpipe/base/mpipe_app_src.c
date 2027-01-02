@@ -12,6 +12,7 @@
 #include <zephyr/net_buf.h>
 
 #include <zephyr/mpipe/mpipe_pad.h>
+#include <zephyr/mpipe/mpipe_pipeline.h>
 #include <zephyr/mpipe/mpipe_structure.h>
 #include <zephyr/mpipe/base/mpipe_app_src.h>
 
@@ -50,7 +51,7 @@ int mpipe_app_src_alloc(struct mpipe_app_src *app_src, uint32_t size, k_timeout_
 	meta = mpipe_buffer_get_meta(nb);
 	meta->pool = &app_src->pool;
 	meta->bytes_used = 0;
-	meta->timestamp = 0;
+	meta->pts = 0;
 	meta->driver_buf = NULL;
 	meta->priv = NULL;
 	nb->len = 0;
@@ -75,7 +76,7 @@ int mpipe_app_src_push_buf(struct mpipe_app_src *app_src, struct net_buf *buf, u
 	buf->len = size;
 	meta = mpipe_buffer_get_meta(buf);
 	meta->bytes_used = size;
-	meta->timestamp = 0;
+	meta->pts = mpipe_element_running_time(&app_src->src.element);
 
 	if (k_msgq_put(&app_src->msgq, &buf, timeout) != 0) {
 		return -EAGAIN;
@@ -157,12 +158,28 @@ static int mpipe_app_src_pool_release(struct mpipe_buffer_pool *pool, struct net
 
 	if (meta != NULL) {
 		meta->bytes_used = 0;
-		meta->timestamp = 0;
+		meta->pts = 0;
 		meta->driver_buf = NULL;
 		meta->priv = NULL;
 	}
 
 	buf->len = 0;
+
+	return 0;
+}
+
+/*
+ * The pipeline stops this pool and then joins its thread. If the thread is
+ * blocked in acquire_buffer() on an empty queue, the flush sentinel makes
+ * that call return -EPIPE.
+ */
+static int mpipe_app_src_pool_stop(struct mpipe_buffer_pool *pool)
+{
+	struct mpipe_app_src *app_src = CONTAINER_OF(pool, struct mpipe_app_src, pool);
+	void *flush_ptr = &flush_sentinel;
+
+	/* A full queue needs no sentinel: the thread is not waiting on it */
+	(void)k_msgq_put(&app_src->msgq, &flush_ptr, K_NO_WAIT);
 
 	return 0;
 }
@@ -231,7 +248,6 @@ static int mpipe_app_src_change_state(struct mpipe_element *element,
 				      enum mpipe_state_change transition)
 {
 	struct mpipe_app_src *app_src = (struct mpipe_app_src *)element;
-	void *flush_ptr = &flush_sentinel;
 
 	switch (transition) {
 	case MPIPE_STATE_CHANGE_READY_TO_PAUSED:
@@ -239,15 +255,8 @@ static int mpipe_app_src_change_state(struct mpipe_element *element,
 		mpipe_app_src_drain(app_src);
 		break;
 	case MPIPE_STATE_CHANGE_PAUSED_TO_READY:
-		/*
-		 * Unblock the pipeline thread if it waits on an empty queue,
-		 * so the join that follows this transition can complete. The
-		 * drain first frees a slot for the sentinel; if the thread
-		 * consumes a buffer concurrently, the raised flushing gates
-		 * make it drop the push.
-		 */
+		/* The pipeline thread is joined by now: free what it did not take */
 		mpipe_app_src_drain(app_src);
-		(void)k_msgq_put(&app_src->msgq, &flush_ptr, K_NO_WAIT);
 		break;
 	default:
 		break;
@@ -291,6 +300,7 @@ int mpipe_app_src_init(struct mpipe_app_src *app_src, uint8_t id)
 	(void)mpipe_buffer_pool_set_req_config(&app_src->pool, &pool_req);
 	app_src->pool.acquire_buffer = mpipe_app_src_pool_acquire;
 	app_src->pool.release_buffer = mpipe_app_src_pool_release;
+	app_src->pool.stop = mpipe_app_src_pool_stop;
 
 	app_src->src.pool = &app_src->pool;
 

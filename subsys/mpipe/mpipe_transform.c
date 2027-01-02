@@ -82,7 +82,7 @@ static int mpipe_transform_enum_caps(struct mpipe_transform *self,
 	}
 
 	/* The search ends on -ENOENT, so one that is never reported would run forever */
-	LOG_ERR("element id = %u: transform_caps never reported the end of its transformations",
+	LOG_ERR("Element %u: transform_caps never reported the end of its transformations",
 		self->element.object.id);
 
 	return -ENOENT;
@@ -100,19 +100,23 @@ static int mpipe_transform_narrow_to_candidate(struct mpipe_transform *self,
 
 	for (uint32_t index = 0;; index++) {
 		ret = mpipe_transform_enum_caps(self, this_pad->direction, answer, &index, &back);
-		if (ret != 0) {
+		if (ret == -ENOENT) {
 			return -ENODATA;
+		}
+
+		if (ret != 0) {
+			return ret;
 		}
 
 		/* Narrow by the candidate this attempt started from */
 		ret = mpipe_structure_intersect(&back, candidate, out);
-		if (ret == 0) {
-			return 0;
+		if (ret == 0 || ret == -ENOSPC) {
+			return ret;
 		}
 	}
 }
 
-/* Offer one transformation to the peer; -ENODATA says try the next one */
+/* Offer one transformation to the peer; -ENODATA says try the next one, the rest is an error */
 static int mpipe_transform_offer(struct mpipe_transform *self, struct mpipe_pad *this_pad,
 				 struct mpipe_pad *other_pad,
 				 const struct mpipe_structure *candidate,
@@ -121,18 +125,20 @@ static int mpipe_transform_offer(struct mpipe_transform *self, struct mpipe_pad 
 {
 	int ret;
 
+	if (other_pad->peer == NULL) {
+		return -ENOTCONN;
+	}
+
 	/* Query the peer pad with the transformed caps */
 	*query->caps = *transformed;
 
 	ret = mpipe_pad_query(other_pad->peer, query);
-	if (ret < 0) {
-		LOG_DBG("element id = %u: peer refused the transformed caps",
-			self->element.object.id);
-		return -ENODATA;
+	if (ret == -ENODATA) {
+		LOG_DBG("Element %u: peer refused the transformed caps", self->element.object.id);
 	}
 
-	if (mpipe_structure_is_empty(query->caps)) {
-		return -ENODATA;
+	if (ret != 0) {
+		return ret;
 	}
 
 	ret = mpipe_transform_narrow_to_candidate(self, this_pad, query->caps, candidate, out);
@@ -239,15 +245,18 @@ static int mpipe_transform_query(struct mpipe_pad *pad, struct mpipe_dispatch *q
 	switch (query->type) {
 	case MPIPE_DISPATCH_CAPS:
 		return mpipe_transform_query_caps(self, pad->direction, query);
-	case MPIPE_DISPATCH_BUFFER_POOL:
+	case MPIPE_DISPATCH_BUFFER_POOL: {
 		struct mpipe_dispatch peer_query = {
 			.type = MPIPE_DISPATCH_BUFFER_POOL,
 			.caps = &self->src_pad.caps,
 		};
 
-		/* Query the downstream */
+		if (self->src_pad.peer == NULL) {
+			return -ENOTCONN;
+		}
+
 		ret = mpipe_pad_query(self->src_pad.peer, &peer_query);
-		if (ret < 0) {
+		if (ret != 0) {
 			return ret;
 		}
 
@@ -261,15 +270,23 @@ static int mpipe_transform_query(struct mpipe_pad *pad, struct mpipe_dispatch *q
 
 		/* Configure/start the output buffer pool */
 		if (self->mode == MPIPE_TRANSFORM_MODE_NORMAL) {
+			if (self->out_pool == NULL) {
+				LOG_ERR("Element %u: no output buffer pool",
+					self->element.object.id);
+				return -EINVAL;
+			}
+
 			ret = mpipe_buffer_pool_configure(self->out_pool, &self->src_pad.caps);
-			if (ret != 0 && ret != -ENOSYS) {
-				LOG_ERR("Failed to configure output transform buffer pool");
+			if (ret != 0) {
+				LOG_ERR("Element %u: failed to configure the output pool (%d)",
+					self->element.object.id, ret);
 				return ret;
 			}
 
 			ret = mpipe_buffer_pool_start(self->out_pool);
-			if (ret != 0 && ret != -ENOSYS) {
-				LOG_ERR("Failed to start output transform buffer pool");
+			if (ret != 0) {
+				LOG_ERR("Element %u: failed to start the output pool (%d)",
+					self->element.object.id, ret);
 				return ret;
 			}
 		}
@@ -280,6 +297,7 @@ static int mpipe_transform_query(struct mpipe_pad *pad, struct mpipe_dispatch *q
 		}
 
 		return 0;
+	}
 	default:
 		return -ENOTSUP;
 	}
@@ -324,6 +342,8 @@ static int mpipe_transform_event(struct mpipe_pad *pad, struct mpipe_dispatch *e
 	case MPIPE_DISPATCH_EOS:
 		LOG_DBG("MPIPE_DISPATCH_EOS");
 		return mpipe_pad_send_event_default(pad, event);
+	case MPIPE_DISPATCH_FLUSH_START:
+		return mpipe_pad_send_event_default(pad, event);
 	case MPIPE_DISPATCH_CAPS:
 		LOG_DBG("MPIPE_DISPATCH_CAPS");
 		struct mpipe_transform *transform = (struct mpipe_transform *)pad->object.container;
@@ -333,6 +353,9 @@ static int mpipe_transform_event(struct mpipe_pad *pad, struct mpipe_dispatch *e
 
 		other_pad = (pad->direction == MPIPE_PAD_SINK) ? &transform->src_pad
 							       : &transform->sink_pad;
+		if (other_pad->peer == NULL) {
+			return -ENOTCONN;
+		}
 
 		/* A caps event carries a fixed format; none means the source could not fixate */
 		if (event->caps == NULL || mpipe_structure_is_any(event->caps)) {

@@ -47,6 +47,9 @@ struct mpipe_transform_api_fixture {
 	uint32_t accept;
 	/* What it replies with, 0 to echo what it was offered */
 	uint32_t answer;
+	/* A source-side capability at which the peer fails, and the error it returns */
+	uint32_t fail_at;
+	int fail_with;
 
 	/* Every capability the peer was offered, in order */
 	uint32_t offered[8];
@@ -155,6 +158,10 @@ static int fake_peer_query(struct mpipe_pad *pad, struct mpipe_dispatch *query)
 		test_state.offered[test_state.offered_len] = offered;
 	}
 	test_state.offered_len++;
+
+	if (test_state.fail_with != 0 && offered == test_state.fail_at) {
+		return test_state.fail_with;
+	}
 
 	if (offered != test_state.accept) {
 		return -ENODATA;
@@ -265,6 +272,29 @@ ZTEST_F(mpipe_transform_api, test_a_refused_negotiation_leaves_the_pads_alone)
 
 	zassert_true(mpipe_structure_is_any(&fixture->transform.src_pad.caps),
 		     "a refused negotiation left a capability on the source pad");
+}
+
+/*
+ * Only -ENODATA is a refusal. A peer that fails for another reason ends the
+ * negotiation with that error: the mappings after it are not offered, although
+ * the peer would have taken the next one.
+ */
+ZTEST_F(mpipe_transform_api, test_a_peer_error_ends_the_negotiation)
+{
+	struct mpipe_structure caps;
+
+	use_two_candidate_maps(fixture);
+	fixture->accept = CAP_Y;
+	fixture->fail_at = CAP_X;
+	fixture->fail_with = -EIO;
+
+	zassert_ok(mpipe_structure_init_any(&caps), "filter init failed");
+	zassert_equal(query_sink(&caps), -EIO, "the error of the peer was not reported");
+
+	zassert_equal(fixture->offered_len, 1, "the peer saw %zu offers, expected 1",
+		      fixture->offered_len);
+	zassert_true(mpipe_structure_is_any(&fixture->transform.src_pad.caps),
+		     "a failed negotiation left a capability on the source pad");
 }
 
 /*
