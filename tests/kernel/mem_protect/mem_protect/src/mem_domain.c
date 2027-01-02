@@ -633,6 +633,112 @@ ZTEST(mem_protect_domain, test_mem_part_overlap_after_remove)
 	zassert_not_equal(ret, 0, "should fail to add memory partition");
 }
 
+#ifdef CONFIG_SMP
+static atomic_t racer_ready[2];
+static int racer_ret[2];
+static K_SEM_DEFINE(racer_start_sem, 0, 2);
+static K_SEM_DEFINE(racer_done_sem, 0, 2);
+
+/* Add ro_part to test_domain at the same time as the other racer. */
+static void racer_entry(void *p1, void *p2, void *p3)
+{
+	int id = POINTER_TO_INT(p1);
+
+	while (true) {
+		k_sem_take(&racer_start_sem, K_FOREVER);
+
+		atomic_set(&racer_ready[id], 1);
+		while (atomic_get(&racer_ready[1 - id]) == 0) {
+			/* Line up with the other racer to enter the call together */
+		}
+
+		racer_ret[id] = k_mem_domain_add_partition(&test_domain, &ro_part);
+		k_sem_give(&racer_done_sem);
+	}
+}
+
+/**
+ * @brief Test overlap detection when a partition is added from two CPUs
+ *
+ * @details
+ * The overlap check and the update of the domain have to be one step. If
+ * they are not, two threads that add the same partition at the same time
+ * can both pass the check, and the domain ends up with the partition twice.
+ *
+ * Test steps:
+ * - Remove ro_part and the ztest partition from the domain, so that it has
+ *   two free slots.
+ * - Let two threads on different CPUs add ro_part at the same time, many
+ *   times over, removing it after each round.
+ * - Put both partitions back.
+ *
+ * Expected result:
+ * - In every round one thread adds the partition and the other one gets
+ *   -EINVAL.
+ *
+ * @ingroup kernel_memprotect_tests
+ *
+ * @see k_mem_domain_add_partition()
+ */
+ZTEST(mem_protect_domain, test_mem_part_add_concurrent)
+{
+	static K_THREAD_STACK_DEFINE(racer_stack, KOBJECT_STACK_SIZE);
+	static struct k_thread racer_thread;
+	const int rounds = 200;
+	int bad_rounds = 0;
+
+	if (arch_num_cpus() < 2U) {
+		ztest_test_skip();
+	}
+
+	set_fault_valid(false);
+
+	zassert_equal(k_mem_domain_remove_partition(&test_domain, &ro_part), 0,
+		      "failed to remove memory partition");
+	zassert_equal(k_mem_domain_remove_partition(&test_domain, &ztest_mem_partition), 0,
+		      "failed to remove memory partition");
+
+	k_thread_create(&child_thread, child_stack, K_THREAD_STACK_SIZEOF(child_stack), racer_entry,
+			INT_TO_POINTER(0), NULL, NULL, K_PRIO_PREEMPT(1), 0, K_NO_WAIT);
+	k_thread_create(&racer_thread, racer_stack, K_THREAD_STACK_SIZEOF(racer_stack), racer_entry,
+			INT_TO_POINTER(1), NULL, NULL, K_PRIO_PREEMPT(1), 0, K_NO_WAIT);
+
+	for (int i = 0; i < rounds; i++) {
+		atomic_clear(&racer_ready[0]);
+		atomic_clear(&racer_ready[1]);
+		k_sem_give(&racer_start_sem);
+		k_sem_give(&racer_start_sem);
+		k_sem_take(&racer_done_sem, K_FOREVER);
+		k_sem_take(&racer_done_sem, K_FOREVER);
+
+		if (!(((racer_ret[0] == 0) && (racer_ret[1] == -EINVAL)) ||
+		      ((racer_ret[0] == -EINVAL) && (racer_ret[1] == 0)))) {
+			bad_rounds++;
+		}
+
+		while (k_mem_domain_remove_partition(&test_domain, &ro_part) == 0) {
+			/* Remove every copy a failed round left behind */
+		}
+	}
+
+	k_thread_abort(&child_thread);
+	k_thread_abort(&racer_thread);
+
+	zassert_equal(k_mem_domain_add_partition(&test_domain, &ro_part), 0,
+		      "failed to add memory partition");
+	zassert_equal(k_mem_domain_add_partition(&test_domain, &ztest_mem_partition), 0,
+		      "failed to add memory partition");
+
+	zassert_equal(bad_rounds, 0, "the same partition was added twice in %d of %d rounds",
+		      bad_rounds, rounds);
+}
+#else
+ZTEST(mem_protect_domain, test_mem_part_add_concurrent)
+{
+	ztest_test_skip();
+}
+#endif /* CONFIG_SMP */
+
 extern struct k_spinlock z_mem_domain_lock;
 
 static struct k_mem_domain test_domain_fail;
@@ -907,6 +1013,53 @@ ZTEST(mem_protect_domain, test_mem_part_remove_error_zerosize)
 	zassert_not_equal(
 		k_mem_domain_remove_partition(&test_domain, no_parts),
 		0, "should fail to remove memory partition");
+}
+
+/**
+ * @brief Test that a zero sized partition does not match a free slot
+ *
+ * @details
+ * A free slot of a domain has a size of zero and keeps the start address of
+ * the partition it held. Removing a zero sized partition with that start
+ * address must not take the free slot for a match.
+ *
+ * Test steps:
+ * - Remove ro_part from the domain, which leaves a free slot.
+ * - Try to remove a zero sized partition that starts where ro_part does.
+ * - Add ro_part back.
+ *
+ * Expected result:
+ * - The second removal returns -ENOENT and leaves the number of partitions
+ *   of the domain unchanged.
+ *
+ * @ingroup kernel_memprotect_tests
+ *
+ * @see k_mem_domain_remove_partition()
+ */
+ZTEST(mem_protect_domain, test_mem_part_remove_zerosize_free_slot)
+{
+	struct k_mem_partition zerosize_part = {
+		.start = ro_part.start,
+		.size = 0U,
+		.attr = ro_part.attr,
+	};
+	uint8_t num_partitions;
+	int ret;
+
+	set_fault_valid(false);
+
+	zassert_equal(k_mem_domain_remove_partition(&test_domain, &ro_part), 0,
+		      "failed to remove memory partition");
+
+	num_partitions = test_domain.num_partitions;
+	ret = k_mem_domain_remove_partition(&test_domain, &zerosize_part);
+	num_partitions -= test_domain.num_partitions;
+
+	zassert_equal(k_mem_domain_add_partition(&test_domain, &ro_part), 0,
+		      "failed to add memory partition");
+
+	zassert_equal(ret, -ENOENT, "removing a zero sized partition returned %d", ret);
+	zassert_equal(num_partitions, 0U, "failed removal changed the number of partitions");
 }
 
 ZTEST_SUITE(mem_protect_domain, NULL, test_mem_domain_setup, NULL,
