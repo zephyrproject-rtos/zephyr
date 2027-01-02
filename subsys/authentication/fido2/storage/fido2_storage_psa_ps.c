@@ -19,9 +19,9 @@ LOG_MODULE_DECLARE(fido2, CONFIG_FIDO2_LOG_LEVEL);
 #define FIDO2_PS_UID_PIN_HASH        (FIDO2_PS_UID_BASE + 0x01U)
 #define FIDO2_PS_UID_CREDENTIAL_BASE (FIDO2_PS_UID_BASE + 0x100U)
 
-#if defined(CONFIG_SECURE_STORAGE_PS_IMPLEMENTATION_ITS)
-BUILD_ASSERT(CONFIG_SECURE_STORAGE_ITS_MAX_DATA_SIZE >= sizeof(struct fido2_credential),
-	     "FIDO2 credential exceeds ITS max data size");
+#if defined(CONFIG_SECURE_STORAGE)
+BUILD_ASSERT(CONFIG_SECURE_STORAGE_PS_MAX_DATA_SIZE >= sizeof(struct fido2_credential),
+	     "FIDO2 credential exceeds PS max data size");
 #endif
 
 static int ps_save_one(psa_storage_uid_t uid, const void *data, size_t len)

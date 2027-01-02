@@ -62,8 +62,8 @@ enum { SECURE_STORAGE_ITS_TRANSFORM_MAX_STORED_DATA_SIZE
 
 /** The size, in bytes, of an entry's data given its size once transformed for storage. */
 #define SECURE_STORAGE_ITS_TRANSFORM_DATA_SIZE(transformed_data_size) \
-	(transformed_data_size - (SECURE_STORAGE_ITS_TRANSFORM_MAX_STORED_DATA_SIZE \
-				  - CONFIG_SECURE_STORAGE_ITS_MAX_DATA_SIZE))
+	((transformed_data_size) - (SECURE_STORAGE_ITS_TRANSFORM_MAX_STORED_DATA_SIZE \
+				   - CONFIG_SECURE_STORAGE_ITS_MAX_DATA_SIZE))
 
 #endif /* CONFIG_SECURE_STORAGE_ITS_TRANSFORM_MODULE */
 

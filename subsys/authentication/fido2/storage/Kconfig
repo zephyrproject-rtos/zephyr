@@ -18,7 +18,7 @@ config FIDO2_STORAGE_PSA_PROTECTED_STORAGE
 	depends on TFM_PARTITION_PROTECTED_STORAGE || SECURE_STORAGE
 	help
 	  Store FIDO2 credentials using the PSA Protected Storage API.
-	  When using Secure Storage, CONFIG_SECURE_STORAGE_ITS_MAX_DATA_SIZE
+	  When using Secure Storage, CONFIG_SECURE_STORAGE_PS_MAX_DATA_SIZE
 	  must be at least the credential size. 600 bytes recommended.
 
 config FIDO2_STORAGE_NONE
@@ -37,8 +37,8 @@ endchoice
 
 if FIDO2_STORAGE_PSA_PROTECTED_STORAGE
 
-configdefault SECURE_STORAGE_ITS_MAX_DATA_SIZE
-	default 600 if SECURE_STORAGE_PS_IMPLEMENTATION_ITS
+configdefault SECURE_STORAGE_PS_MAX_DATA_SIZE
+	default 600
 
 endif
 

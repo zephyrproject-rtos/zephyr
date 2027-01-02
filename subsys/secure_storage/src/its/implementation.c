@@ -10,7 +10,7 @@
 #include <zephyr/toolchain.h>
 #include <string.h>
 
-LOG_MODULE_DECLARE(secure_storage, CONFIG_SECURE_STORAGE_LOG_LEVEL);
+LOG_MODULE_REGISTER(secure_storage_its, CONFIG_SECURE_STORAGE_LOG_LEVEL);
 
 BUILD_ASSERT(1 << SECURE_STORAGE_ITS_CALLER_ID_BIT_SIZE >= SECURE_STORAGE_ITS_CALLER_COUNT);
 
@@ -19,13 +19,13 @@ BUILD_ASSERT(sizeof(secure_storage_its_uid_t) == 4); /* ITS UIDs are 32-bit */
 BUILD_ASSERT(SECURE_STORAGE_ITS_CALLER_ID_BIT_SIZE + SECURE_STORAGE_ITS_UID_BIT_SIZE == 32);
 #endif
 
-/* For logging a `secure_storage_its_uid_t`, whose width depends on the configuration. */
-#ifdef CONFIG_SECURE_STORAGE_64_BIT_UID
-#define UID_FMT           "%u/%#llx"
-#define UID_ARGS(its_uid) (its_uid).caller_id, (unsigned long long)(its_uid).uid
-#else
-#define UID_FMT           "%u/%#lx"
-#define UID_ARGS(its_uid) (its_uid).caller_id, (unsigned long)(its_uid).uid
+/* For logging a `secure_storage_its_uid_t`. */
+#define UID_FMT           "%u/" PSA_UID_FMT
+#define UID_ARGS(its_uid) (its_uid).caller_id, PSA_UID_ARGS((its_uid).uid)
+
+#ifdef CONFIG_SECURE_STORAGE_PS_IMPLEMENTATION_ITS
+BUILD_ASSERT(CONFIG_SECURE_STORAGE_PS_MAX_DATA_SIZE <= CONFIG_SECURE_STORAGE_ITS_MAX_DATA_SIZE,
+	     "PS entries are stored as ITS ones, which must be able to hold them.");
 #endif
 
 static psa_status_t make_its_uid(secure_storage_its_caller_id_t caller_id, psa_storage_uid_t uid,

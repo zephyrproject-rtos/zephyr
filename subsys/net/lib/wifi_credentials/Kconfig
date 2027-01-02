@@ -52,10 +52,10 @@ config WIFI_CREDENTIALS_BACKEND_NONE
 
 endchoice
 
-# The secure storage subsystem stores each entry in a single ITS entry.
+# Each Wi-Fi credentials entry is stored in a single PS entry.
 # With the default settings, an entry is 224 bytes on 32-bit targets and
 # 240 bytes on 64-bit targets.
-configdefault SECURE_STORAGE_ITS_MAX_DATA_SIZE
+configdefault SECURE_STORAGE_PS_MAX_DATA_SIZE
 	default 240 if WIFI_CREDENTIALS_BACKEND_PSA_PS && 64BIT
 	default 224 if WIFI_CREDENTIALS_BACKEND_PSA_PS
 

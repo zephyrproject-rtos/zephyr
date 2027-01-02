@@ -17,8 +17,8 @@ BUILD_ASSERT(CONFIG_WIFI_CREDENTIALS_MAX_ENTRIES <= ZEPHYR_PSA_WIFI_CREDENTIALS_
 	     "Wi-Fi credentials management PSA PS UID range exceeds officially allocated range.");
 
 #if defined(CONFIG_SECURE_STORAGE)
-BUILD_ASSERT(ENTRY_MAX_LEN <= CONFIG_SECURE_STORAGE_ITS_MAX_DATA_SIZE,
-	     "CONFIG_SECURE_STORAGE_ITS_MAX_DATA_SIZE is too small for a Wi-Fi credentials entry.");
+BUILD_ASSERT(ENTRY_MAX_LEN <= CONFIG_SECURE_STORAGE_PS_MAX_DATA_SIZE,
+	     "CONFIG_SECURE_STORAGE_PS_MAX_DATA_SIZE is too small for a Wi-Fi credentials entry.");
 #endif
 
 #define PSA_PS_ERR_FMT "psa_ps_%s failed, err: %d"

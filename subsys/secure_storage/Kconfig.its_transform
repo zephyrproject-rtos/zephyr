@@ -23,7 +23,7 @@ config SECURE_STORAGE_ITS_TRANSFORM_OUTPUT_OVERHEAD
 	range 0 1000
 	# authentication tag (16) + nonce (12)
 	default 28 if SECURE_STORAGE_ITS_TRANSFORM_IMPLEMENTATION_AEAD \
-		   && SECURE_STORAGE_ITS_TRANSFORM_AEAD_NONCE_SIZE = 12
+		&& SECURE_STORAGE_ITS_TRANSFORM_AEAD_NONCE_SIZE = 12
 	default -1
 	help
 	  This indicates how many more bytes an ITS entry's data will be once it
