@@ -1293,7 +1293,7 @@ static DEVICE_API(tee, optee_driver_api) = {
 #define OPTEE_DT_DEVICE_INIT(inst)					\
 	SYS_BITARRAY_DEFINE_STATIC(notif_bitmap_##inst, CONFIG_OPTEE_MAX_NOTIF); \
 									\
-	static struct optee_driver_config optee_config_##inst = {	\
+	static const struct optee_driver_config optee_config_##inst = {	\
 		.method = DT_INST_PROP(inst, method)			\
 	};								\
 									\
