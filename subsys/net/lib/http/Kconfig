@@ -473,8 +473,9 @@ config HTTP_SERVER_RESPONSE_SEND_TIMEOUT
 
 config HTTP_SERVER_WEBSOCKET
 	bool "Allow upgrading to Websocket connection"
+	select BASE64
+	select PSA_CRYPTO
 	select PSA_WANT_ALG_SHA_1
-	select WEBSOCKET_CLIENT
 	select WEBSOCKET
 	help
 	  If this is enabled, then the user can allow the HTTP connection to be

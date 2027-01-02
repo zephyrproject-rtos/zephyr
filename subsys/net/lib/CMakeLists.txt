@@ -49,4 +49,4 @@ if(CONFIG_HTTP)
   add_subdirectory(http)
 endif()
 
-add_subdirectory_ifdef(CONFIG_WEBSOCKET_CLIENT websocket)
+add_subdirectory_ifdef(CONFIG_WEBSOCKET websocket)
