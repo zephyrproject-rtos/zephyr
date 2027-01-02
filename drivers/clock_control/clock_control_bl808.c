@@ -98,6 +98,8 @@ LOG_MODULE_REGISTER(clock_control_bl808, CONFIG_CLOCK_CONTROL_LOG_LEVEL);
 #define HBN_XTAL_FLAG_VALUE 0x5800U
 #define HBN_XTAL_FLAG_MASK  0x0000ff00U
 
+#define CRYSTAL_CAPCODE_UNSET	0xffffffffU
+
 /* WiFi PLL analog parameter set (same layout as BL808 SDK GLB_WAC_PLL_CFG_BASIC_Type) */
 typedef struct {
 	uint8_t pllRefdivRatio;
@@ -461,12 +463,15 @@ struct clock_control_bl808_mm_config {
 	uint8_t divider;
 };
 
-struct clock_control_bl808_config {
-	uint32_t crystal_id;
+struct clock_control_bl808_crystal_config {
+	bool enabled;
+	uint32_t id;
+	uint32_t capcode_in;
+	uint32_t capcode_out;
 };
 
 struct clock_control_bl808_data {
-	bool crystal_enabled;
+	struct clock_control_bl808_crystal_config crystal;
 	struct clock_control_bl808_pll_config wifipll;
 	struct clock_control_bl808_pll_config aupll;
 	struct clock_control_bl808_pll_config cpupll;
@@ -497,16 +502,21 @@ static int clock_control_bl808_deinit_crystal(void)
 	return 0;
 }
 
-static int clock_control_bl808_init_crystal(void)
+static int clock_control_bl808_init_crystal(uint32_t capcode_in, uint32_t capcode_out)
 {
 	uint32_t tmp;
 	int count = CLOCK_TIMEOUT;
 
-	if (DT_INST_NODE_HAS_PROP(0, xtal_capcode)) {
+	if (capcode_in != CRYSTAL_CAPCODE_UNSET || capcode_out != CRYSTAL_CAPCODE_UNSET) {
 		tmp = sys_read32(AON_BASE + AON_XTAL_CFG_OFFSET);
-		tmp &= AON_XTAL_CAPCODE_IN_AON_UMSK & AON_XTAL_CAPCODE_OUT_AON_UMSK;
-		tmp |= (DT_INST_PROP_OR(0, xtal_capcode, 0) << AON_XTAL_CAPCODE_IN_AON_POS) |
-		       (DT_INST_PROP_OR(0, xtal_capcode, 0) << AON_XTAL_CAPCODE_OUT_AON_POS);
+		if (capcode_in != CRYSTAL_CAPCODE_UNSET) {
+			tmp &= AON_XTAL_CAPCODE_IN_AON_UMSK;
+			tmp |= (capcode_in << AON_XTAL_CAPCODE_IN_AON_POS);
+		}
+		if (capcode_out != CRYSTAL_CAPCODE_UNSET) {
+			tmp &= AON_XTAL_CAPCODE_OUT_AON_UMSK;
+			tmp |= (capcode_out << AON_XTAL_CAPCODE_OUT_AON_POS);
+		}
 		sys_write32(tmp, AON_BASE + AON_XTAL_CFG_OFFSET);
 	}
 
@@ -1651,7 +1661,6 @@ static __ramfunc void clock_control_bl808_update_flash_clk(const struct device *
 static __bflb_critfunc int clock_control_bl808_update_clocks(const struct device *dev)
 {
 	struct clock_control_bl808_data *data = dev->data;
-	const struct clock_control_bl808_config *config = dev->config;
 	bl808_pll_config cached_pll_cfg = {0};
 	bl808_pll_config cached_aupll_cfg = {0};
 	bl808_pll_config cached_cpupll_cfg = {0};
@@ -1675,7 +1684,7 @@ static __bflb_critfunc int clock_control_bl808_update_clocks(const struct device
 			pll_cfgs = bl808_pll_configs_500M;
 		}
 		if (data->wifipll.source == bl808_clkid_clk_crystal) {
-			src = pll_cfgs[config->crystal_id];
+			src = pll_cfgs[data->crystal.id];
 		} else {
 			src = pll_cfgs[CRYSTAL_ID_FREQ_32000000];
 		}
@@ -1689,7 +1698,7 @@ static __bflb_critfunc int clock_control_bl808_update_clocks(const struct device
 		const bl808_pll_config *src;
 
 		if (data->aupll.source == bl808_clkid_clk_crystal) {
-			src = bl808_aupll_configs[config->crystal_id];
+			src = bl808_aupll_configs[data->crystal.id];
 		} else {
 			src = bl808_aupll_configs[CRYSTAL_ID_FREQ_32000000];
 		}
@@ -1700,7 +1709,7 @@ static __bflb_critfunc int clock_control_bl808_update_clocks(const struct device
 		const bl808_pll_config *src;
 
 		if (data->cpupll.source == bl808_clkid_clk_crystal) {
-			src = bl808_cpupll_configs[config->crystal_id];
+			src = bl808_cpupll_configs[data->crystal.id];
 		} else {
 			src = bl808_cpupll_configs[CRYSTAL_ID_FREQ_32000000];
 		}
@@ -1722,8 +1731,9 @@ static __bflb_critfunc int clock_control_bl808_update_clocks(const struct device
 		return ret;
 	}
 
-	if (data->crystal_enabled) {
-		if (clock_control_bl808_init_crystal() < 0) {
+	if (data->crystal.enabled) {
+		if (clock_control_bl808_init_crystal(data->crystal.capcode_in,
+						     data->crystal.capcode_out) < 0) {
 			return -EIO;
 		}
 	} else {
@@ -1798,7 +1808,7 @@ static __bflb_critfunc int clock_control_bl808_update_clocks(const struct device
 		}
 		clock_control_bl808_init_root_as_cpupll(dev);
 	} else if (data->root.source == bl808_clkid_clk_crystal) {
-		if (!data->crystal_enabled) {
+		if (!data->crystal.enabled) {
 			return -EINVAL;
 		}
 		clock_control_bl808_init_root_as_crystal(dev);
@@ -1922,13 +1932,13 @@ static int clock_control_bl808_on(const struct device *dev, clock_control_subsys
 	key = irq_lock();
 
 	if ((enum bl808_clkid)sys == bl808_clkid_clk_crystal) {
-		if (data->crystal_enabled) {
+		if (data->crystal.enabled) {
 			ret = 0;
 		} else {
-			data->crystal_enabled = true;
+			data->crystal.enabled = true;
 			ret = clock_control_bl808_update_clocks(dev);
 			if (ret < 0) {
-				data->crystal_enabled = false;
+				data->crystal.enabled = false;
 			}
 		}
 	} else if ((enum bl808_clkid)sys == bl808_clkid_clk_wifipll) {
@@ -2016,13 +2026,13 @@ static int clock_control_bl808_off(const struct device *dev, clock_control_subsy
 	key = irq_lock();
 
 	if ((enum bl808_clkid)sys == bl808_clkid_clk_crystal) {
-		if (!data->crystal_enabled) {
+		if (!data->crystal.enabled) {
 			ret = 0;
 		} else {
-			data->crystal_enabled = false;
+			data->crystal.enabled = false;
 			ret = clock_control_bl808_update_clocks(dev);
 			if (ret < 0) {
-				data->crystal_enabled = true;
+				data->crystal.enabled = true;
 			}
 		}
 	} else if ((enum bl808_clkid)sys == bl808_clkid_clk_wifipll) {
@@ -2083,7 +2093,7 @@ static enum clock_control_status clock_control_bl808_get_status(const struct dev
 	} else if ((enum bl808_clkid)sys == bl808_clkid_clk_bclk) {
 		return CLOCK_CONTROL_STATUS_ON;
 	} else if ((enum bl808_clkid)sys == bl808_clkid_clk_crystal) {
-		if (data->crystal_enabled) {
+		if (data->crystal.enabled) {
 			return CLOCK_CONTROL_STATUS_ON;
 		} else {
 			return CLOCK_CONTROL_STATUS_OFF;
@@ -2205,12 +2215,15 @@ static DEVICE_API(clock_control, clock_control_bl808_api) = {
 	.get_status = clock_control_bl808_get_status,
 };
 
-static const struct clock_control_bl808_config clock_control_bl808_config = {
-	.crystal_id = CRYSTAL_FREQ_TO_ID(CRYSTAL_FREQ),
-};
-
-static struct clock_control_bl808_data clock_control_bl808_data = {
-	.crystal_enabled = DT_NODE_HAS_STATUS_OKAY(DT_INST_CLOCKS_CTLR_BY_NAME(0, crystal)),
+static struct clock_control_bl808_data clock_control_bl808_data_ = {
+	.crystal = {
+		.enabled = DT_NODE_HAS_STATUS_OKAY(DT_INST_CLOCKS_CTLR_BY_NAME(0, crystal)),
+		.id = CRYSTAL_FREQ_TO_ID(CRYSTAL_FREQ),
+		.capcode_in = DT_PROP_OR(DT_INST_CLOCKS_CTLR_BY_NAME(0, crystal),
+					 capcode_in, CRYSTAL_CAPCODE_UNSET),
+		.capcode_out = DT_PROP_OR(DT_INST_CLOCKS_CTLR_BY_NAME(0, crystal),
+					  capcode_out, CRYSTAL_CAPCODE_UNSET),
+	},
 
 	.wifipll = {
 #if CLK_SRC_IS(wifipll_top, crystal)
@@ -2363,6 +2376,12 @@ BUILD_ASSERT(UHSPLL_DT_MHZ >= 400 && UHSPLL_DT_MHZ <= 2300 && (UHSPLL_DT_MHZ % 5
 
 BUILD_ASSERT(TARGET_TIMEBASE_FREQ > KHZ(40), "Timebase frequency should be greater than 40 KHz");
 
-DEVICE_DT_INST_DEFINE(0, clock_control_bl808_init, NULL, &clock_control_bl808_data,
-		      &clock_control_bl808_config, PRE_KERNEL_1, CONFIG_CLOCK_CONTROL_INIT_PRIORITY,
+BUILD_ASSERT(DT_PROP_OR(DT_INST_CLOCKS_CTLR_BY_NAME(0, crystal), capcode_in, 0)
+	     < BIT(AON_XTAL_CAPCODE_IN_AON_LEN)
+	     && DT_PROP_OR(DT_INST_CLOCKS_CTLR_BY_NAME(0, crystal), capcode_out, 0)
+	     < BIT(AON_XTAL_CAPCODE_OUT_AON_LEN),
+	     "Crystal capcodes are 0-63 on BL808");
+
+DEVICE_DT_INST_DEFINE(0, clock_control_bl808_init, NULL, &clock_control_bl808_data_, NULL,
+		      PRE_KERNEL_1, CONFIG_CLOCK_CONTROL_INIT_PRIORITY,
 		      &clock_control_bl808_api);

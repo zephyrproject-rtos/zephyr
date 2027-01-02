@@ -71,3 +71,13 @@ __printf_like(1, 2) int blob_printf(const char *fmt, ...)
 #endif
 	return 0;
 }
+
+void BL602_Delay_US(uint32_t us)
+{
+	k_busy_wait(us);
+}
+
+void BL602_Delay_MS(uint32_t ms)
+{
+	k_msleep(ms);
+}

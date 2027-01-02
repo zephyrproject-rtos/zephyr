@@ -168,7 +168,7 @@ manifest:
         - hal
     - name: hal_bouffalolab
       path: modules/hal/bouffalolab
-      revision: 53329d08a8afa9a2c68f095f12b1cd8e3229b845
+      revision: 25e933b96aec761ea39af266a2f5ed6117930935
       groups:
         - hal
     - name: hal_espressif

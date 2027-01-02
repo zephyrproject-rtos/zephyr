@@ -32,9 +32,14 @@
 	};
 };
 
-&clocks {
-	/* Centers the module crystal: the reset default runs it ~57 ppm off */
-	xtal-capcode = <50>;
+&clk_crystal {
+	/* Centers the module crystal: the reset default runs it ~57 ppm off
+	 * Verified on multiple samples using multiple methods:
+	 * Continuous wave and spectrum analyzer and GPS lock vs XTAL clock counting,
+	 * both methods and samples gave very close results.
+	 */
+	capcode-in = <50>;
+	capcode-out = <50>;
 };
 
 &clk_flash {

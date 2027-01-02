@@ -20,7 +20,8 @@ struct wpa_driver_ap_params;
 struct hostapd_sta_add_params;
 struct zep_hostapd_dev_callbk_fns;
 
-uint8_t bflb_ap_find_sta(const uint8_t *mac);
+void bflb_ap_open_sta_added(uint8_t sta_idx);
+void bflb_ap_open_sta_removed(const uint8_t *mac);
 
 void *bflb_ap_bridge_init(wifi_ap_parm_t *parm);
 bool bflb_ap_bridge_deinit(void *data);

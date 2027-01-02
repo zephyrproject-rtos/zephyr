@@ -26,6 +26,7 @@
 #include <wl_api.h>
 #include "timeout.h"
 #include "macsw_config.h"
+#include "macsw_config_shim.h"
 #include "macsw_plat.h"
 #include "mac_types.h"
 #include "mac_frame.h"
@@ -57,8 +58,6 @@ LOG_MODULE_DECLARE(bflb_wifi, CONFIG_WIFI_LOG_LEVEL);
 #define TKIP_KEY_LEN     32U
 #define TKIP_MIC_KEY_OFF 16U
 #define TKIP_MIC_KEY_LEN 8U
-
-#define ETH_HDR_LEN 14
 
 /* WEP key lengths (RFC 2661): 5 bytes = WEP-40, 13 bytes = WEP-104 */
 #define WEP104_KEY_LEN 13U
@@ -128,17 +127,24 @@ void bflb_wifi_eapol_input(uint8_t vif_type, uint8_t *payload, size_t len);
 
 static K_WORK_DELAYABLE_DEFINE(sae_complete_work, sae_complete_work_handler);
 struct bflb_supp_ctx g_supp_ctx;
-uint8_t bflb_aid_list_find_sta(const uint8_t *mac)
-{
-	int i;
 
-	for (i = 0; i < ARRAY_SIZE(wl80211_glb.aid_list); i++) {
-		if (wl80211_glb.aid_list[i].used &&
-		    memcmp(wl80211_glb.aid_list[i].mac, mac, ETH_ALEN) == 0) {
-			return wl80211_glb.aid_list[i].sta_idx;
+struct aid_list_entry *bflb_aid_list_find(const uint8_t *mac)
+{
+	for (int i = 0; i < ARRAY_SIZE(wl80211_glb.aid_list); i++) {
+		struct aid_list_entry *aid = &wl80211_glb.aid_list[i];
+
+		if (aid->used && memcmp(aid->mac, mac, ETH_ALEN) == 0) {
+			return aid;
 		}
 	}
-	return STA_IDX_INVALID;
+	return NULL;
+}
+
+uint8_t bflb_aid_list_find_sta(const uint8_t *mac)
+{
+	const struct aid_list_entry *aid = bflb_aid_list_find(mac);
+
+	return aid != NULL ? aid->sta_idx : STA_IDX_INVALID;
 }
 
 static uint32_t cipher_to_rsn_oui(wifi_cipher_type_t c)
@@ -378,6 +384,8 @@ static void assoc_resp_work_handler(struct k_work *work)
 	struct bflb_supp_ctx *ctx = CONTAINER_OF(work, struct bflb_supp_ctx, assoc_work);
 	union wpa_event_data event;
 
+	ctx->local_disconnect = false;
+
 	if (ctx->supp_drv_if_ctx == NULL || ctx->supp_cb.assoc_resp == NULL) {
 		return;
 	}
@@ -399,6 +407,19 @@ static void assoc_resp_work_handler(struct k_work *work)
 	ctx->supp_cb.assoc_resp(ctx->supp_drv_if_ctx, &event, WLAN_STATUS_SUCCESS);
 }
 
+static void connect_work_connect_failed(struct bflb_supp_ctx *ctx)
+{
+	union wpa_event_data event = {0};
+
+	if (ctx->supp_drv_if_ctx == NULL || ctx->supp_cb.assoc_resp == NULL) {
+		return;
+	}
+
+	event.assoc_reject.bssid = ctx->assoc_bssid;
+	event.assoc_reject.status_code = WLAN_STATUS_UNSPECIFIED_FAILURE;
+	ctx->supp_cb.assoc_resp(ctx->supp_drv_if_ctx, &event, WLAN_STATUS_UNSPECIFIED_FAILURE);
+}
+
 static void connect_work_handler(struct k_work *work)
 {
 	struct k_work_delayable *dwork = k_work_delayable_from_work(work);
@@ -416,13 +437,7 @@ static void connect_work_handler(struct k_work *work)
 			LOG_ERR("Connect aborted: blob stuck scanning");
 			mbedtls_platform_zeroize(ctx->connect_params.password,
 						 sizeof(ctx->connect_params.password));
-			if (ctx->supp_drv_if_ctx != NULL && ctx->supp_cb.assoc_resp != NULL) {
-				union wpa_event_data event;
-
-				memset(&event, 0, sizeof(event));
-				ctx->supp_cb.assoc_resp(ctx->supp_drv_if_ctx, &event,
-							WLAN_STATUS_UNSPECIFIED_FAILURE);
-			}
+			connect_work_connect_failed(ctx);
 			return;
 		}
 		LOG_DBG("Blob still scanning, retrying connect in 100ms");
@@ -439,13 +454,7 @@ static void connect_work_handler(struct k_work *work)
 				 sizeof(ctx->connect_params.password));
 	if (ret != 0) {
 		LOG_ERR("wl80211_sta_connect failed: %d", ret);
-		if (ctx->supp_drv_if_ctx != NULL && ctx->supp_cb.assoc_resp != NULL) {
-			union wpa_event_data event;
-
-			memset(&event, 0, sizeof(event));
-			ctx->supp_cb.assoc_resp(ctx->supp_drv_if_ctx, &event,
-						WLAN_STATUS_UNSPECIFIED_FAILURE);
-		}
+		connect_work_connect_failed(ctx);
 		return;
 	}
 	LOG_DBG("wl80211_sta_connect submitted");
@@ -533,9 +542,16 @@ static void bridge_sta_connect(wifi_connect_parm_t *parm)
 static void bridge_sta_disconnected_cb(uint8_t reason_code)
 {
 	struct bflb_supp_ctx *ctx = &g_supp_ctx;
+	struct ieee80211_mgmt mgmt = {0};
 	union wpa_event_data event;
 
 	LOG_DBG("disconnect: reason=%u", reason_code);
+
+	/* Do not report an expected disconnection that hostap already reported */
+	if (ctx->local_disconnect) {
+		ctx->local_disconnect = false;
+		return;
+	}
 
 	if (ctx->supp_drv_if_ctx == NULL || ctx->supp_cb.deauth == NULL) {
 		return;
@@ -546,9 +562,14 @@ static void bridge_sta_disconnected_cb(uint8_t reason_code)
 		return;
 	}
 
+	/* hostap reads the BSSID from the frame, and copies the address from the event */
+	memcpy(mgmt.sa, ctx->assoc_bssid, ETH_ALEN);
+	memcpy(mgmt.bssid, ctx->assoc_bssid, ETH_ALEN);
+
 	memset(&event, 0, sizeof(event));
+	event.deauth_info.addr = mgmt.sa;
 	event.deauth_info.reason_code = reason_code;
-	ctx->supp_cb.deauth(ctx->supp_drv_if_ctx, &event, NULL);
+	ctx->supp_cb.deauth(ctx->supp_drv_if_ctx, &event, &mgmt);
 }
 
 /* Return 1 = "handled" so the blob's internal supplicant doesn't also process it */
@@ -904,15 +925,11 @@ static int bflb_wpa_supp_associate(void *if_priv, struct wpa_driver_associate_pa
 		conn.bssid[4], conn.bssid[5], conn.channel, conn.auth_type, conn.mfp,
 		params->key_mgmt_suite, wl80211_glb.connecting);
 
-	/* Defer the actual wl80211_sta_connect() call. The blob's scan PHY
-	 * state needs time to return to idle after the preceding hostap scan;
-	 * calling connect immediately triggers an internal join-scan that
-	 * asserts in ke_msg_send -> scan_set_channel_request.
-	 */
+	/* Connect from the work queue: it waits for the blob to finish scanning */
 	memcpy(&ctx->connect_params, &conn, sizeof(conn));
 	ctx->connect_retries = 0;
 	ctx->connect_cancelled = false;
-	k_work_reschedule(&ctx->connect_work, K_MSEC(BFLB_CONNECT_WORK_DELAY_MS));
+	k_work_reschedule(&ctx->connect_work, K_NO_WAIT);
 
 	return 0;
 }
@@ -931,6 +948,7 @@ static int bflb_wpa_supp_deauthenticate(void *if_priv, const char *addr, unsigne
 		bflb_send_external_auth_rsp(WLAN_STATUS_UNSPECIFIED_FAILURE);
 	}
 	if (ctx != NULL) {
+		ctx->local_disconnect = wl80211_glb.associated != 0;
 		ctx->connect_cancelled = true;
 		k_work_cancel_delayable(&ctx->connect_work);
 	}
@@ -975,7 +993,8 @@ static int bflb_wpa_supp_set_key(void *if_priv, const unsigned char *ifname, enu
 			if (vif_idx == WL80211_VIF_AP && addr != NULL) {
 				sta_idx = bflb_aid_list_find_sta(addr);
 				if (sta_idx == STA_IDX_INVALID) {
-					sta_idx = bflb_ap_find_sta(addr);
+					/* Already removed */
+					return 0;
 				}
 			} else {
 				sta_idx = ctx->sta_idx;
@@ -1037,8 +1056,9 @@ static int bflb_wpa_supp_set_key(void *if_priv, const unsigned char *ifname, enu
 	if (pairwise) {
 		if (vif_idx == WL80211_VIF_AP && addr != NULL) {
 			sta_idx = bflb_aid_list_find_sta(addr);
+			/* Check we didn't lose the station during handshake */
 			if (sta_idx == STA_IDX_INVALID) {
-				sta_idx = bflb_ap_find_sta(addr);
+				return -ENOENT;
 			}
 		} else {
 			sta_idx = ctx->sta_idx;
@@ -1098,9 +1118,6 @@ static int bflb_wpa_supp_set_supp_port(void *if_priv, int authorized, char *bssi
 		if (bssid != NULL) {
 			uint8_t idx = bflb_aid_list_find_sta((const uint8_t *)bssid);
 
-			if (idx == STA_IDX_INVALID) {
-				idx = bflb_ap_find_sta((const uint8_t *)bssid);
-			}
 			if (idx != STA_IDX_INVALID) {
 				wl80211_mac_ctrl_port(idx, authorized);
 			}
@@ -1121,7 +1138,10 @@ static int bflb_wpa_supp_set_supp_port(void *if_priv, int authorized, char *bssi
 
 	LOG_DBG("set_supp_port: authorized=%d sta_idx=%u (real=%u)", authorized, ctx->sta_idx,
 		real_sta);
-	wl80211_mac_ctrl_port(real_sta, authorized);
+	/* On open networks the blob opens the port itself, and asserts on a second request */
+	if (!ctx->open_network) {
+		wl80211_mac_ctrl_port(real_sta, authorized);
+	}
 
 	if (authorized != 0) {
 		wl80211_glb.link_up = 1;
@@ -1193,6 +1213,7 @@ static int bflb_wpa_supp_signal_poll(void *if_priv, struct wpa_signal_info *si,
 	struct mac_addr mac_bssid;
 	uint16_t aid;
 	int8_t rssi;
+	int8_t noise;
 	void *vif;
 	int ch;
 
@@ -1216,7 +1237,8 @@ static int bflb_wpa_supp_signal_poll(void *if_priv, struct wpa_signal_info *si,
 	mac_vif_get_sta_status(vif, &mac_bssid, &aid, &rssi);
 	si->data.signal = rssi;
 	si->data.current_tx_rate = bflb_tx_rate_kbps();
-	si->current_noise = BFLB_NOISE_FLOOR_DBM;
+	si->current_noise = export_stats_get_channel_noise(&noise) == 0 ?
+		noise : BFLB_NOISE_FLOOR_DBM;
 
 	ch = wl80211_glb.last_connect_params != NULL ? wl80211_sta_get_channel() : -1;
 	if (ch > 0) {
@@ -1433,7 +1455,7 @@ void bflb_wifi_eapol_input(uint8_t vif_type, uint8_t *payload, size_t len)
 	struct bflb_wifi_dev *wdev = &wl80211_dev;
 	struct net_pkt *pkt;
 
-	if (payload == NULL || len < ETH_HDR_LEN || len > NET_ETH_MTU + ETH_HDR_LEN) {
+	if (payload == NULL || len < sizeof(struct net_eth_hdr) || len > NET_ETH_MAX_FRAME_SIZE) {
 		return;
 	}
 
@@ -1444,7 +1466,7 @@ void bflb_wifi_eapol_input(uint8_t vif_type, uint8_t *payload, size_t len)
 	}
 
 #ifdef CONFIG_WIFI_NM_WPA_SUPPLICANT_AP
-	if (vif_type == WL80211_VIF_AP && len > ETH_HDR_LEN) {
+	if (vif_type == WL80211_VIF_AP && len > sizeof(struct net_eth_hdr)) {
 		/* Blob payload: [dst 6B][src 6B][type 2B][EAPOL data...]
 		 * Deliver via EVENT_EAPOL_RX to the supplicant thread which
 		 * routes to hostapd internally. Deep-copy the buffers since
@@ -1461,7 +1483,7 @@ void bflb_wifi_eapol_input(uint8_t vif_type, uint8_t *payload, size_t len)
 			return;
 		}
 
-		eapol_len = len - ETH_HDR_LEN;
+		eapol_len = len - sizeof(struct net_eth_hdr);
 		src_copy = os_zalloc(ETH_ALEN);
 		data_copy = os_zalloc(eapol_len);
 		if (src_copy == NULL || data_copy == NULL) {
@@ -1470,7 +1492,7 @@ void bflb_wifi_eapol_input(uint8_t vif_type, uint8_t *payload, size_t len)
 			return;
 		}
 		memcpy(src_copy, payload + ETH_ALEN, ETH_ALEN);
-		memcpy(data_copy, payload + ETH_HDR_LEN, eapol_len);
+		memcpy(data_copy, payload + sizeof(struct net_eth_hdr), eapol_len);
 
 		LOG_DBG("AP EAPOL RX: %zu bytes from %02x:%02x:%02x:%02x:%02x:%02x", eapol_len,
 			src_copy[0], src_copy[1], src_copy[2], src_copy[3], src_copy[4],
@@ -1522,7 +1544,6 @@ void bflb_wpa_supp_sta_connected_event(void)
 	struct bflb_supp_ctx *ctx = &g_supp_ctx;
 
 	if (ctx->open_network) {
-		ctx->open_network = false;
 		LOG_DBG("open network connected, sending assoc_resp");
 		k_work_submit(&ctx->assoc_work);
 	}

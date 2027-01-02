@@ -62,3 +62,21 @@ config BFLB_SHIM_HEAP_SIZE
 	help
 	  Size in bytes of the dedicated memory pool used by the BLE
 	  controller shim layer for threads, stacks, and queues.
+
+if BFLB_WL80211_SHIM
+
+# Blob timeout callbacks can block on the MACSW task
+config BFLB_WL80211_DEDICATED_WORKQUEUE
+	default y
+
+config BFLB_WL80211_DEDICATED_WORKQUEUE_STACK_SIZE
+	default 2048
+
+config BFLB_WL80211_DEDICATED_WORKQUEUE_PRIORITY
+	default 5
+
+module = BFLB_WL80211
+module-str = Bouffalo Lab wl80211
+source "kernel/Kconfig.template.workqueue"
+
+endif # BFLB_WL80211_SHIM
