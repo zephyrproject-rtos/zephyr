@@ -1185,6 +1185,12 @@ static int wpas_add_and_config_network(struct wpa_supplicant *wpa_s,
 			}
 		} else if (params->security == WIFI_SECURITY_TYPE_PSK ||
 			   params->security == WIFI_SECURITY_TYPE_WPA_PSK) {
+			/* Remove TKIP from the SoftAP pairwise list so the Beacon
+			 * advertises CCMP as the group cipher.
+			 */
+			bool wpa2_ap = mode_ap && params->security == WIFI_SECURITY_TYPE_PSK;
+			const char *ciphers = wpa2_ap ? "CCMP" : "TKIP CCMP";
+
 			if (!wpa_cli_cmd_v(psk_format, resp.network_id, psk_null_terminated)) {
 				goto rem_net;
 			}
@@ -1201,11 +1207,13 @@ static int wpas_add_and_config_network(struct wpa_supplicant *wpa_s,
 				}
 			}
 
-			if (!wpa_cli_cmd_v("set_network %d group TKIP CCMP", resp.network_id)) {
+			if (!wpa_cli_cmd_v("set_network %d group %s",
+					   resp.network_id, ciphers)) {
 				goto rem_net;
 			}
 
-			if (!wpa_cli_cmd_v("set_network %d pairwise TKIP CCMP", resp.network_id)) {
+			if (!wpa_cli_cmd_v("set_network %d pairwise %s",
+					   resp.network_id, ciphers)) {
 				goto rem_net;
 			}
 		} else if (params->security == WIFI_SECURITY_TYPE_WPA_AUTO_PERSONAL) {
