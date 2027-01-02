@@ -1,0 +1,57 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#ifndef ZEPHYR_INCLUDE_DT_BINDINGS_CLOCK_AMLOGIC_MESON_G12B_CLK_H_
+#define ZEPHYR_INCLUDE_DT_BINDINGS_CLOCK_AMLOGIC_MESON_G12B_CLK_H_
+
+/* PLL outputs */
+#define MESON_G12B_CLK_FIXED_PLL   1U
+#define MESON_G12B_CLK_FCLK_DIV2   2U
+#define MESON_G12B_CLK_FCLK_DIV3   3U
+#define MESON_G12B_CLK_FCLK_DIV4   4U
+#define MESON_G12B_CLK_FCLK_DIV5   5U
+#define MESON_G12B_CLK_FCLK_DIV7   6U
+#define MESON_G12B_CLK_GP0_PLL     7U
+#define MESON_G12B_CLK_MPLL0       11U
+#define MESON_G12B_CLK_MPLL1       12U
+#define MESON_G12B_CLK_MPLL2       13U
+#define MESON_G12B_CLK_MPLL3       14U
+#define MESON_G12B_CLK_FCLK_DIV2P5 99U
+
+/* Cluster clocks */
+#define MESON_G12B_CLK_CPU  187U
+#define MESON_G12B_CLK_CPUB 224U
+
+/* EE bus clock and peripheral gates */
+#define MESON_G12B_CLK81         10U
+#define MESON_G12B_CLK_SPICC0    23U
+#define MESON_G12B_CLK_I2C       24U
+#define MESON_G12B_CLK_UART0     28U
+#define MESON_G12B_CLK_SPICC1    29U
+#define MESON_G12B_CLK_SD_EMMC_A 33U
+#define MESON_G12B_CLK_SD_EMMC_B 34U
+#define MESON_G12B_CLK_SD_EMMC_C 35U
+#define MESON_G12B_CLK_UART1     42U
+#define MESON_G12B_CLK_UART2     57U
+
+/* Programmable peripheral clocks */
+#define MESON_G12B_CLK_SD_EMMC_A_CLK0 60U
+#define MESON_G12B_CLK_SD_EMMC_B_CLK0 61U
+#define MESON_G12B_CLK_SD_EMMC_C_CLK0 62U
+#define MESON_G12B_CLK_SPICC0_SCLK    258U
+#define MESON_G12B_CLK_SPICC1_SCLK    261U
+
+/* Always-on clocks */
+#define MESON_G12B_AO_CLK_I2C_M0      2U
+#define MESON_G12B_AO_CLK_UART        4U
+#define MESON_G12B_AO_CLK_UART2       6U
+#define MESON_G12B_AO_CLK_SAR_ADC     8U
+#define MESON_G12B_AO_CLK81           15U
+#define MESON_G12B_AO_CLK_SAR_ADC_SEL 16U
+#define MESON_G12B_AO_CLK_SAR_ADC_CLK 18U
+#define MESON_G12B_AO_CLK_32K         23U
+#define MESON_G12B_AO_CLK_RTC         28U
+
+#endif /* ZEPHYR_INCLUDE_DT_BINDINGS_CLOCK_AMLOGIC_MESON_G12B_CLK_H_ */

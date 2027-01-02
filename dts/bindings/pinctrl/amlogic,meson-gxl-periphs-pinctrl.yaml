@@ -1,0 +1,8 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+description: Amlogic Meson GXL peripheral pin controller (banks X, DV, H, Z, CARD, BOOT, and CLK)
+
+compatible: "amlogic,meson-gxl-periphs-pinctrl"
+
+include: amlogic,meson-gxl-pinctrl-common.yaml

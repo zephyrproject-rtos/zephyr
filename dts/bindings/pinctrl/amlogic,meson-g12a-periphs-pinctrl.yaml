@@ -1,0 +1,24 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+description: Amlogic Meson G12A/G12B peripheral pin controller (banks Z, H, BOOT, C, A, and X)
+
+compatible: "amlogic,meson-g12a-periphs-pinctrl"
+
+include: amlogic,meson-g12a-pinctrl-common.yaml
+
+examples:
+  - |
+    #include <zephyr/dt-bindings/pinctrl/amlogic-meson-g12a-pinctrl.h>
+
+    &periphs_pinctrl {
+      status = "okay";
+
+      uart_a_default: uart-a-default {
+        group1 {
+          pinmux = <MESON_G12A_UART_A_TX>,
+                   <MESON_G12A_UART_A_RX>;
+          bias-pull-up;
+        };
+      };
+    };
