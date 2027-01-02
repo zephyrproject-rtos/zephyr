@@ -1122,7 +1122,33 @@ void ull_scan_aux_done(struct node_rx_event_done *done)
 		LL_ASSERT_DBG(lll);
 
 		scan = HDR_LLL2ULL(lll);
-		LL_ASSERT_DBG(ull_scan_is_valid_get(scan));
+		scan = ull_scan_is_valid_get(scan);
+		if (IS_ENABLED(CONFIG_BT_CTLR_SYNC_PERIODIC) && (scan == NULL)) {
+			struct lll_sync *sync_lll;
+			struct ll_sync_set *sync;
+
+			/* The parent is a periodic sync context: the event that
+			 * the ULL scheduled for an AUX_CHAIN_IND was aborted in
+			 * the prepare pipeline.
+			 */
+			sync_lll = aux->parent;
+			sync = HDR_LLL2ULL(sync_lll);
+			LL_ASSERT_DBG(ull_sync_is_valid_get(sync) != NULL);
+
+			/* Auxiliary context will be flushed by ull_scan_aux_stop() */
+			if (unlikely(sync->is_stop != 0U)) {
+				return;
+			}
+
+			/* Send the report of incomplete data and release the
+			 * auxiliary context.
+			 */
+			aux_sync_incomplete(aux);
+
+			return;
+		}
+
+		LL_ASSERT_DBG(scan != NULL);
 
 		/* Auxiliary context will be flushed by ull_scan_aux_stop() */
 		if (unlikely(scan->is_stop)) {
@@ -1550,6 +1576,17 @@ static void flush(void *param)
 #if defined(CONFIG_BT_CTLR_JIT_SCHEDULING)
 		lll->scan_aux_score = aux->lll.hdr.score;
 #endif /* CONFIG_BT_CTLR_JIT_SCHEDULING */
+	} else {
+		struct lll_sync *sync_lll;
+
+		/* Remove auxiliary context association with sync context, so
+		 * that the sync context does not refer to a released auxiliary
+		 * context.
+		 */
+		sync_lll = aux->parent;
+		if (sync_lll->lll_aux == &aux->lll) {
+			sync_lll->lll_aux = NULL;
+		}
 	}
 
 	aux_release(aux);

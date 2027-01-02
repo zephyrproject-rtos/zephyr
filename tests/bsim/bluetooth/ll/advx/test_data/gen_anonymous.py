@@ -67,6 +67,7 @@ DURATION_US = 6_000_000
 PERIOD_US = 500_000
 
 ADV_ACCESS_ADDRESS = 0x8E89BED6
+ADV_CRC_INIT = 0x555555
 PDU_TYPE_ADV_EXT_IND = 0x07  # AUX_ADV_IND has the same type
 PDU_HDR_TX_ADD = 0x40
 PDU_HDR_RX_ADD = 0x80
@@ -74,6 +75,7 @@ EXT_HDR_ADV_A = 0x01
 EXT_HDR_TARGET_A = 0x02
 EXT_HDR_ADI = 0x08
 EXT_HDR_AUX_PTR = 0x10
+EXT_HDR_SYNC_INFO = 0x20
 EXT_HDR_TX_PWR = 0x40
 AUX_PTR_CA = 0x40  # advertiser clock accuracy of 0 to 50 ppm
 ADV_MODE_SCANNABLE = 0b10
@@ -94,11 +96,11 @@ MODULATION_BLE_1M = 16
 NEVER = 2**64 - 1
 
 
-def adv_crc(pdu):
-    """The CRC of an advertising channel PDU, in the order its octets are sent."""
-    # The CRC init of advertising channel PDUs, 0x555555, with its bits reversed for this
-    # shift register, which takes the LSB of each octet first
-    state = 0xAAAAAA
+def adv_crc(pdu, crc_init=ADV_CRC_INIT):
+    """The CRC of a PDU, in the order its octets are sent."""
+    # The CRC init with its bits reversed for this shift register, which takes the LSB of
+    # each octet first
+    state = int(f"{crc_init:024b}"[::-1], 2)
 
     for octet in pdu:
         for _ in range(8):
@@ -111,7 +113,15 @@ def adv_crc(pdu):
     return state.to_bytes(3, "little")
 
 
-def ext_adv_pdu(sid=None, adv_mode=0, adv_a=None, target_a=None, aux_offset_us=None, ad_value=None):
+def ext_adv_pdu(
+    sid=None,
+    adv_mode=0,
+    adv_a=None,
+    target_a=None,
+    aux_offset_us=None,
+    ad_value=None,
+    sync_info=None,
+):
     """An extended advertising PDU with the given fields, and without an extended header when
     it has none of them.
     """
@@ -137,6 +147,10 @@ def ext_adv_pdu(sid=None, adv_mode=0, adv_a=None, target_a=None, aux_offset_us=N
         fields += bytes([AUX_CHAN_IDX | AUX_PTR_CA])
         fields += struct.pack("<H", aux_offset_us // AUX_OFFSET_UNIT_US)
 
+    if sync_info is not None:
+        flags |= EXT_HDR_SYNC_INFO
+        fields += sync_info
+
     # The extended header length shares its octet with the AdvMode
     ext_hdr = bytes([flags]) + fields if flags != 0 else b""
     payload = bytes([len(ext_hdr) | (adv_mode << 6)]) + ext_hdr
@@ -155,14 +169,14 @@ def ext_adv_pdu(sid=None, adv_mode=0, adv_a=None, target_a=None, aux_offset_us=N
     return bytes([hdr, len(payload)]) + payload
 
 
-def tx(start_us, freq, pdu):
+def tx(start_us, freq, pdu, access_address=ADV_ACCESS_ADDRESS, crc_init=ADV_CRC_INIT):
     """A line of the Tx dump: the PDU sent on the LE 1M PHY at the given time."""
-    packet = pdu + adv_crc(pdu)
+    packet = pdu + adv_crc(pdu, crc_init)
     # The preamble and the access address take 5 octets before the PDU
     end_us = start_us + (5 + len(packet)) * 8 - 1
 
     return (
-        f"{start_us},{end_us},{freq}.000000,0x{ADV_ACCESS_ADDRESS:08X},{MODULATION_BLE_1M},"
+        f"{start_us},{end_us},{freq}.000000,0x{access_address:08X},{MODULATION_BLE_1M},"
         f"0.000000,{NEVER},{NEVER},{len(packet)},{packet.hex(' ').upper()}"
     )
 
