@@ -44,8 +44,9 @@
 	RV_I(	op   a7, (OFF_A7)(sp)	)
 #endif
 
-/* MTIMECMP base address from devicetree (hart 0) */
-#define MTIMECMP0  DT_REG_ADDR_BY_NAME(DT_INST(0, riscv_machine_timer), mtimecmp)
+/* Only the boot hart enters S-mode through the internal SBI. */
+#define MTIMECMP_BASE DT_REG_ADDR_BY_NAME(DT_INST(0, riscv_machine_timer), mtimecmp)
+#define BOOT_HART_MTIMECMP (MTIMECMP_BASE + 8 * (CONFIG_RV_BOOT_HART & CONFIG_RISCV_HART_MASK))
 
 /* QEMU virt "sifive_test" device: write here to exit or reset QEMU */
 #define QEMU_TEST_FINISHER  0x00100000
@@ -180,8 +181,7 @@ m_mode_ext_time:
     bne a6, t0, m_mode_not_supported
 
     /* a0 = timer deadline (absolute time value) */
-    li t0, MTIMECMP0
-    /* write new deadline to mtimecmp[0] */
+    li t0, BOOT_HART_MTIMECMP
 #ifdef CONFIG_64BIT
     sd a0, 0(t0)
 #else
@@ -240,7 +240,7 @@ m_mode_handle_interrupt:
     /* Disable MTIP by pushing mtimecmp far into the future.
      * If we don't do this it will keep firing immediately on mret.
      */
-    li t0, MTIMECMP0
+    li t0, BOOT_HART_MTIMECMP
     li t1, -1
 #ifdef CONFIG_64BIT
     sd t1, 0(t0)
