@@ -57,8 +57,8 @@ struct shell_fprintf {
 			    _autoflush, _fwrite)		\
 	static struct shell_fprintf_control_block		\
 				_name##_shell_fprintf_ctx = {	\
-		.autoflush = _autoflush,			\
-		.buffer_cnt = 0					\
+		.buffer_cnt = 0,					\
+		.autoflush = _autoflush				\
 	};							\
 	static const struct shell_fprintf _name = {		\
 		.buffer = _buf,					\
