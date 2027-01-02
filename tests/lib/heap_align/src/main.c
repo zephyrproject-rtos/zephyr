@@ -68,6 +68,9 @@ static void check_heap_align(struct sys_heap *h,
 	 */
 	r_end = (uint8_t *)ROUND_UP((uintptr_t)r + size + CHUNK_TRAILER_SIZE * CHUNK_UNIT,
 				    CHUNK_UNIT);
+	zassert_equal(sys_heap_usable_size(h, r),
+		      r_end - (uint8_t *)r - CHUNK_TRAILER_SIZE * CHUNK_UNIT,
+		      "wrong usable size (%zd/%zd/%zd)", prefix, align, size);
 	suffix = (heap_end - r_end) - heap_chunk_header_size - CHUNK_TRAILER_SIZE * CHUNK_UNIT;
 	zassert_true(suffix > 0, "bad suffix size: %td", suffix);
 	s = sys_heap_alloc(h, suffix);

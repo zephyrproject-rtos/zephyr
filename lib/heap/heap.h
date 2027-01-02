@@ -343,9 +343,6 @@ static inline size_t chunk_usable_bytes(struct z_heap *h, chunkid_t c)
 
 static inline size_t mem_align_gap(struct z_heap *h, void *mem)
 {
-	if (chunk_header_bytes(h) == CHUNK_UNIT) {
-		return 0;
-	}
 	return ((uintptr_t)mem - chunk_header_bytes(h)) & (CHUNK_UNIT - 1);
 }
 
