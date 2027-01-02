@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+config CLOCK_CONTROL_MESON
+	bool "Amlogic Meson G12B clock controller driver"
+	default y
+	depends on DT_HAS_AMLOGIC_G12B_CLKC_ENABLED
+	depends on DT_HAS_SYSCON_ENABLED
+	select SYSCON
+	help
+	  Enable the Amlogic Meson G12B EE and always-on (AO) clock
+	  controller driver.
+
+# The parent syscon precedes its clock controller in dependency order.
+configdefault SYSCON_INIT_PRIORITY
+	default KERNEL_INIT_PRIORITY_OBJECTS if CLOCK_CONTROL_MESON

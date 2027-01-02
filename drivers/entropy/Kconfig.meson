@@ -1,0 +1,12 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+config ENTROPY_MESON_RNG
+	bool "Amlogic Meson RNG driver"
+	default y
+	depends on DT_HAS_AMLOGIC_MESON_RNG_ENABLED
+	depends on CLOCK_CONTROL || !$(dt_compat_any_has_prop,$(DT_COMPAT_AMLOGIC_MESON_RNG),clocks)
+	select ENTROPY_HAS_DRIVER
+	help
+	  Read random data from the hardware RNG register, enabling the core
+	  clock when specified by devicetree.
