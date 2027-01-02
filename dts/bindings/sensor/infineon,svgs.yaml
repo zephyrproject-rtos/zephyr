@@ -1,0 +1,25 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Infineon Technologies AG,
+# SPDX-FileCopyrightText: or an affiliate of Infineon Technologies AG. All rights reserved.
+#
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Infineon Supply Voltage Glitch Sensor (SVGS).
+
+  The SVGS monitors the device core supply (VCCD) and HV supply (VDDD) for
+  abnormal voltage events (under-voltage, over-voltage, noise, and filtered
+  under-voltage glitches). It is primarily used to detect supply voltage
+  fault-injection attacks and reports latched glitch events through the Zephyr
+  sensor API. Glitches are detected only in Active mode; hardware disables the
+  block in low-power modes.
+
+compatible: "infineon,svgs"
+
+include: [sensor-device.yaml]
+
+properties:
+  reg:
+    required: true
+
+  interrupts:
+    required: true
