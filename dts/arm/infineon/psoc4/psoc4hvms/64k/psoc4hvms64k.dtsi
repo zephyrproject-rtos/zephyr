@@ -23,10 +23,11 @@
 			status = "disabled";
 		};
 
-		watchdog0: watchdog@40030000 {
-			compatible = "infineon,watchdog";
-			reg = <0x40030000 0xf1c>;
+		watchdog0: watchdog@40030100 {
+			compatible = "infineon,window-wdt";
+			reg = <0x40030100 0x80>;
 			interrupts = <1 0>;
+			clocks = <&clk_lf>;
 			status = "disabled";
 		};
 
