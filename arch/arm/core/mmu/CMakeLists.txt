@@ -2,4 +2,4 @@
 
 zephyr_library()
 
-zephyr_library_sources(arm_mmu.c)
+zephyr_library_sources(arm_mmu.c arm_mmu_default_config.c)
