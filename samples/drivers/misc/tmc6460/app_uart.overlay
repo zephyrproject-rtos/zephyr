@@ -12,7 +12,7 @@
  *
  * Build with:
  *   west build -b nucleo_f413zh samples/drivers/misc/tmc6460 --
- *   -DDTC_OVERLAY_FILE=uart.overlay -DEXTRA_CONF_FILE=overlay-uart.conf
+ *   -DFILE_SUFFIX=uart -DEXTRA_CONF_FILE=overlay-uart.conf
  */
 
 /*

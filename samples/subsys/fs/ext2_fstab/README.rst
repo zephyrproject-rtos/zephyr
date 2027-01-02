@@ -22,7 +22,7 @@ The RAM disk sample for the ``native_sim`` board can be built as follows:
    :zephyr-app: samples/subsys/fs/ext2_fstab
    :host-os: unix
    :board: native_sim
-   :gen-args: -DDTC_OVERLAY_FILE=ext2_fstab.overlay
+   :gen-args: -DEXTRA_DTC_OVERLAY_FILE=ext2_fstab.overlay
    :goals: build
    :compact:
 

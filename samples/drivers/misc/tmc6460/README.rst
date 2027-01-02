@@ -40,18 +40,18 @@ already have an overlay under ``boards/``, create one that places the
 UART transport
 ==============
 
-To build the UART variant, supply the UART devicetree overlay and the
-transport configuration overlay:
+To build the UART variant, select the ``uart`` file suffix and the transport
+configuration overlay:
 
 .. code-block:: console
 
    west build -b nucleo_f413zh samples/drivers/misc/tmc6460 \
-     -- -DDTC_OVERLAY_FILE=uart.overlay -DEXTRA_CONF_FILE=overlay-uart.conf
+     -- -DFILE_SUFFIX=uart -DEXTRA_CONF_FILE=overlay-uart.conf
    west flash
 
 Without these arguments the sample builds for SPI (the default). The
-``uart.overlay`` places the ``tmc6460`` node on the UART bus and
-``overlay-uart.conf`` switches the driver transport from SPI to UART.
+``boards/nucleo_f413zh_uart.overlay`` places the ``tmc6460`` node on the UART
+bus and ``overlay-uart.conf`` switches the driver transport from SPI to UART.
 
 .. warning::
 

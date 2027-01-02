@@ -1,0 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include "nrf52840dk_nrf52840.overlay"
+#include "nrf528xx_rtc.overlay"

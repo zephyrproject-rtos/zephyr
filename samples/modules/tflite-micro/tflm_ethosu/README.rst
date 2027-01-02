@@ -132,10 +132,10 @@ those at build time using ``CONFIG_SAMPLE_TFLM_ETHOSU_MEM_MODE_*``:
 
 Use overlays to place TensorFlow Lite buffers in matching memory regions:
 
-- ``boards/mps3_corstone300_fvp.sram_only.overlay``
-- ``boards/mps4_corstone320_fvp.sram_only.overlay``
-- ``boards/mps3_corstone300_fvp.dedicated_sram.overlay``
-- ``boards/mps4_corstone320_fvp.dedicated_sram.overlay``
+- ``boards/mps3_corstone300_fvp_sram_only.overlay``
+- ``boards/mps4_corstone320_fvp_sram_only.overlay``
+- ``boards/mps3_corstone300_fvp_dedicated_sram.overlay``
+- ``boards/mps4_corstone320_fvp_dedicated_sram.overlay``
 
 ``Dedicated_Sram`` additionally requires an ``ETHOSU_FAST`` region declared in
 the overlay.
@@ -159,7 +159,7 @@ Sram_Only (Arm Ethos-U65 NPU on Corstone-300):
    :goals: run
    :gen-args: -DCONFIG_SAMPLE_TFLM_ETHOSU_MEM_MODE_SRAM_ONLY=y
               -DCONFIG_ETHOS_U65_256=y
-              -DDTC_OVERLAY_FILE=boards/mps3_corstone300_fvp.sram_only.overlay
+              -DFILE_SUFFIX=sram_only
 
 Dedicated_Sram (Arm Ethos-U85 NPU on Corstone-320):
 
@@ -169,7 +169,7 @@ Dedicated_Sram (Arm Ethos-U85 NPU on Corstone-320):
    :goals: run
    :gen-args: -DCONFIG_SAMPLE_TFLM_ETHOSU_MEM_MODE_DEDICATED_SRAM=y
               -DCONFIG_ETHOS_U85_2048=y
-              -DDTC_OVERLAY_FILE=boards/mps4_corstone320_fvp.dedicated_sram.overlay
+              -DFILE_SUFFIX=dedicated_sram
 
 .. note::
 
@@ -260,8 +260,8 @@ Timing Adapters (TA)
 
 The Timing Adapters allows simulation of memory bandwidth and latency limits on
 supported platforms (FVP or FPGA). Apply TA overlays explicitly with
-``-DDTC_OVERLAY_FILE=...``. TA overlays can be combined with any Vela memory
-mode to explore timing effects.
+``-DEXTRA_DTC_OVERLAY_FILE=...``. TA overlays can be combined with any Vela
+memory mode to explore timing effects.
 
 For complete TA documentation, see the
 `Evaluation Kit docs <https://gitlab.arm.com/artificial-intelligence/ethos-u/ml-embedded-evaluation-kit/-/blob/main/docs/sections/timing_adapters.md>`_.
@@ -275,7 +275,7 @@ TA overlay with Sram_Only (Corstone-320)
    :goals: run
    :gen-args: -DCONFIG_SAMPLE_TFLM_ETHOSU_MEM_MODE_SRAM_ONLY=y
               -DCONFIG_ETHOS_U85_2048=y
-              -DDTC_OVERLAY_FILE="boards/mps4_corstone320_fvp.ta.overlay;boards/mps4_corstone320_fvp.sram_only.overlay"
+              -DEXTRA_DTC_OVERLAY_FILE="boards/mps4_corstone320_fvp_ta.overlay;boards/mps4_corstone320_fvp_sram_only.overlay"
 
 TA overlay only (Corstone-300)
 ------------------------------
@@ -286,7 +286,7 @@ TA overlay only (Corstone-300)
    :goals: run
    :gen-args: -DCONFIG_SAMPLE_TFLM_ETHOSU_MEM_MODE_SHARED_SRAM=y
               -DCONFIG_ETHOS_U55_128=y
-              -DDTC_OVERLAY_FILE=boards/mps3_corstone300_fvp.ta.overlay
+              -DEXTRA_DTC_OVERLAY_FILE=boards/mps3_corstone300_fvp_ta.overlay
 
 
 Trademarks

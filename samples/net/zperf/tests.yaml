@@ -94,7 +94,7 @@ tests:
     platform_allow:
       - stm32n6570_dk/stm32n657xx/sb
     extra_args:
-      - DTC_OVERLAY_FILE="boards/stm32n6570_dk_stm32n657xx_sb_otp.overlay"
+      - FILE_SUFFIX=otp
   sample.net.zperf_no_shell:
     harness: net
     tags:
@@ -113,7 +113,8 @@ tests:
     harness: net
     extra_args:
       - EXTRA_CONF_FILE="usbd.conf"
-      - DTC_OVERLAY_FILE="usbd_cdc_ecm.overlay"
+    extra_dtc_overlay_files:
+      - usbd_cdc_ecm.overlay
     platform_allow:
       - nrf52840dk/nrf52840
       - frdm_k64f
@@ -126,7 +127,8 @@ tests:
     harness: net
     extra_args:
       - EXTRA_CONF_FILE="usbd.conf"
-      - DTC_OVERLAY_FILE="usbd_cdc_ncm.overlay"
+    extra_dtc_overlay_files:
+      - usbd_cdc_ncm.overlay
     platform_allow:
       - nrf52840dk/nrf52840
       - frdm_k64f

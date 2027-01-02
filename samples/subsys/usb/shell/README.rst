@@ -57,7 +57,7 @@ the platform has already defined or not ``zephyr_uhc0`` or ``zephyr_udc0`` nodel
 .. zephyr-app-commands::
    :zephyr-app: samples/subsys/usb/shell
    :board: nrf52840dk/nrf52840
-   :gen-args: -DFILE_SUFFIX=device_and_host -DDTC_OVERLAY_FILE=virtual.overlay
+   :gen-args: -DFILE_SUFFIX=device_and_host -DEXTRA_DTC_OVERLAY_FILE=virtual.overlay
    :goals: flash
    :compact:
 

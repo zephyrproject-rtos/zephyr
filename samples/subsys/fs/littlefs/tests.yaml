@@ -48,14 +48,12 @@ tests:
     build_only: true
     platform_allow: nrf52840dk/nrf52840
     extra_args:
-      - EXTRA_CONF_FILE=boards/nrf52840dk_nrf52840_spi.conf
-      - DTC_OVERLAY_FILE=boards/nrf52840dk_nrf52840_spi.overlay
+      - FILE_SUFFIX=spi
   sample.filesystem.littlefs.nrf52840dk_qspi:
     build_only: true
     platform_allow: nrf52840dk/nrf52840
     extra_args:
-      - EXTRA_CONF_FILE=boards/nrf52840dk_nrf52840_qspi.conf
-      - DTC_OVERLAY_FILE=boards/nrf52840dk_nrf52840_qspi.overlay
+      - FILE_SUFFIX=qspi
   sample.filesystem.littlefs.stm32h747i_disco_m7_blk:
     build_only: true
     platform_allow: stm32h747i_disco/stm32h747xx/m7

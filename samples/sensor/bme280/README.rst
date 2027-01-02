@@ -53,11 +53,13 @@ flash with:
 .. zephyr-app-commands::
    :zephyr-app: samples/sensor/bme280
    :goals: build flash
-   :gen-args: -DDTC_OVERLAY_FILE=arduino_spi.overlay
+   :gen-args: -DFILE_SUFFIX=arduino_spi
 
-The devicetree overlay :zephyr_file:`samples/sensor/bme280/arduino_spi.overlay`
-works on any board with a properly configured Arduino pin-compatible SPI
-peripheral.
+The devicetree overlay :zephyr_file:`samples/sensor/bme280/app_arduino_spi.overlay`
+requires a board with a properly configured Arduino pin-compatible SPI
+peripheral. Boards that provide a board-specific overlay in this sample's
+``boards/`` directory use that overlay instead when the ``arduino_spi`` file
+suffix has no matching board-suffix overlay.
 
 BME280 via Arduino I2C pins
 ===========================
@@ -68,11 +70,13 @@ flash with:
 .. zephyr-app-commands::
    :zephyr-app: samples/sensor/bme280
    :goals: build flash
-   :gen-args: -DDTC_OVERLAY_FILE=arduino_i2c.overlay
+   :gen-args: -DFILE_SUFFIX=arduino_i2c
 
-The devicetree overlay :zephyr_file:`samples/sensor/bme280/arduino_i2c.overlay`
-works on any board with a properly configured Arduino pin-compatible I2C
-peripheral.
+The devicetree overlay :zephyr_file:`samples/sensor/bme280/app_arduino_i2c.overlay`
+requires a board with a properly configured Arduino pin-compatible I2C
+peripheral. Boards that provide a board-specific overlay in this sample's
+``boards/`` directory use that overlay instead when the ``arduino_i2c`` file
+suffix has no matching board-suffix overlay.
 
 BME280 via Raspberry Pi Pico
 ============================
@@ -87,7 +91,7 @@ flash with:
    :board: rpi_pico
 
 An alternative is to use PIO serving as an SPI device.  The devicetree
-overlay :zephyr_file:`samples/sensor/bme280/rpi_pico_spi_pio.overlay`
+overlay :zephyr_file:`samples/sensor/bme280/app_spi_pio.overlay`
 demonstrates using PIO SPI with the sensor wired to arbitrary GPIO pins.
 Build and flash with:
 
@@ -95,7 +99,7 @@ Build and flash with:
    :zephyr-app: samples/sensor/bme280
    :goals: build flash
    :board: rpi_pico
-   :gen-args: -DDTC_OVERLAY_FILE=rpi_pico_spi_pio.overlay
+   :gen-args: -DFILE_SUFFIX=spi_pio
 
 Note that sdi-gpios, sdo-gpios, and clk-gpios need to be assigned to the
 selected PIO device in pinctrl, while cs-gpios should not;  chip select is
@@ -110,7 +114,7 @@ a board-specific devicetree overlay adding one in the :file:`boards` directory.
 See existing overlays for examples.
 
 The build system uses these overlays by default when targeting those boards, so
-no ``DTC_OVERLAY_FILE`` setting is needed when building and running.
+no extra overlay setting is needed when building and running.
 
 For example, to build for the :zephyr:board:`adafruit_feather_m0_basic_proto` using the
 :zephyr_file:`samples/sensor/bme280/boards/adafruit_feather_m0_basic_proto.overlay`
