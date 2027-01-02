@@ -1,0 +1,41 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Infineon Technologies AG,
+ * SPDX-FileCopyrightText: or an affiliate of Infineon Technologies AG. All rights reserved.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* SCB0 is the only SCB and its I2C pins are the console pins */
+/ {
+	chosen {
+		/delete-property/ zephyr,console;
+		/delete-property/ zephyr,shell-uart;
+	};
+
+	aliases {
+		gy271 = &i2c0;
+		i2c-0 = &i2c0;
+	};
+};
+
+&scb0_uart {
+	status = "disabled";
+};
+
+i2c0: &scb0_i2c {
+	clock-frequency = <100000>;
+	clocks = <&peri_clk_div0>;
+	pinctrl-0 = <&p0_0_scb0_i2c_scl &p0_1_scb0_i2c_sda>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+&p0_0_scb0_i2c_scl {
+	drive-open-drain;
+	input-enable;
+};
+
+&p0_1_scb0_i2c_sda {
+	drive-open-drain;
+	input-enable;
+};

@@ -1,0 +1,21 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Infineon Technologies AG,
+ * SPDX-FileCopyrightText: or an affiliate of Infineon Technologies AG. All rights reserved.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+&tcpwm0_1 {
+	status = "okay";
+};
+
+&counter0_1 {
+	clocks = <&peri_clk_div1>;
+	status = "okay";
+};
+
+/* 48 MHz / 4800 = 10 kHz, so the 16-bit counter wraps after 6.5 s */
+&peri_clk_div1 {
+	clock-div = <4800>;
+	status = "okay";
+};

@@ -17,5 +17,9 @@ supported:
   - gpio
   - clock_control
   - pinctrl
+  - i2c
+  - pwm
+  - counter
   - flash
+  - dma
 vendor: infineon

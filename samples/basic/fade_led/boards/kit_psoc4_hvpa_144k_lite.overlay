@@ -1,0 +1,44 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Infineon Technologies AG,
+ * SPDX-FileCopyrightText: or an affiliate of Infineon Technologies AG. All rights reserved.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/pwm/pwm.h>
+
+/ {
+	aliases {
+		pwm-led0 = &pwm_led7;
+	};
+
+	pwmleds {
+		compatible = "pwm-leds";
+
+		pwm_led7: pwm_led7 {
+			label = "PWM LED7";
+			pwms = <&pwm0_1 0 PWM_MSEC(1) PWM_POLARITY_NORMAL>;
+		};
+	};
+};
+
+&tcpwm0_1 {
+	status = "okay";
+};
+
+&pwm0_1 {
+	clocks = <&peri_clk_div1>;
+	pinctrl-0 = <&p0_2_pwm0_1>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+&p0_2_pwm0_1 {
+	drive-push-pull;
+};
+
+/* 48 MHz / 48 = 1 MHz: 1000 counts per 1 ms period, 20 counts per fade step */
+&peri_clk_div1 {
+	clock-div = <48>;
+	status = "okay";
+};

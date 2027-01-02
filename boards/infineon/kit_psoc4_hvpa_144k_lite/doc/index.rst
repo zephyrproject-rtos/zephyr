@@ -129,6 +129,48 @@ the I2C position (R98 and R103) is not populated.
 
 Default communication settings are **115200 8N1**.
 
+I2C
+===
+
+SCB0 can be used as an I2C controller on P0.0 (SCL) and P0.1 (SDA), which are routed to
+the Arduino header J31 (pin 10 SCL, pin 9 SDA). These are the console pins and only one
+mode of an SCB can be enabled, so an application that uses I2C has to disable
+``scb0_uart``, enable ``scb0_i2c``, remove the ``zephyr,console`` chosen property and
+disable :kconfig:option:`CONFIG_UART_CONSOLE`, as in
+:zephyr_file:`tests/drivers/i2c/i2c_api/boards/kit_psoc4_hvpa_144k_lite.overlay`. The
+KitProg3 USB-UART bridge stays connected to these pins through R99 and R101.
+
+PWM
+===
+
+The TCPWM block has four 16-bit counters that can be used as PWM outputs (``pwm0_0`` to
+``pwm0_3``, disabled in the board devicetree). The kit routes these line outputs:
+
++------------+--------+----------------------------+
+| Node       | Pin    | Kit connection             |
++============+========+============================+
+| ``pwm0_1`` | P0.2   | LED7, Arduino J31 pin 5    |
++------------+--------+----------------------------+
+| ``pwm0_2`` | P0.4   | Arduino J31 pin 1          |
++------------+--------+----------------------------+
+
+The output of ``pwm0_0`` is P0.0, the console RX pin. An application enables the
+counter, its ``pwm0_<n>`` node, the pin and a peripheral clock divider other than
+``peri_clk_div0`` (console). Set ``clock-div`` so that the longest period fits in
+65535 counts of the divided 48 MHz CLK_HF, as in
+:zephyr_file:`samples/basic/blinky_pwm/boards/kit_psoc4_hvpa_144k_lite.overlay`.
+
+Counter
+=======
+
+The same four TCPWM counters can be used as 16-bit up counters with one alarm channel
+(``counter0_0`` to ``counter0_3``, disabled in the board devicetree). ``counter0_<n>`` and
+``pwm0_<n>`` use the same hardware counter and cannot be enabled together. An application
+enables ``tcpwm0_<n>``, ``counter0_<n>`` and a peripheral clock divider other than
+``peri_clk_div0`` (console); ``clock-div`` divides the 48 MHz CLK_HF down to the counter
+frequency, as in
+:zephyr_file:`samples/drivers/counter/alarm/boards/kit_psoc4_hvpa_144k_lite.overlay`.
+
 Flash
 =====
 
@@ -137,6 +179,13 @@ operation: every row write erases the row first. Applications that store data de
 partition at the end of the flash that the application image does not use, as in
 :zephyr_file:`tests/drivers/flash/common/boards/kit_psoc4_hvpa_144k_lite.overlay`, which uses
 the last 32 KB. The 8 KB data flash at 0x1F000000 is not supported.
+
+DMA
+===
+
+The DMA controller (``dma0``, disabled in the board devicetree) has eight channels, each with
+a ping and a pong descriptor. An application enables ``dma0``, as in
+:zephyr_file:`tests/drivers/dma/loop_transfer/boards/kit_psoc4_hvpa_144k_lite.overlay`.
 
 Power
 =====

@@ -1,0 +1,21 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Infineon Technologies AG,
+ * SPDX-FileCopyrightText: or an affiliate of Infineon Technologies AG. All rights reserved.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+&tcpwm0_1 {
+	status = "okay";
+};
+
+&counter0_1 {
+	clocks = <&peri_clk_div1>;
+	status = "okay";
+};
+
+/* 48 MHz / 48000 = 1 kHz, so alarms up to 65 s fit the 16-bit counter */
+&peri_clk_div1 {
+	clock-div = <48000>;
+	status = "okay";
+};

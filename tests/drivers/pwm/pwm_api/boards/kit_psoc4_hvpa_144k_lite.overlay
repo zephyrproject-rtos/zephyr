@@ -1,0 +1,34 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Infineon Technologies AG,
+ * SPDX-FileCopyrightText: or an affiliate of Infineon Technologies AG. All rights reserved.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* PWM output on P0.2: LED7 and Arduino header J31 pin 5 */
+/ {
+	aliases {
+		pwm-test = &pwm0_1;
+	};
+};
+
+&tcpwm0_1 {
+	status = "okay";
+};
+
+&pwm0_1 {
+	clocks = <&peri_clk_div1>;
+	pinctrl-0 = <&p0_2_pwm0_1>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+&p0_2_pwm0_1 {
+	drive-push-pull;
+};
+
+/* 48 MHz / 24 = 2 MHz, so the 2 ms test period fits the 16-bit counter */
+&peri_clk_div1 {
+	clock-div = <24>;
+	status = "okay";
+};
