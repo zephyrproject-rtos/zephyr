@@ -12,6 +12,7 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/net/conn_mgr/connectivity_wifi_mgmt.h>
 #include <zephyr/net/wifi_utils.h>
+#include <zephyr/sys/byteorder.h>
 #include <airoc_wifi.h>
 #include <airoc_whd_hal_common.h>
 #include <whd_wlioctl.h>
@@ -835,6 +836,113 @@ static void airoc_event_task(void)
 	}
 }
 
+/* WHD's limits for the PM2 return-to-sleep delay */
+#define AIROC_PS_TIMEOUT_MIN_MS 10U
+#define AIROC_PS_TIMEOUT_MAX_MS 2000U
+
+/* The PM2 return-to-sleep delay the chip starts with, 0 if it starts in PM1 or with power
+ * save off. Turning power save on then restores the chip's own setting.
+ */
+static uint16_t airoc_ps_chip_timeout(void)
+{
+	uint8_t buf[sizeof(IOVAR_STR_PM2_SLEEP_RET) + sizeof(uint32_t)] = {0};
+	uint32_t param = 0U;
+	uint32_t mode;
+
+	if ((whd_wifi_get_powersave_mode(airoc_sta_if, &mode) != WHD_SUCCESS) ||
+	    (mode != (uint32_t)PM2_POWERSAVE_MODE)) {
+		return 0U;
+	}
+
+	if (whd_wifi_get_iovar_buffer_with_param(airoc_sta_if, IOVAR_STR_PM2_SLEEP_RET, &param, 0U,
+						 buf, sizeof(buf)) != WHD_SUCCESS) {
+		return 0U;
+	}
+
+	return (uint16_t)CLAMP(sys_get_le32(buf), AIROC_PS_TIMEOUT_MIN_MS, AIROC_PS_TIMEOUT_MAX_MS);
+}
+
+static whd_result_t airoc_ps_apply(bool enable, uint16_t timeout_ms)
+{
+	if (!enable) {
+		return whd_wifi_disable_powersave(airoc_sta_if);
+	}
+
+	if (timeout_ms == 0U) {
+		return whd_wifi_enable_powersave(airoc_sta_if);
+	}
+
+	return whd_wifi_enable_powersave_with_throughput(airoc_sta_if, timeout_ms);
+}
+
+static int airoc_mgmt_set_power_save(const struct device *dev, struct net_if *iface __unused,
+				     struct wifi_ps_params *params)
+{
+	struct airoc_wifi_data *data = dev->data;
+	uint32_t mode;
+	whd_result_t result;
+
+	if (airoc_sta_if == NULL) {
+		params->fail_reason = WIFI_PS_PARAM_FAIL_UNABLE_TO_GET_IFACE_STATUS;
+		return -ENODEV;
+	}
+
+	switch (params->type) {
+	case WIFI_PS_PARAM_STATE:
+		result = airoc_ps_apply(params->enabled == WIFI_PS_ENABLED, data->ps_timeout_ms);
+		break;
+	case WIFI_PS_PARAM_TIMEOUT:
+		if ((params->timeout_ms != 0U) &&
+		    ((params->timeout_ms < AIROC_PS_TIMEOUT_MIN_MS) ||
+		     (params->timeout_ms > AIROC_PS_TIMEOUT_MAX_MS))) {
+			params->fail_reason = WIFI_PS_PARAM_FAIL_OPERATION_NOT_SUPPORTED;
+			return -EINVAL;
+		}
+
+		data->ps_timeout_ms = (uint16_t)params->timeout_ms;
+
+		/* Takes effect now if power save is on, else when it is turned on */
+		result = whd_wifi_get_powersave_mode(airoc_sta_if, &mode);
+		if ((result == WHD_SUCCESS) && (mode != (uint32_t)NO_POWERSAVE_MODE)) {
+			result = airoc_ps_apply(true, data->ps_timeout_ms);
+		}
+		break;
+	default:
+		params->fail_reason = WIFI_PS_PARAM_FAIL_OPERATION_NOT_SUPPORTED;
+		return -ENOTSUP;
+	}
+
+	if (result != WHD_SUCCESS) {
+		LOG_ERR("Failed to set power save: %u", (unsigned int)result);
+		params->fail_reason = WIFI_PS_PARAM_FAIL_CMD_EXEC_FAIL;
+		return -EIO;
+	}
+
+	return 0;
+}
+
+static int airoc_mgmt_get_power_save_config(const struct device *dev, struct net_if *iface __unused,
+					    struct wifi_ps_config *config)
+{
+	struct airoc_wifi_data *data = dev->data;
+	uint32_t mode;
+
+	if (airoc_sta_if == NULL) {
+		return -ENODEV;
+	}
+
+	if (whd_wifi_get_powersave_mode(airoc_sta_if, &mode) != WHD_SUCCESS) {
+		return -EIO;
+	}
+
+	config->ps_params.enabled =
+		(mode == (uint32_t)NO_POWERSAVE_MODE) ? WIFI_PS_DISABLED : WIFI_PS_ENABLED;
+	config->ps_params.mode = WIFI_PS_MODE_LEGACY;
+	config->ps_params.timeout_ms = data->ps_timeout_ms;
+
+	return 0;
+}
+
 static void airoc_mgmt_init(struct net_if *iface)
 {
 	const struct device *dev = net_if_get_device(iface);
@@ -859,6 +967,8 @@ static void airoc_mgmt_init(struct net_if *iface)
 	if (net_if_set_link_addr(iface, data->mac_addr, 6, NET_LINK_ETHERNET)) {
 		LOG_ERR("Failed to set link addr");
 	}
+
+	data->ps_timeout_ms = airoc_ps_chip_timeout();
 
 	/* Initialize Ethernet L2 stack */
 	ethernet_init(iface);
@@ -2550,6 +2660,8 @@ static const struct wifi_mgmt_ops airoc_wifi_mgmt = {
 	.ap_enable = airoc_mgmt_ap_enable,
 	.ap_disable = airoc_mgmt_ap_disable,
 	.iface_status = airoc_iface_status,
+	.set_power_save = airoc_mgmt_set_power_save,
+	.get_power_save_config = airoc_mgmt_get_power_save_config,
 #if defined(CONFIG_NET_STATISTICS_WIFI)
 	.get_stats = airoc_mgmt_wifi_stats,
 #endif

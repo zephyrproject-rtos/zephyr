@@ -75,6 +75,8 @@ struct airoc_wifi_data {
 	whd_scan_result_t scan_result;
 	struct k_sem sema_common;
 	struct k_sem sema_scan;
+	/* Return-to-sleep delay (PM2) when power save is on, 0 for PS-Poll (PM1) */
+	uint16_t ps_timeout_ms;
 #if defined(CONFIG_NET_STATISTICS_WIFI)
 	struct net_stats_wifi stats;
 #endif
