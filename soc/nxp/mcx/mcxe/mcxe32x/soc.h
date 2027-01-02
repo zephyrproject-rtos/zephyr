@@ -11,11 +11,7 @@
 
 #include <fsl_common.h>
 
-#if defined(CONFIG_SOC_MCXE32B_CPU0)
-#include <MCXE32B_cm7_core0.h>
-#elif defined(CONFIG_SOC_MCXE32B_CPU1)
-#include <MCXE32B_cm7_core1.h>
-#endif
+#include <fsl_device_registers.h>
 
 #include <soc_common.h>
 
