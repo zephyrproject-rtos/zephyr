@@ -16,6 +16,12 @@ tests:
       - CONFIG_FLASH_SIMULATOR_EXPLICIT_ERASE=y
       - CONFIG_FLASH_SIMULATOR_DOUBLE_WRITES=y
     platform_allow: qemu_x86
+  keyvalstorage.zms.sim.program_once:
+    extra_configs:
+      - CONFIG_FLASH_SIMULATOR_CALLBACKS=y
+    platform_allow:
+      - native_sim
+      - qemu_x86
   keyvalstorage.zms.cache:
     extra_configs:
       - CONFIG_ZMS_LOOKUP_CACHE=y

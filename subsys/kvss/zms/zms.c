@@ -822,6 +822,8 @@ static int zms_sector_close(struct zms_fs *fs)
 	int rc;
 	struct zms_ate close_ate;
 	struct zms_ate garbage_ate;
+	bool ebw_required =
+		flash_params_get_erase_cap(fs->flash_parameters) & FLASH_ERASE_C_EXPLICIT;
 
 	/* Initialize all members to 0xff */
 	memset(&close_ate, 0xff, sizeof(struct zms_ate));
@@ -842,9 +844,13 @@ static int zms_sector_close(struct zms_fs *fs)
 	     large data size
 	   - Next 256th cycle the leading cycle_cnt is 0, this ATE becomes
 	     valid even if it is not the case.
+	 * Devices with explicit erase never hold such old ATEs, because the sector was
+	 * erased before its use. They may also refuse to program a location twice, even
+	 * with the erase value: after a reset between these writes and the close ATE,
+	 * the sector could never be closed.
 	 */
 	memset(&garbage_ate, fs->flash_parameters->erase_value, sizeof(garbage_ate));
-	while (SECTOR_OFFSET(fs->ate_wra) && (fs->ate_wra >= fs->data_wra)) {
+	while (!ebw_required && SECTOR_OFFSET(fs->ate_wra) && (fs->ate_wra >= fs->data_wra)) {
 		rc = zms_flash_ate_wrt(fs, &garbage_ate);
 		if (rc) {
 			return rc;

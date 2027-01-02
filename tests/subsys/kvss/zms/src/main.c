@@ -11,6 +11,7 @@
 #include <zephyr/ztest.h>
 
 #include <zephyr/drivers/flash.h>
+#include <zephyr/drivers/flash/flash_simulator.h>
 #include <zephyr/kvss/zms.h>
 #include <zephyr/stats/stats.h>
 #include <zephyr/storage/flash_map.h>
@@ -81,6 +82,10 @@ static void before(void *data)
 static void after(void *data)
 {
 	struct zms_fixture *fixture = (struct zms_fixture *)data;
+
+#ifdef CONFIG_FLASH_SIMULATOR_CALLBACKS
+	flash_simulator_set_callbacks(flash_dev, NULL);
+#endif /* CONFIG_FLASH_SIMULATOR_CALLBACKS */
 
 #ifdef CONFIG_TEST_ZMS_SIMULATOR
 	if (fixture->sim_stats) {
@@ -813,6 +818,102 @@ ZTEST_F(zms, test_zms_corrupted_sector_close_operation)
 	/* Ensure that the ZMS is able to store new content. */
 	execute_long_pattern_write(max_id, &fixture->fs);
 }
+
+#if defined(CONFIG_FLASH_SIMULATOR_CALLBACKS) && defined(CONFIG_FLASH_SIMULATOR_EXPLICIT_ERASE)
+/* Flash that refuses to program a location twice between two erases, even with the erase
+ * value, as flash with ECC does. All operations are dropped from the first write to
+ * power_loss_offset on.
+ */
+static ATOMIC_DEFINE(programmed, PARTITION_SIZE(TEST_ZMS_AREA));
+static off_t power_loss_offset;
+static bool power_lost;
+
+static int program_once_write_byte(const struct device *dev, off_t offset, uint8_t data)
+{
+	size_t size;
+	const uint8_t *flash = flash_simulator_get_memory(dev, &size);
+
+	if (offset == power_loss_offset) {
+		power_lost = true;
+	}
+
+	if (power_lost) {
+		return flash[offset];
+	}
+
+	if (atomic_test_and_set_bit(programmed, offset - TEST_ZMS_AREA_OFFSET)) {
+		return -EIO;
+	}
+
+	return data;
+}
+
+static int program_once_erase_unit(const struct device *dev, off_t offset)
+{
+	const struct flash_simulator_params *params = flash_simulator_get_params(dev);
+	size_t size;
+	uint8_t *flash = flash_simulator_get_memory(dev, &size);
+
+	if (power_lost) {
+		return 0;
+	}
+
+	memset(flash + offset, params->erase_value, params->erase_unit);
+	for (size_t i = 0; i < params->erase_unit; i++) {
+		atomic_clear_bit(programmed, offset - TEST_ZMS_AREA_OFFSET + i);
+	}
+
+	return 0;
+}
+
+/*
+ * Reset right before the close ATE is written: the sector stays open, and it must be
+ * possible to close it after the next mount.
+ */
+ZTEST_F(zms, test_zms_reset_before_close_ate_program_once)
+{
+	static const struct flash_simulator_cb callbacks = {
+		.write_byte = program_once_write_byte,
+		.erase_unit = program_once_erase_unit,
+	};
+	const uint32_t value = 0x12345678;
+	uint32_t data = 0;
+	ssize_t len;
+	int err;
+
+	power_loss_offset = -1;
+	power_lost = false;
+	flash_simulator_set_callbacks(flash_dev, &callbacks);
+	erase_test_partition();
+
+	err = zms_mount(&fixture->fs);
+	zassert_ok(err, "zms_mount call failure: %d", err);
+
+	len = zms_write(&fixture->fs, TEST_DATA_ID, &value, sizeof(value));
+	zassert_equal(len, sizeof(value), "zms_write failed: %zd", len);
+
+	/* The first sector is the write sector. */
+	power_loss_offset =
+		TEST_ZMS_AREA_OFFSET + fixture->fs.sector_size - 2 * fixture->fs.ate_size;
+	(void)zms_sector_use_next(&fixture->fs);
+	zassert_true(power_lost, "the close ATE was not written");
+
+	power_loss_offset = -1;
+	power_lost = false;
+
+	err = zms_mount(&fixture->fs);
+	zassert_ok(err, "zms_mount call failure: %d", err);
+
+	err = zms_sector_use_next(&fixture->fs);
+	zassert_ok(err, "zms_sector_use_next call failure: %d", err);
+
+	len = zms_read(&fixture->fs, TEST_DATA_ID, &data, sizeof(data));
+	zassert_equal(len, sizeof(data), "zms_read failed: %zd", len);
+	zassert_equal(data, value, "unexpected data 0x%x", data);
+
+	execute_long_pattern_write(TEST_DATA_ID + 1, &fixture->fs);
+}
+#endif /* CONFIG_FLASH_SIMULATOR_CALLBACKS && CONFIG_FLASH_SIMULATOR_EXPLICIT_ERASE */
 #endif /* CONFIG_TEST_ZMS_SIMULATOR */
 
 /**
