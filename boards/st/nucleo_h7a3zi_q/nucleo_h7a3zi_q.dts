@@ -60,6 +60,7 @@
 		led1 = &yellow_led;
 		pwm-led0 = &red_pwm_led;
 		sw0 = &user_button;
+		die-temp0 = &digi_die_temp;
 	};
 };
 
@@ -160,5 +161,9 @@ zephyr_udc0: &usbotg_hs {
 };
 
 &dmamux1 {
+	status = "okay";
+};
+
+&digi_die_temp {
 	status = "okay";
 };
