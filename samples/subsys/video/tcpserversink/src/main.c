@@ -44,7 +44,8 @@ int configure_encoder(void)
 {
 	struct video_buffer *buffer;
 	struct video_format fmt;
-	struct video_caps caps;
+	struct video_caps caps = {0};
+	size_t out_buf_align;
 	uint32_t size;
 	int i;
 
@@ -60,6 +61,9 @@ int configure_encoder(void)
 		LOG_ERR("Unable to retrieve video capabilities");
 		return -1;
 	}
+
+	/* Use the larger of the alignments the encoder and the application ask for */
+	out_buf_align = MAX(caps.buf_align, CONFIG_VIDEO_BUFFER_POOL_ALIGN);
 
 	LOG_INF("- Encoder output capabilities:");
 	i = 0;
@@ -128,7 +132,7 @@ int configure_encoder(void)
 		return -1;
 	}
 
-	buffer = video_buffer_aligned_alloc(size, CONFIG_VIDEO_BUFFER_POOL_ALIGN, K_NO_WAIT);
+	buffer = video_buffer_aligned_alloc(size, out_buf_align, K_NO_WAIT);
 	if (buffer == NULL) {
 		LOG_ERR("Unable to alloc compressed video buffer size=%d", size);
 		return -1;
@@ -217,7 +221,7 @@ int main(void)
 #endif
 	int ret, sock, client;
 	struct video_format fmt;
-	struct video_caps caps;
+	struct video_caps caps = {0};
 	struct video_frmival frmival;
 	struct video_frmival_enum fie;
 	enum video_buf_type type = VIDEO_BUF_TYPE_OUTPUT;
@@ -405,12 +409,9 @@ int main(void)
 
 	/* Alloc Buffers */
 	for (i = 0; i < ARRAY_SIZE(buffers); i++) {
-		/*
-		 * For some hardwares, such as the PxP used on i.MX RT1170 to do image rotation,
-		 * buffer alignment is needed in order to achieve the best performance
-		 */
-		buffers[i] = video_buffer_aligned_alloc(fmt.size, CONFIG_VIDEO_BUFFER_POOL_ALIGN,
-							K_NO_WAIT);
+		/* Use the larger of the alignments the driver and the application ask for */
+		buffers[i] = video_buffer_aligned_alloc(
+			fmt.size, MAX(caps.buf_align, CONFIG_VIDEO_BUFFER_POOL_ALIGN), K_NO_WAIT);
 		if (buffers[i] == NULL) {
 			LOG_ERR("Unable to alloc video buffer");
 			return 0;
