@@ -305,11 +305,11 @@ ZTEST(ptp_msg_post_recv, test_valid_tlv_is_parsed_and_linked)
 
 	init_announce_msg(&msg);
 	msg.header.msg_length = net_htons(len);
-	tlv = (struct ptp_tlv *)msg.announce.suffix;
+	tlv = (struct ptp_tlv *)PTP_MSG_SUFFIX(&msg, announce);
 	tlv->type = net_htons(PTP_TLV_TYPE_PAD);
 	tlv->length = net_htons(2);
-	msg.announce.suffix[sizeof(*tlv)] = 0xAA;
-	msg.announce.suffix[sizeof(*tlv) + 1] = 0x55;
+	tlv->value[0] = 0xAA;
+	tlv->value[1] = 0x55;
 
 	zassert_ok(ptp_msg_post_recv(&port, &msg, len), "TLV post-receive failed");
 	zassert_equal(tlv_alloc_calls, 1, "TLV container not allocated");
@@ -331,7 +331,7 @@ ZTEST(ptp_msg_post_recv, test_odd_tlv_length_is_rejected)
 
 	init_announce_msg(&msg);
 	msg.header.msg_length = net_htons(len);
-	tlv = (struct ptp_tlv *)msg.announce.suffix;
+	tlv = (struct ptp_tlv *)PTP_MSG_SUFFIX(&msg, announce);
 	tlv->type = net_htons(PTP_TLV_TYPE_PAD);
 	tlv->length = net_htons(1);
 
@@ -349,7 +349,7 @@ ZTEST(ptp_msg_post_recv, test_oversized_tlv_length_is_rejected)
 
 	init_announce_msg(&msg);
 	msg.header.msg_length = net_htons(len);
-	tlv = (struct ptp_tlv *)msg.announce.suffix;
+	tlv = (struct ptp_tlv *)PTP_MSG_SUFFIX(&msg, announce);
 	tlv->type = net_htons(PTP_TLV_TYPE_PAD);
 	tlv->length = net_htons(2);
 
@@ -367,7 +367,7 @@ ZTEST(ptp_msg_post_recv, test_header_tlv_length_mismatch_is_rejected)
 
 	init_announce_msg(&msg);
 	msg.header.msg_length = net_htons(sizeof(struct ptp_announce_msg));
-	tlv = (struct ptp_tlv *)msg.announce.suffix;
+	tlv = (struct ptp_tlv *)PTP_MSG_SUFFIX(&msg, announce);
 	tlv->type = net_htons(PTP_TLV_TYPE_PAD);
 	tlv->length = net_htons(2);
 
@@ -507,7 +507,8 @@ ZTEST(ptp_msg_post_recv, test_add_tlv_uses_suffix_and_existing_tail)
 	first->type = PTP_TLV_TYPE_PAD;
 	first->length = 2;
 	zassert_equal(sys_slist_len(&msg.tlvs), 1, "first TLV not linked to message");
-	zassert_equal((uint8_t *)first, msg.announce.suffix, "first TLV placement mismatch");
+	zassert_equal((uint8_t *)first, PTP_MSG_SUFFIX(&msg, announce),
+		      "first TLV placement mismatch");
 	zassert_equal(msg.header.msg_length,
 		      sizeof(struct ptp_announce_msg) + sizeof(struct ptp_tlv) + 2,
 		      "message length not extended");
@@ -516,7 +517,7 @@ ZTEST(ptp_msg_post_recv, test_add_tlv_uses_suffix_and_existing_tail)
 	zassert_not_null(second, "second TLV allocation failed");
 	zassert_equal(sys_slist_len(&msg.tlvs), 2, "second TLV not linked to message");
 	zassert_equal((uint8_t *)second,
-		      msg.announce.suffix + sizeof(struct ptp_tlv) + first->length,
+		      PTP_MSG_SUFFIX(&msg, announce) + sizeof(struct ptp_tlv) + first->length,
 		      "second TLV placement mismatch");
 }
 

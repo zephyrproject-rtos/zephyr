@@ -518,7 +518,7 @@ int ptp_clock_management_msg_process(struct ptp_port *port, struct ptp_msg *msg)
 	enum ptp_mgmt_op action = ptp_mgmt_action(msg);
 	struct ptp_port_id *target_port = &msg->management.target_port_id;
 	const struct ptp_default_ds *dds = ptp_clock_default_ds();
-	struct ptp_tlv_mgmt *mgmt = (struct ptp_tlv_mgmt *)msg->management.suffix;
+	struct ptp_tlv_mgmt *mgmt = (struct ptp_tlv_mgmt *)PTP_MSG_SUFFIX(msg, management);
 	struct ptp_port *iter;
 
 	if (!ptp_clock_id_eq(&dds->clk_id, &target_port->clk_id) &&

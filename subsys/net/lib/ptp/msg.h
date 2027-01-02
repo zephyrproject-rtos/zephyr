@@ -114,8 +114,6 @@ struct ptp_announce_msg {
 	uint16_t	       steps_rm;
 	/** Time source of a clock of the sender. */
 	uint8_t		       time_src;
-	/** Flexible array of zero or more TLV entities. */
-	uint8_t		       suffix[];
 } __packed;
 
 /**
@@ -126,8 +124,6 @@ struct ptp_sync_msg {
 	struct ptp_header    hdr;
 	/** PTP Instance Time of an originating PTP Instance when message was transmitted. */
 	struct ptp_timestamp origin_timestamp;
-	/** Flexible array of zero or more TLV entities. */
-	uint8_t		     suffix[];
 } __packed;
 
 /**
@@ -138,8 +134,6 @@ struct ptp_delay_req_msg {
 	struct ptp_header    hdr;
 	/** PTP Instance Time of an originating PTP Instance when message was transmitted. */
 	struct ptp_timestamp origin_timestamp;
-	/** Flexible array of zero or more TLV entities. */
-	uint8_t		     suffix[];
 } __packed;
 
 /**
@@ -150,8 +144,6 @@ struct ptp_follow_up_msg {
 	struct ptp_header    hdr;
 	/** Precise timestamp of Sync message corresponding to that message. */
 	struct ptp_timestamp precise_origin_timestamp;
-	/** Flexible array of zero or more TLV entities. */
-	uint8_t		     suffix[];
 } __packed;
 
 /**
@@ -164,8 +156,6 @@ struct ptp_delay_resp_msg {
 	struct ptp_timestamp receive_timestamp;
 	/** Port's ID of the sender of Delay_Req message. */
 	struct ptp_port_id   req_port_id;
-	/** Flexible array of zero or more TLV entities. */
-	uint8_t		     suffix[];
 } __packed;
 
 /**
@@ -180,8 +170,6 @@ struct ptp_pdelay_req_msg {
 	/** Padding. */
 	struct ptp_port_id   reserved; /* make it the same length as ptp_pdelay_resp */
 	/** @endcond */
-	/** Flexible array of zero or more TLV entities. */
-	uint8_t		     suffix[];
 } __packed;
 
 /**
@@ -194,8 +182,6 @@ struct ptp_pdelay_resp_msg {
 	struct ptp_timestamp req_receipt_timestamp;
 	/** Port's ID of the sender of Pdelay_Req message. */
 	struct ptp_port_id   req_port_id;
-	/** Flexible array of zero or more TLV entities. */
-	uint8_t		     suffix[];
 } __packed;
 
 /**
@@ -208,8 +194,6 @@ struct ptp_pdelay_resp_follow_up_msg {
 	struct ptp_timestamp resp_origin_timestamp;
 	/** Port's ID of the sender of Pdelay_Req message. */
 	struct ptp_port_id   req_port_id;
-	/** Flexible array of zero or more TLV entities. */
-	uint8_t		     suffix[];
 } __packed;
 
 /**
@@ -220,8 +204,6 @@ struct ptp_signaling_msg {
 	struct ptp_header  hdr;
 	/** Port's ID to which this message is addressed. */
 	struct ptp_port_id target_port_id;
-	/** Flexible array of zero or more TLV entities. */
-	uint8_t		   suffix[];
 } __packed;
 
 /**
@@ -246,8 +228,6 @@ struct ptp_management_msg {
 	/** Padding. */
 	uint8_t		   reserved;
 	/** @endcond */
-	/** Flexible array of zero or more TLV entities. */
-	uint8_t		   suffix[];
 } __packed;
 
 /**
@@ -306,6 +286,19 @@ struct ptp_msg {
 	/** Protocol address of the sender/receiver of the message. */
 	struct net_sockaddr_storage addr;
 };
+
+/**
+ * @brief Get the suffix of a PTP message.
+ *
+ * The suffix is the part of the message buffer that follows the fields of the message type.
+ * It holds zero or more TLV entities.
+ *
+ * @param[in] msg    Pointer to the PTP message.
+ * @param[in] member Member of @ref ptp_msg for the type of the message, for example announce.
+ *
+ * @return Pointer to the first byte of the suffix.
+ */
+#define PTP_MSG_SUFFIX(msg, member) (&(msg)->mtu[sizeof((msg)->member)])
 
 /**
  * @brief Function allocating space for a new PTP message.

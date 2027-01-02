@@ -1526,7 +1526,7 @@ static int port_management_resp_tlv_fill(struct ptp_port *port,
 		return -ENOMEM;
 	}
 
-	container->tlv = (struct ptp_tlv *)resp->management.suffix;
+	container->tlv = (struct ptp_tlv *)PTP_MSG_SUFFIX(resp, management);
 	mgmt = (struct ptp_tlv_mgmt *)container->tlv;
 	mgmt->type = PTP_TLV_TYPE_MANAGEMENT;
 	mgmt->id = req_mgmt->id;
@@ -2376,7 +2376,7 @@ int ptp_port_management_error(struct ptp_port *port, struct ptp_msg *msg, enum p
 	int ret;
 	struct ptp_tlv *tlv;
 	struct ptp_tlv_mgmt_err *mgmt_err;
-	struct ptp_tlv_mgmt *mgmt = (struct ptp_tlv_mgmt *)msg->management.suffix;
+	struct ptp_tlv_mgmt *mgmt = (struct ptp_tlv_mgmt *)PTP_MSG_SUFFIX(msg, management);
 	size_t length = offsetof(struct ptp_tlv_mgmt_err, display_data);
 
 	struct ptp_msg *resp = port_management_resp_prepare(port, msg);

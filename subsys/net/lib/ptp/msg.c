@@ -100,34 +100,34 @@ static uint8_t *msg_suffix(struct ptp_msg *msg)
 
 	switch (ptp_msg_type(msg)) {
 	case PTP_MSG_SYNC:
-		suffix = msg->sync.suffix;
+		suffix = PTP_MSG_SUFFIX(msg, sync);
 		break;
 	case PTP_MSG_DELAY_REQ:
-		suffix = msg->delay_req.suffix;
+		suffix = PTP_MSG_SUFFIX(msg, delay_req);
 		break;
 	case PTP_MSG_PDELAY_REQ:
-		suffix = msg->pdelay_req.suffix;
+		suffix = PTP_MSG_SUFFIX(msg, pdelay_req);
 		break;
 	case PTP_MSG_PDELAY_RESP:
-		suffix = msg->pdelay_resp.suffix;
+		suffix = PTP_MSG_SUFFIX(msg, pdelay_resp);
 		break;
 	case PTP_MSG_FOLLOW_UP:
-		suffix = msg->follow_up.suffix;
+		suffix = PTP_MSG_SUFFIX(msg, follow_up);
 		break;
 	case PTP_MSG_DELAY_RESP:
-		suffix = msg->delay_resp.suffix;
+		suffix = PTP_MSG_SUFFIX(msg, delay_resp);
 		break;
 	case PTP_MSG_PDELAY_RESP_FOLLOW_UP:
-		suffix = msg->pdelay_resp_follow_up.suffix;
+		suffix = PTP_MSG_SUFFIX(msg, pdelay_resp_follow_up);
 		break;
 	case PTP_MSG_ANNOUNCE:
-		suffix = msg->announce.suffix;
+		suffix = PTP_MSG_SUFFIX(msg, announce);
 		break;
 	case PTP_MSG_SIGNALING:
-		suffix = msg->signaling.suffix;
+		suffix = PTP_MSG_SUFFIX(msg, signaling);
 		break;
 	case PTP_MSG_MANAGEMENT:
-		suffix = msg->management.suffix;
+		suffix = PTP_MSG_SUFFIX(msg, management);
 		break;
 	}
 

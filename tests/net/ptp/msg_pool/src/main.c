@@ -105,7 +105,7 @@ ZTEST(ptp_msg_pool, test_message_with_too_many_tlvs_is_rejected)
 	msg->header.msg_length = net_htons(len);
 
 	/* TLVs without a value */
-	tlv = (struct ptp_tlv *)msg->announce.suffix;
+	tlv = (struct ptp_tlv *)PTP_MSG_SUFFIX(msg, announce);
 	for (int i = 0; i <= TLV_POOL_SIZE; i++) {
 		tlv[i].type = net_htons(PTP_TLV_TYPE_PAD);
 		tlv[i].length = 0;
@@ -136,7 +136,7 @@ ZTEST(ptp_msg_pool, test_message_with_all_tlv_containers_is_accepted)
 	msg->header.version = PTP_VERSION;
 	msg->header.msg_length = net_htons(len);
 
-	tlv = (struct ptp_tlv *)msg->announce.suffix;
+	tlv = (struct ptp_tlv *)PTP_MSG_SUFFIX(msg, announce);
 	for (int i = 0; i < TLV_POOL_SIZE; i++) {
 		tlv[i].type = net_htons(PTP_TLV_TYPE_PAD);
 		tlv[i].length = 0;
