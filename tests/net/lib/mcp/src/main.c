@@ -1661,6 +1661,56 @@ ZTEST(mcp_server_tests, test_14_tools_list_larger_than_json_chunk)
 	}
 }
 
+static char max_len_text[CONFIG_MCP_TOOL_RESULT_MAX_LEN + 1];
+
+static int test_tool_max_len_result_callback(enum mcp_tool_event_type event, const char *arguments,
+					     const char *execution_token)
+{
+	struct mcp_tool_message response = {
+		.type = MCP_USR_TOOL_RESPONSE,
+		.data = max_len_text,
+		.length = strlen(max_len_text),
+		.is_error = false,
+	};
+
+	ARG_UNUSED(arguments);
+
+	if (event == MCP_TOOL_CANCEL_REQUEST) {
+		return 0;
+	}
+
+	return mcp_server_submit_tool_message(server, &response, execution_token);
+}
+
+/* A text of CONFIG_MCP_TOOL_RESULT_MAX_LEN bytes must reach the client whole. */
+ZTEST(mcp_server_tests, test_15_tools_call_max_len_result)
+{
+	int ret;
+	size_t msg_len;
+	const char *msg;
+	struct mcp_tool_record tool = {
+		.metadata = {
+			.name = "max_len_tool",
+			.input_schema = "{\"type\":\"object\"}",
+		},
+		.callback = test_tool_max_len_result_callback
+	};
+
+	memset(max_len_text, 'a', sizeof(max_len_text) - 1);
+	max_len_text[sizeof(max_len_text) - 2] = 'z';
+
+	ret = mcp_server_add_tool(server, &tool);
+	zassert_equal(ret, 0, "Tool should register successfully");
+
+	send_tools_call_request(valid_client_binding, 3500, "max_len_tool", "{}");
+
+	msg = mcp_transport_mock_get_last_message(valid_client_binding, &msg_len);
+	zassert_not_null(msg, "Response data should not be NULL");
+	zassert_not_null(strstr(msg, max_len_text), "Result text should not be truncated");
+
+	mcp_server_remove_tool(server, "max_len_tool");
+}
+
 static void *mcp_server_tests_setup(void)
 {
 	int ret;
