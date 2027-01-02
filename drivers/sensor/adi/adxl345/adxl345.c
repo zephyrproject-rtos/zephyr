@@ -728,7 +728,7 @@ static int adxl345_pm_action(const struct device *dev,
 			(I2C_DT_IODEV_DEFINE(adxl345_iodev_##inst, DT_DRV_INST(inst));),	   \
 			())
 
-	/** RTIO SQE/CQE pool size depends on the fifo-watermark because we
+	/** RTIO SQE/CQE pool size is sized for the full FIFO (ADXL345_MAX_FIFO_SIZE) because we
 	 * can't just burst-read all the fifo data at once. Datasheet specifies
 	 * we need to get one frame at a time (through the Data registers),
 	 * therefore, we set all the sequence at once to properly pull each
@@ -744,8 +744,8 @@ static int adxl345_pm_action(const struct device *dev,
 				(ADXL345_RTIO_I2C_DEFINE(inst)),				   \
 				())								   \
 	RTIO_DEFINE(adxl345_rtio_ctx_##inst,							   \
-		    2 * DT_INST_PROP(inst, fifo_watermark) + 2,					   \
-		    2 * DT_INST_PROP(inst, fifo_watermark) + 2);
+		    2 * ADXL345_MAX_FIFO_SIZE + 2,						   \
+		    2 * ADXL345_MAX_FIFO_SIZE + 2);
 
 #define ADXL345_CONFIG(inst)									   \
 		.odr = DT_INST_PROP(inst, odr),							   \
