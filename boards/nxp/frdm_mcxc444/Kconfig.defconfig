@@ -9,6 +9,10 @@ if BOARD_FRDM_MCXC444
 config WDT_DISABLE_AT_BOOT
 	default y
 
+# The devicetree describes only INT1 of the on-board FXLS8974.
+configdefault FXLS8974_DRDY_INT1
+	default y
+
 # Die temperature readings use the alternate reference pair.
 choice ADC_MCUX_ADC16_VREF
 	default ADC_MCUX_ADC16_VREF_ALTERNATE if TEMP_KINETIS
