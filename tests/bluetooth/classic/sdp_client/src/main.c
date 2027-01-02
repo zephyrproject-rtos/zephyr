@@ -875,3 +875,55 @@ ZTEST(host_sdp_client, test_chan_ended_with_pending_request)
 	req_expect(&reqs[1], 0U);
 	zassert_equal(atomic_get(&conn_reqs), 2, "%ld connection attempts", atomic_get(&conn_reqs));
 }
+
+/* The SDP database is shared with the BT RX workqueue when GATT over BR/EDR
+ * rebuilds its records, so bt_sdp_register_service() must take the host lock.
+ */
+static struct bt_sdp_attribute sdp_lock_attrs[] = {
+	BT_SDP_NEW_SERVICE,
+};
+
+static struct bt_sdp_record sdp_lock_rec = BT_SDP_RECORD(sdp_lock_attrs);
+
+static K_THREAD_STACK_DEFINE(sdp_lock_stack, 1024);
+static struct k_thread sdp_lock_thread;
+static K_SEM_DEFINE(sdp_lock_started, 0, 1);
+static K_SEM_DEFINE(sdp_lock_done, 0, 1);
+
+static void sdp_lock_runner(void *p1, void *p2, void *p3)
+{
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	k_sem_give(&sdp_lock_started);
+	zassert_ok(bt_sdp_register_service(&sdp_lock_rec));
+	k_sem_give(&sdp_lock_done);
+}
+
+ZTEST(host_sdp_client, test_register_waits_for_host_lock)
+{
+	bool done;
+
+	k_sem_reset(&sdp_lock_started);
+	k_sem_reset(&sdp_lock_done);
+
+	k_thread_create(&sdp_lock_thread, sdp_lock_stack,
+			K_THREAD_STACK_SIZEOF(sdp_lock_stack), sdp_lock_runner, NULL, NULL,
+			NULL, K_PRIO_PREEMPT(5), 0, K_NO_WAIT);
+	zassert_ok(k_sem_take(&sdp_lock_started, K_SECONDS(1)));
+
+	bt_dev_lock();
+	k_sleep(K_MSEC(50));
+	done = (k_sem_take(&sdp_lock_done, K_NO_WAIT) == 0);
+	bt_dev_unlock();
+
+	if (done) {
+		zassert_ok(bt_sdp_unregister_service(&sdp_lock_rec));
+	}
+
+	zassert_false(done, "bt_sdp_register_service() did not wait for the host lock");
+
+	zassert_ok(k_sem_take(&sdp_lock_done, K_SECONDS(1)));
+	zassert_ok(bt_sdp_unregister_service(&sdp_lock_rec));
+}

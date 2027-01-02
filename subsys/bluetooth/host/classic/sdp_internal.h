@@ -70,3 +70,4 @@ struct bt_sdp_pdu_cstate {
 } __packed;
 
 void bt_sdp_init(void);
+bool bt_sdp_has_active_channel(void);
