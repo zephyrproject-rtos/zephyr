@@ -24,12 +24,19 @@ ZTEST_USER(eeprom, test_size)
 ZTEST_USER(eeprom, test_out_of_bounds)
 {
 	const uint8_t data[4] = { 0x01, 0x02, 0x03, 0x03 };
+	uint8_t rd;
 	size_t size;
 	int rc;
 
 	size = eeprom_get_size(eeprom);
 
 	rc = eeprom_write(eeprom, size - 1, data, sizeof(data));
+	zassert_equal(-EINVAL, rc, "Unexpected error code (%d)", rc);
+
+	rc = eeprom_read(eeprom, -1, &rd, 1);
+	zassert_equal(-EINVAL, rc, "Unexpected error code (%d)", rc);
+
+	rc = eeprom_write(eeprom, -1, data, 1);
 	zassert_equal(-EINVAL, rc, "Unexpected error code (%d)", rc);
 }
 
