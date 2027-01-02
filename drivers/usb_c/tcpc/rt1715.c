@@ -710,7 +710,7 @@ static int rt1715_dev_init(const struct device *dev)
 		RT1715_DRIVER_DATA_INIT(DT_DRV_INST(inst));                                        \
 	static const struct rt1715_cfg drv_cfg_rt1715##inst =                                      \
 		RT1715_DRIVER_CFG_INIT(DT_DRV_INST(inst));                                         \
-	DEVICE_DT_INST_DEFINE(inst, &rt1715_dev_init, NULL, &drv_data_rt1715##inst,                \
+	DEVICE_DT_INST_DEFINE(inst, rt1715_dev_init, NULL, &drv_data_rt1715##inst,                 \
 			      &drv_cfg_rt1715##inst, POST_KERNEL, CONFIG_USBC_TCPC_INIT_PRIORITY,  \
 			      &rt1715_driver_api);
 

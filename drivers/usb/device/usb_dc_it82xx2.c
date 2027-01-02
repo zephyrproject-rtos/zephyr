@@ -1610,7 +1610,7 @@ static int it82xx2_usb_dc_init(const struct device *dev)
 }
 
 DEVICE_DT_INST_DEFINE(0,
-	&it82xx2_usb_dc_init,
+	it82xx2_usb_dc_init,
 	NULL,
 	&udata0,
 	&ucfg0,

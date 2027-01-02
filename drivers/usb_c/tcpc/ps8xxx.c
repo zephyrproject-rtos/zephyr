@@ -648,7 +648,7 @@ static int ps8xxx_dev_init(const struct device *dev)
 		PS8XXX_DRIVER_DATA_INIT(DT_DRV_INST(inst));                                        \
 	static const struct ps8xxx_cfg drv_cfg_ps8xxx##inst =                                      \
 		PS8XXX_DRIVER_CFG_INIT(DT_DRV_INST(inst));                                         \
-	DEVICE_DT_INST_DEFINE(inst, &ps8xxx_dev_init, NULL, &drv_data_ps8xxx##inst,                \
+	DEVICE_DT_INST_DEFINE(inst, ps8xxx_dev_init, NULL, &drv_data_ps8xxx##inst,                 \
 			      &drv_cfg_ps8xxx##inst, POST_KERNEL, CONFIG_USBC_TCPC_INIT_PRIORITY,  \
 			      &ps8xxx_driver_api);
 
