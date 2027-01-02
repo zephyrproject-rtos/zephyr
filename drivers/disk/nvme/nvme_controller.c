@@ -503,7 +503,7 @@ disable_controller:
 		DEVICE_PCIE_INST_INIT(n, pcie),				\
 	};								\
 									\
-	DEVICE_DT_INST_DEFINE(n, &nvme_controller_init,			\
+	DEVICE_DT_INST_DEFINE(n, nvme_controller_init,			\
 			      NULL, &nvme_ctrlr_data_##n,		\
 			      &nvme_ctrlr_cfg_##n, POST_KERNEL,		\
 			      CONFIG_KERNEL_INIT_PRIORITY_DEVICE, NULL);

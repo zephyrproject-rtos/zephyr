@@ -136,7 +136,7 @@ static int disk_mmc_init(const struct device *dev)
 	};									\
 										\
 	DEVICE_DT_INST_DEFINE(n,						\
-			&disk_mmc_init,					\
+			disk_mmc_init,						\
 			NULL,							\
 			&mmc_data_##n,					\
 			&mmc_config_##n,					\
