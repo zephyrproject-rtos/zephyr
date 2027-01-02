@@ -1798,10 +1798,14 @@ static void conn_state_actions(struct bt_conn *conn, bt_conn_state_t old_state,
 			bt_conn_unref(conn);
 			break;
 		case BT_CONN_INITIATING_FILTER_LIST:
-			/* this indicates LE Create Connection with filter
-			 * policy has been stopped. This can only be triggered
-			 * by the application, so don't notify.
+			/* LE Create Connection with filter policy has been
+			 * stopped, by the application or, with conn->err set,
+			 * because the Host could not restart it.
 			 */
+			if (conn->err != 0U) {
+				notify_connected(conn);
+			}
+
 			bt_conn_unref(conn);
 			break;
 		case BT_CONN_ADV_CONNECTABLE:
@@ -5277,15 +5281,22 @@ int bt_conn_create_auto_stop(void)
 		return -EINVAL;
 	}
 
-	if (!atomic_test_bit(bt_dev.flags, BT_DEV_INITIATING)) {
+	/* The Controller has not accepted the start of the initiator yet, or it
+	 * has reported a connection since the lookup above.
+	 */
+	if (!atomic_test_bit(conn->flags, BT_CONN_INITIATOR_STARTED) ||
+	    conn->state != BT_CONN_INITIATING_FILTER_LIST) {
 		bt_conn_unref(conn);
 		return -EINVAL;
 	}
 
+	/* Changing the state also keeps le_conn_complete_cancel() from
+	 * restarting an initiator that an RPA update has cancelled.
+	 */
 	bt_conn_set_state(conn, BT_CONN_DISCONNECTED);
 	bt_conn_unref(conn);
 
-	err = bt_le_create_conn_cancel();
+	err = bt_le_create_conn_stop();
 	if (err) {
 		LOG_ERR("Failed to stop initiator");
 		return err;
