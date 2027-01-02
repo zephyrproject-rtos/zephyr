@@ -359,7 +359,7 @@ static void sent_nxp_s32_isr_error(const struct device *dev)
 	SENT_NXP_S32_IRQ_CONFIG(n)                                                                 \
 	SENT_NXP_S32_ARRAY_CHANNEL_CONFIG(n)                                                       \
 	SENT_NXP_S32_CALLBACK(n)                                                                   \
-	static struct sent_nxp_s32_config sent_nxp_s32_config_##n = {                              \
+	static const struct sent_nxp_s32_config sent_nxp_s32_config_##n = {                        \
 		.ctrl_inst = SENT_NXP_S32_HW_INSTANCE(n),                                          \
 		.ctrl_id = n,                                                                      \
 		.num_channels = DT_INST_CHILD_NUM_STATUS_OKAY(n),                                  \

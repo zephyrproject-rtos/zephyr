@@ -475,7 +475,7 @@ static const Psi5_Ip_ConfigType psi5_nxp_s32_controller_config = {
 #define DEV_PSI5_NXP_S32_INIT(n)                                                                   \
 	PINCTRL_DT_INST_DEFINE(n);                                                                 \
 	PSI5_NXP_S32_IRQ_CONFIG(n)                                                                 \
-	static struct psi5_nxp_s32_config psi5_nxp_s32_config_##n = {                              \
+	static const struct psi5_nxp_s32_config psi5_nxp_s32_config_##n = {                        \
 		.ctrl_inst = PSI5_NXP_S32_HW_INSTANCE(n),                                          \
 		.base = (PSI5_Type *)DT_INST_REG_ADDR(n),                                          \
 		.channel_mask = DT_INST_FOREACH_CHILD_STATUS_OKAY_SEP(                             \
