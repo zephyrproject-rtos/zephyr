@@ -1,0 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Matias Lopez, Iomico
+# SPDX-License-Identifier: Apache-2.0
+
+config BOARD_ADAFRUIT_FEATHER_RP2350
+	select SOC_RP2350A_M33_0 if BOARD_ADAFRUIT_FEATHER_RP2350_RP2350A_M33_0
