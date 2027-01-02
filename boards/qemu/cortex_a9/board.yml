@@ -4,3 +4,5 @@ board:
   vendor: qemu
   socs:
   - name: xc7z007s
+    variants:
+    - name: xip

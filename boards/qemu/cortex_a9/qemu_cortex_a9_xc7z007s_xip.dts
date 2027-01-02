@@ -1,0 +1,26 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2021 Weidmueller Interface GmbH & Co. KG
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Renesas Electronics Corporation
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include "qemu_cortex_a9.dts"
+
+/*
+ * With XIP, the image cannot run from flash0 at 0x0, the default:
+ * - The SoC maps 0x1000-0x30000 (OCM) as execute-never, which would
+ *   override the code mapping and fault right after the MMU is enabled.
+ * - flash0 would overlap sram0, so copying the data and clearing the bss
+ *   would overwrite the code of images larger than 1 MB.
+ *
+ * Split the 512 MB of DDR in two instead: the lower half (from 1 MB) for
+ * RAM, and the upper half as the flash the image runs from. QEMU loads the
+ * ELF there directly.
+ */
+&flash0 {
+	reg = <0x10000000 DT_SIZE_M(256)>;
+};
+
+&sram0 {
+	reg = <0x00100000 DT_SIZE_M(255)>;
+};
