@@ -57,7 +57,7 @@ static int uart_rpmsg_poll_in(const struct device *dev, unsigned char *p_char)
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
 	struct uart_rpmsg_data *data = dev->data;
-	uint32_t read;
+	uint32_t read = 0U;
 
 	K_SPINLOCK(&data->rx_lock) {
 		read = ring_buf_get(&data->rx_rb, p_char, 1);
@@ -192,7 +192,7 @@ static void uart_rpmsg_tx_drain_handler(struct k_work *work)
 static int uart_rpmsg_fifo_fill(const struct device *dev, const uint8_t *tx_data, int size)
 {
 	struct uart_rpmsg_data *data = dev->data;
-	uint32_t written;
+	uint32_t written = 0U;
 
 	if (size <= 0) {
 		return 0;
@@ -212,7 +212,7 @@ static int uart_rpmsg_fifo_fill(const struct device *dev, const uint8_t *tx_data
 static int uart_rpmsg_fifo_read(const struct device *dev, uint8_t *rx_data, const int size)
 {
 	struct uart_rpmsg_data *data = dev->data;
-	uint32_t read;
+	uint32_t read = 0U;
 
 	if (size <= 0) {
 		return 0;
@@ -315,7 +315,7 @@ static void uart_rpmsg_irq_callback_set(const struct device *dev, uart_irq_callb
 
 static void uart_rpmsg_on_rx_bytes(struct uart_rpmsg_data *data, const void *payload, size_t len)
 {
-	uint32_t written;
+	uint32_t written = 0U;
 #ifdef CONFIG_UART_INTERRUPT_DRIVEN
 	bool kick_soft_irq = false;
 #endif
