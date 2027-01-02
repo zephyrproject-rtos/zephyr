@@ -130,17 +130,19 @@ int bt_sco_server_unregister(struct bt_sco_server *server)
 
 static void notify_connected(struct bt_conn *conn)
 {
+	/* bt_disable() called in one of the callbacks sets conn->err */
+	const uint8_t err = conn->err;
 	struct bt_sco_conn_cb *callback;
 
 	SYS_SLIST_FOR_EACH_CONTAINER(&sco_conn_cbs, callback, _node) {
 		if (callback->connected) {
-			callback->connected(conn, conn->err);
+			callback->connected(conn, err);
 		}
 	}
 
 	STRUCT_SECTION_FOREACH(bt_sco_conn_cb, cb) {
 		if (cb->connected) {
-			cb->connected(conn, conn->err);
+			cb->connected(conn, err);
 		}
 	}
 }
