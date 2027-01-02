@@ -28,5 +28,6 @@ int mock_bt_iso_disconnected(struct bt_iso_chan *chan, uint8_t err);
 
 DECLARE_FAKE_VALUE_FUNC(int, bt_iso_chan_get_tx_sync, const struct bt_iso_chan *,
 			struct bt_iso_tx_info *);
+DECLARE_FAKE_VALUE_FUNC(int, bt_iso_remove_data_path, const struct bt_iso_chan *, uint8_t);
 
 #endif /* MOCKS_ISO_H_ */

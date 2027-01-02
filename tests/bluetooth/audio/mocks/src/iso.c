@@ -21,12 +21,15 @@
 #include "iso.h"
 
 /* List of fakes used by this unit tester */
-#define FFF_FAKES_LIST(FAKE) FAKE(bt_iso_chan_get_tx_sync)
+#define FFF_FAKES_LIST(FAKE)                                                                       \
+	FAKE(bt_iso_chan_get_tx_sync)                                                              \
+	FAKE(bt_iso_remove_data_path)
 
 static struct bt_iso_server *iso_server;
 
 DEFINE_FAKE_VALUE_FUNC(int, bt_iso_chan_get_tx_sync, const struct bt_iso_chan *,
 		       struct bt_iso_tx_info *);
+DEFINE_FAKE_VALUE_FUNC(int, bt_iso_remove_data_path, const struct bt_iso_chan *, uint8_t);
 
 int bt_iso_chan_send(struct bt_iso_chan *chan, struct net_buf *buf, uint16_t seq_num)
 {
@@ -96,14 +99,6 @@ int bt_iso_setup_data_path(const struct bt_iso_chan *chan, uint8_t dir,
 	ARG_UNUSED(chan);
 	ARG_UNUSED(dir);
 	ARG_UNUSED(path);
-
-	return 0;
-}
-
-int bt_iso_remove_data_path(const struct bt_iso_chan *chan, uint8_t dir)
-{
-	ARG_UNUSED(chan);
-	ARG_UNUSED(dir);
 
 	return 0;
 }
