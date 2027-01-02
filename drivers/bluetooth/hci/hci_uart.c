@@ -1,4 +1,4 @@
-/* h4.c - H:4 UART based Bluetooth driver */
+/* H:4 UART based Bluetooth driver */
 
 /*
  * Copyright (c) 2015-2016 Intel Corporation
