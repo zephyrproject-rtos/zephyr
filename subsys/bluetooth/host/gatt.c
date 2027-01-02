@@ -4132,6 +4132,9 @@ int bt_gatt_deferred_error_rsp(uint32_t id, int err)
 }
 #endif /* CONFIG_BT_GATT_DEFERRED_RSP */
 
+/* Connections with a restored Service Changed indication waiting for completion */
+static ATOMIC_DEFINE(sc_restore_pending, CONFIG_BT_MAX_CONN);
+
 static void sc_restore_rsp(struct bt_conn *conn,
 			   struct bt_gatt_indicate_params *params, uint8_t err)
 {
@@ -4140,6 +4143,8 @@ static void sc_restore_rsp(struct bt_conn *conn,
 #endif
 
 	LOG_DBG("err 0x%02x", err);
+
+	atomic_clear_bit(sc_restore_pending, bt_conn_index(conn));
 
 #if defined(CONFIG_BT_GATT_CACHING)
 	/* BLUETOOTH CORE SPECIFICATION Version 5.3 | Vol 3, Part G page 1476:
@@ -4190,6 +4195,15 @@ static void sc_restore(struct bt_conn *conn)
 
 	index = bt_conn_index(conn);
 
+	/* This is called again when the link is encrypted and when an EATT
+	 * bearer connects. The saved range is cleared when the indication
+	 * already sent is confirmed, so do not send it again meanwhile.
+	 */
+	if (atomic_test_and_set_bit(sc_restore_pending, index)) {
+		LOG_DBG("SC restore already pending");
+		return;
+	}
+
 	sc_range[index][0] = sys_cpu_to_le16(cfg->data.start);
 	sc_range[index][1] = sys_cpu_to_le16(cfg->data.end);
 
@@ -4199,6 +4213,7 @@ static void sc_restore(struct bt_conn *conn)
 	sc_restore_params[index].len = sizeof(sc_range[index]);
 
 	if (bt_gatt_indicate(conn, &sc_restore_params[index])) {
+		atomic_clear_bit(sc_restore_pending, index);
 		LOG_ERR("SC restore indication failed");
 	}
 }
