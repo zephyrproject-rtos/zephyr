@@ -132,4 +132,53 @@ ZTEST(ptp_tlv_mgmt, test_user_description_is_parsed_into_container)
 	ptp_tlv_free(container);
 }
 
+ZTEST(ptp_tlv_mgmt, test_management_error_status_without_display_data_round_trip)
+{
+	static const uint8_t mgmt_err_tlv[] = {
+		0x00, 0x02,             /* tlvType: MANAGEMENT_ERROR_STATUS */
+		0x00, 0x08,             /* lengthField: 8 (no displayData) */
+		0x00, 0x06,             /* managementErrorId: NOT_SUPPORTED */
+		0x00, 0x01,             /* managementId: CLOCK_DESCRIPTION */
+		0x00, 0x00, 0x00, 0x00, /* reserved */
+	};
+	struct ptp_tlv_container *container = receive_tlv(mgmt_err_tlv, sizeof(mgmt_err_tlv));
+	struct ptp_tlv_mgmt_err *mgmt_err;
+	int ret = ptp_tlv_post_recv(&container->tlv);
+
+	zassert_equal(ret, 0, "parse failed with %d", ret);
+	mgmt_err = (struct ptp_tlv_mgmt_err *)container->tlv;
+	zassert_equal(mgmt_err->err_id, PTP_MGMT_ERR_NOT_SUPPORTED,
+		      "unexpected managementErrorId 0x%04x", mgmt_err->err_id);
+	zassert_equal(mgmt_err->id, PTP_MGMT_CLOCK_DESCRIPTION, "unexpected managementId 0x%04x",
+		      mgmt_err->id);
+	assert_guard_intact(sizeof(mgmt_err_tlv));
+
+	ptp_tlv_pre_send(&container->tlv);
+
+	zassert_mem_equal(rx_buf, mgmt_err_tlv, sizeof(mgmt_err_tlv),
+			  "TLV differs from the received one after pre_send");
+	assert_guard_intact(sizeof(mgmt_err_tlv));
+
+	ptp_tlv_free(container);
+}
+
+ZTEST(ptp_tlv_mgmt, test_management_error_status_short_tlv_is_rejected)
+{
+	static const uint8_t short_mgmt_err_tlv[] = {
+		0x00, 0x02, /* tlvType: MANAGEMENT_ERROR_STATUS */
+		0x00, 0x06, /* lengthField: 6 (shorter than fixed fields) */
+		0x00, 0x06, /* managementErrorId */
+		0x00, 0x01, /* managementId */
+		0x00, 0x00, /* truncated reserved */
+	};
+	struct ptp_tlv_container *container =
+		receive_tlv(short_mgmt_err_tlv, sizeof(short_mgmt_err_tlv));
+	int ret = ptp_tlv_post_recv(&container->tlv);
+
+	zassert_equal(ret, -EBADMSG, "short management error TLV should be rejected");
+	assert_guard_intact(sizeof(short_mgmt_err_tlv));
+
+	ptp_tlv_free(container);
+}
+
 ZTEST_SUITE(ptp_tlv_mgmt, NULL, NULL, NULL, NULL, NULL);
