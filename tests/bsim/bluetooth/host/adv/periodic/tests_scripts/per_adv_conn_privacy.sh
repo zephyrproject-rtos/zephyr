@@ -14,11 +14,11 @@ EXECUTE_TIMEOUT=60
 cd ${BSIM_OUT_PATH}/bin
 
 Execute ./bs_${BOARD_TS}_tests_bsim_bluetooth_host_adv_periodic_prj_conf \
-  -v=${verbosity_level} -s=${simulation_id} -d=0 -RealEncryption=0 \
+  -v=${verbosity_level} -s=${simulation_id} -d=0 -RealEncryption=1 \
   -testid=per_adv_conn_privacy_advertiser -rs=23
 
 Execute ./bs_${BOARD_TS}_tests_bsim_bluetooth_host_adv_periodic_prj_conf \
-  -v=${verbosity_level} -s=${simulation_id} -d=1 -RealEncryption=0 \
+  -v=${verbosity_level} -s=${simulation_id} -d=1 -RealEncryption=1 \
   -testid=per_adv_conn_privacy_sync -rs=6
 
 Execute ./bs_2G4_phy_v1 -v=${verbosity_level} -s=${simulation_id} \

@@ -55,6 +55,9 @@ tests:
       - CONFIG_FLASH=y
       - CONFIG_FLASH_MAP=y
       - CONFIG_BT_HOST_CRYPTO_PRNG=n
+      # PSA key storage
+      - CONFIG_SECURE_STORAGE=y
+      - CONFIG_SECURE_STORAGE_ITS_TRANSFORM_AEAD_NO_INSECURE_KEY_WARNING=y
   bluetooth.host_id.settings.privacy:
     <<: *host_id_settings
     extra_args:
