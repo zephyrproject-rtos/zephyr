@@ -1,0 +1,41 @@
+# Copyright (c) 2026 Texas Instruments Incorporated
+# SPDX-License-Identifier: Apache-2.0
+
+config TI_GSC
+	bool "Texas Instruments Global Security Controller"
+	default y
+	depends on DT_HAS_TI_AM13_GSC_ENABLED
+	help
+	  Build the Global Security Controller (GSC) support, which controls privileged and
+	  unprivileged access to SRAM, flash and peripherals.
+
+config SOC_GSC_POLICY
+	bool "Apply the GSC protection policy from devicetree"
+	depends on TI_GSC
+	select SOC_EARLY_INIT_HOOK
+	help
+	  Apply the ti,am13-gsc policy properties (flash write protection, hide protection,
+	  privilege attributes, lock and commit). Any failure stops the policy and returns its
+	  error, so a partly applied policy is never reported as success.
+
+config SOC_GSC_HIDE
+	bool "Apply the hide protection from ti,hide-ranges and ti,hide-enable"
+	depends on SOC_GSC_POLICY
+	help
+	  The hide ranges are write-once and, once enabled, any read or execute of a hidden range
+	  raises an NMI until BOOTRST. Leave this off during development so a wrong range cannot
+	  lock out the running image.
+
+config SOC_GSC_LOCK
+	bool "Lock the GSC groups listed in ti,lock-groups"
+	depends on SOC_GSC_POLICY
+	help
+	  Lock the groups after the policy is applied. Leave this off during development so the
+	  GSC registers stay writable.
+
+config SOC_GSC_COMMIT
+	bool "Commit the GSC groups listed in ti,commit-groups"
+	depends on SOC_GSC_LOCK
+	help
+	  Commit the locked groups so they cannot be unlocked until BOOTRST. Leave this off during
+	  development, since a committed group cannot be reconfigured until BOOTRST.
