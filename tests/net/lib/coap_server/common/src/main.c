@@ -1184,6 +1184,120 @@ ZTEST(coap_service, test_critical_option_repeated)
 	zsock_close(sock);
 }
 
+/* What notify_resource_0() does to the first observer it is called for. */
+enum notify_action {
+	NOTIFY_REMOVE_BY_RESET,
+	NOTIFY_REMOVE_BY_ADDR,
+};
+
+#define NOTIFY_OBSERVERS 3U
+#define NOTIFY_RESET_WAIT_MS 100
+
+static struct {
+	enum notify_action action;
+	int sock;
+	uint16_t pending_id;
+	size_t calls;
+} notify_test;
+
+static void notify_resource_0(struct coap_resource *resource, struct coap_observer *observer)
+{
+	if (notify_test.calls++ > 0U) {
+		return;
+	}
+
+	if (notify_test.action == NOTIFY_REMOVE_BY_RESET) {
+		/* The observer resets the pending message. The server thread is
+		 * given the time to handle that, but must not remove the observer
+		 * before the walk has ended.
+		 */
+		send_empty(notify_test.sock, COAP_TYPE_RESET, notify_test.pending_id);
+		(void)k_sleep(K_MSEC(NOTIFY_RESET_WAIT_MS));
+		zexpect_true(sys_slist_find(&resource->observers, &observer->list, NULL),
+			     "the observer was removed during the walk");
+	} else {
+		zassert_ok(coap_resource_remove_observer_by_addr(resource,
+								 net_sad(&observer->addr)));
+	}
+}
+
+/* Registers the client and two more endpoints as observers of resource_0,
+ * the client first, and calls coap_service_notify() on it.
+ */
+static void notify_with_removal(enum notify_action action)
+{
+	struct net_sockaddr_in6 addrs[NOTIFY_OBSERVERS];
+	int ret;
+
+	wait_for_service(&service_A, 1);
+	zassert_equal(coap_service_is_running(&service_A), 1);
+
+	notify_test.action = action;
+	notify_test.calls = 0U;
+	notify_test.sock = open_client(&addrs[0]);
+	for (size_t i = 1U; i < ARRAY_SIZE(addrs); i++) {
+		addrs[i] = addrs[0];
+		addrs[i].sin6_port = net_htons(net_ntohs(addrs[0].sin6_port) + i);
+	}
+
+	ARRAY_FOR_EACH_PTR(addrs, addr) {
+		zassert_equal(observe_resource_0(addr, 0U), 0, "the observer was not registered");
+	}
+
+	/* A Reset is accepted only for a pending message. */
+	notify_test.pending_id = send_confirmable(&addrs[0]);
+	zassert_true(message_received(notify_test.sock, COAP_TYPE_CON, notify_test.pending_id),
+		     "the message did not arrive");
+
+	resource_0.notify = notify_resource_0;
+	ret = coap_service_notify(&service_A, &resource_0);
+	resource_0.notify = NULL;
+
+	/* Let a removal that waited for the walk finish. */
+	(void)k_sleep(K_MSEC(NOTIFY_RESET_WAIT_MS));
+
+	zexpect_ok(ret);
+	zexpect_equal(notify_test.calls, NOTIFY_OBSERVERS,
+		      "%zu of the %u observers were notified", notify_test.calls,
+		      NOTIFY_OBSERVERS);
+	zexpect_equal(observe_resource_0(&addrs[0], 1U), -ENOENT,
+		      "the first observer was not removed");
+	for (size_t i = 1U; i < ARRAY_SIZE(addrs); i++) {
+		zexpect_equal(observe_resource_0(&addrs[i], 1U), 1,
+			      "observer %zu was not registered any more", i);
+	}
+
+	if (action == NOTIFY_REMOVE_BY_ADDR) {
+		send_empty(notify_test.sock, COAP_TYPE_ACK, notify_test.pending_id);
+	}
+}
+
+/* The server thread may have to remove an observer, here on a Reset, while
+ * another thread notifies the observers of its resource. The removal must wait
+ * until the walk over them has ended, and all of them must be notified.
+ */
+ZTEST(coap_service, test_notify_with_concurrent_removal)
+{
+	notify_with_removal(NOTIFY_REMOVE_BY_RESET);
+}
+
+/* A resource is notified through the service that owns it, and only if it has
+ * a notify callback.
+ */
+ZTEST(coap_service, test_service_notify_checks_resource)
+{
+	zassert_equal(coap_service_notify(&service_B, &resource_0), -EINVAL,
+		      "a resource of another service was notified");
+	zassert_equal(coap_service_notify(&service_A, &resource_0), -ENOENT,
+		      "a resource without a notify callback was notified");
+}
+
+/* A notify callback may remove the observer it was called for. */
+ZTEST(coap_service, test_notify_callback_removes_observer)
+{
+	notify_with_removal(NOTIFY_REMOVE_BY_ADDR);
+}
+
 static void coap_service_after(void *fixture)
 {
 	ARG_UNUSED(fixture);
