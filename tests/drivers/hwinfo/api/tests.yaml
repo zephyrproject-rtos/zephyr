@@ -27,3 +27,12 @@ tests:
       - mimxrt2660_evk/mimxrt2663/cm85
     integration_platforms:
       - mimxrt2660_evk/mimxrt2663/cm85
+  drivers.hwinfo.api.ch582m:
+    tags:
+      - drivers
+      - hwinfo
+    depends_on: hwinfo
+    platform_allow:
+      - ch582m_dev_board
+    integration_platforms:
+      - ch582m_dev_board
