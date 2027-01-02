@@ -124,10 +124,10 @@ def main():
         if node.props:
             for item in node.props:
                 # We currently do not support phandle-arrays for edt -> cmake conversion.
-                # The code below supports the following phandle types:
-                # - phandle: which specifies a reference to a single node
+                # The code below supports the following node references:
+                # - path or phandle: a reference to a single node
                 # - phandles: which specifies a bare list of references to other nodes
-                if "phandle" in node.props[item].type:
+                if node.props[item].type == "path" or "phandle" in node.props[item].type:
                     if "array" in node.props[item].type:
                         continue  # phandle-array not supported
                     # Convert array to CMake list
