@@ -1,0 +1,20 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Raspberry Pi Pico (RP2350) SIO doorbell signalling mailbox controller.
+
+  Exposes the 8 independent 1-bit latching doorbells backed by
+  SIO_DOORBELL_OUT_SET / SIO_DOORBELL_IN_SET / SIO_DOORBELL_IN_CLR on
+  SIO_IRQ_BELL.
+
+compatible: "raspberrypi,pico-doorbell"
+
+include: [base.yaml, mailbox-controller.yaml]
+
+properties:
+  interrupts:
+    required: true
+
+mbox-cells:
+  - channel
