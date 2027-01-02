@@ -160,8 +160,6 @@ static int uhc_mcux_enqueue(const struct device *dev, struct uhc_transfer *const
 	usb_status_t status;
 	usb_host_transfer_t *mcux_xfer;
 
-	uhc_xfer_append(dev, xfer);
-
 	/* firstly check and init the mcux endpoint handle */
 	mcux_ep = uhc_mcux_init_hal_ep(dev, xfer);
 	if (mcux_ep == NULL) {
@@ -180,12 +178,16 @@ static int uhc_mcux_enqueue(const struct device *dev, struct uhc_transfer *const
 		uhc_mcux_control(dev, kUSB_HostUpdateControlEndpointAddress, mcux_ep);
 	}
 
+	uhc_xfer_append(dev, xfer);
+
 	uhc_mcux_lock(dev);
 	/* give the transfer to MCUX drv. */
 	status = priv->mcux_if->controllerWritePipe(priv->mcux_host.controllerHandle,
 						    mcux_ep, mcux_xfer);
 	uhc_mcux_unlock(dev);
 	if (status != kStatus_USB_Success) {
+		sys_dlist_remove(&xfer->node);
+		k_mem_slab_free(&mcux_uhc_transfer_pool, mcux_xfer);
 		return -ENOMEM;
 	}
 
