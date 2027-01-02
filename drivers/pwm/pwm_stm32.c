@@ -25,6 +25,7 @@
 
 #include <zephyr/logging/log.h>
 #include <zephyr/irq.h>
+#include <zephyr/spinlock.h>
 
 LOG_MODULE_REGISTER(pwm_stm32, CONFIG_PWM_LOG_LEVEL);
 
@@ -101,6 +102,7 @@ struct pwm_stm32_capture_data {
 
 /** PWM data. */
 struct pwm_stm32_data {
+	struct k_spinlock lock;
 	/** Timer clock (Hz). */
 	uint32_t tim_clk;
 	/* Reset controller device configuration */
@@ -266,11 +268,19 @@ static int pwm_stm32_set_cycles(const struct device *dev, uint32_t channel,
 				pwm_flags_t flags)
 {
 	const struct pwm_stm32_config *cfg = dev->config;
+	struct pwm_stm32_data *data = dev->data;
 	TIM_TypeDef *timer = cfg->timer;
 
 	uint32_t ll_channel;
 	uint32_t current_ll_channel; /* complementary output if used */
 	uint32_t negative_ll_channel;
+	uint32_t other_ll_channel;
+	k_spinlock_key_t key;
+	uint32_t current_mode;
+	uint32_t oc_mode = LL_TIM_OCMODE_PWM1;
+	bool output_enabled;
+	bool channel_enabled;
+	bool change_mode;
 
 	if (channel < 1u || channel > TIMER_MAX_CH) {
 		LOG_ERR("Invalid channel (%d)", channel);
@@ -287,14 +297,6 @@ static int pwm_stm32_set_cycles(const struct device *dev, uint32_t channel,
 			period_cycles);
 		return -ENOTSUP;
 	}
-
-#ifdef CONFIG_PWM_CAPTURE
-	if (LL_TIM_IsEnabledIT_CC1(timer) || LL_TIM_IsEnabledIT_CC2(timer) ||
-	    LL_TIM_IsEnabledIT_CC3(timer) || LL_TIM_IsEnabledIT_CC4(timer)) {
-		LOG_ERR("Cannot set PWM output, capture in progress");
-		return -EBUSY;
-	}
-#endif /* CONFIG_PWM_CAPTURE */
 
 	ll_channel = ch2ll[channel - 1u];
 
@@ -314,35 +316,89 @@ static int pwm_stm32_set_cycles(const struct device *dev, uint32_t channel,
 			return -EINVAL;
 		}
 		current_ll_channel = negative_ll_channel;
+		other_ll_channel = ll_channel;
 	} else {
 		current_ll_channel = ll_channel;
+		other_ll_channel = negative_ll_channel;
 	}
+
+	/* Serialize set_cycles calls that share CCER and CCMR registers. */
+	key = k_spin_lock(&data->lock);
+
+#ifdef CONFIG_PWM_CAPTURE
+	if (LL_TIM_IsEnabledIT_CC1(timer) || LL_TIM_IsEnabledIT_CC2(timer) ||
+	    LL_TIM_IsEnabledIT_CC3(timer) || LL_TIM_IsEnabledIT_CC4(timer)) {
+		k_spin_unlock(&data->lock, key);
+		LOG_ERR("Cannot set PWM output, capture in progress");
+		return -EBUSY;
+	}
+#endif /* CONFIG_PWM_CAPTURE */
 
 	if (period_cycles == 0u) {
 		LL_TIM_CC_DisableChannel(timer, current_ll_channel);
+		k_spin_unlock(&data->lock, key);
 		return 0;
 	}
 
+	/* CHx and CHxN have separate output enables but share the compare unit. */
+	output_enabled = LL_TIM_CC_IsEnabledChannel(timer, current_ll_channel) != 0U;
+	channel_enabled = output_enabled ||
+			  ((other_ll_channel != 0U) &&
+			   (LL_TIM_CC_IsEnabledChannel(timer, other_ll_channel) != 0U));
+	current_mode = LL_TIM_OC_GetMode(timer, ll_channel);
+
 	if (cfg->countermode == LL_TIM_COUNTERMODE_UP) {
+		/*
+		 * Full duty needs CCR > ARR. Keep an already forced output active
+		 * across period changes so a pending ARR cannot cause a gap.
+		 */
+		if (!IS_TIM_32B_COUNTER_INSTANCE(timer) && (pulse_cycles == period_cycles) &&
+		    ((pulse_cycles > UINT16_MAX) ||
+		     (channel_enabled && (current_mode == LL_TIM_OCMODE_FORCED_ACTIVE)))) {
+			oc_mode = LL_TIM_OCMODE_FORCED_ACTIVE;
+			pulse_cycles = MIN(pulse_cycles, UINT16_MAX);
+		}
 		/* remove 1 period cycle, accounts for 1 extra low cycle */
 		period_cycles -= 1U;
 	} else if (cfg->countermode == LL_TIM_COUNTERMODE_DOWN) {
-		/* remove 1 pulse cycle, accounts for 1 extra high cycle */
-		pulse_cycles -= 1U;
+		/* PWM1 is active while CNT <= CCR, including at CNT == 0. */
+		if (pulse_cycles == 0U) {
+			oc_mode = LL_TIM_OCMODE_FORCED_INACTIVE;
+		} else {
+			pulse_cycles -= 1U;
+		}
 		/* remove 1 period cycle, accounts for 1 extra low cycle */
 		period_cycles -= 1U;
 	} else if (is_center_aligned(cfg->countermode)) {
 		pulse_cycles /= 2U;
 		period_cycles /= 2U;
 	} else {
+		k_spin_unlock(&data->lock, key);
 		return -ENOTSUP;
 	}
 
+	change_mode = !channel_enabled || (current_mode != oc_mode);
+
 	LL_TIM_OC_SetPolarity(timer, current_ll_channel, get_polarity(flags));
-	set_timer_compare[channel - 1u](timer, pulse_cycles);
+	if (channel_enabled && change_mode && (oc_mode == LL_TIM_OCMODE_PWM1)) {
+		/*
+		 * OC mode changes immediately, but a preloaded CCR takes effect at
+		 * the next update. Load CCR while the output is still forced to
+		 * avoid a one-tick pulse at the end of the current period.
+		 */
+		LL_TIM_OC_DisablePreload(timer, ll_channel);
+		set_timer_compare[channel - 1u](timer, pulse_cycles);
+		LL_TIM_OC_EnablePreload(timer, ll_channel);
+	} else {
+		set_timer_compare[channel - 1u](timer, pulse_cycles);
+	}
 	LL_TIM_SetAutoReload(timer, period_cycles);
 
-	if (!LL_TIM_CC_IsEnabledChannel(timer, current_ll_channel)) {
+	if (change_mode) {
+		LL_TIM_OC_SetMode(timer, ll_channel, oc_mode);
+	}
+
+	if (!output_enabled) {
 #ifdef CONFIG_PWM_CAPTURE
 		if (IS_TIM_SLAVE_INSTANCE(timer) && !cfg->four_channel_capture_support) {
 			LL_TIM_SetSlaveMode(timer,
@@ -357,7 +413,6 @@ static int pwm_stm32_set_cycles(const struct device *dev, uint32_t channel,
 		}
 #endif /* CONFIG_PWM_CAPTURE */
 
-		LL_TIM_OC_SetMode(timer, ll_channel, LL_TIM_OCMODE_PWM1);
 #ifdef STM32_TIM_OCIDLESTATE_RESET
 		LL_TIM_OC_SetIdleState(timer, current_ll_channel, STM32_TIM_OCIDLESTATE_RESET);
 #endif
@@ -367,6 +422,7 @@ static int pwm_stm32_set_cycles(const struct device *dev, uint32_t channel,
 		LL_TIM_GenerateEvent_UPDATE(timer);
 	}
 
+	k_spin_unlock(&data->lock, key);
 	return 0;
 }
 

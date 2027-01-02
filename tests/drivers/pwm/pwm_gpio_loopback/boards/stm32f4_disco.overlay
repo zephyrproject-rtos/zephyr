@@ -1,0 +1,18 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Connect TIM4_CH1 (PD12) to PD11.
+ */
+
+/ {
+	zephyr,user {
+		pwms = <&pwm4 1 PWM_USEC(16384) PWM_POLARITY_NORMAL>;
+		gpios = <&gpiod 11 GPIO_ACTIVE_HIGH>;
+	};
+};
+
+&timers4 {
+	/* 84 MHz / 21 = 4 MHz, so the period spans all 65536 counts. */
+	st,prescaler = <20>;
+};
