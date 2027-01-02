@@ -18,6 +18,7 @@
 #include <zephyr/drivers/uart.h>
 #include <zephyr/sys/sys_io.h>
 #include <zephyr/irq.h>
+#include <zephyr/sys/atomic.h>
 
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(uart_cdns, CONFIG_UART_LOG_LEVEL);
@@ -162,6 +163,8 @@ struct uart_cdns_dev_data_t {
 #ifdef CONFIG_UART_INTERRUPT_DRIVEN
 	const struct device *dev;
 	struct k_timer timer;
+	struct k_timer tx_idle_timer;
+	atomic_t tx_complete_pending;
 	uart_irq_callback_user_data_t user_cb;
 	void *user_data;
 #endif
@@ -291,6 +294,89 @@ static int set_baudrate(const struct device *dev, uint32_t baud)
 #ifdef CONFIG_UART_INTERRUPT_DRIVEN
 
 /**
+ * @brief Schedule TX-idle polling when TXEMPTY fired with TACTIVE still set.
+ *
+ * The Cadence UART has no transmitter-idle interrupt, and TXEMPTY is raised
+ * while the last character is still being shifted out. If the callback left
+ * TX interrupts enabled in that state, poll with tx_idle_timer until TACTIVE
+ * clears, the TX FIFO is refilled, or the TX interrupt is disabled.
+ *
+ * @param dev UART device struct
+ */
+static void uart_cdns_arm_tx_idle(const struct device *dev)
+{
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
+	struct uart_cdns_dev_data_t *data = dev->data;
+	uintptr_t reg_base = DEVICE_MMIO_GET(dev);
+	bool pending = atomic_clear(&data->tx_complete_pending) != 0;
+	uint32_t reg_imr = sys_read32(reg_base + CDNS_IMR_OFFSET);
+	uint32_t reg_sr = sys_read32(reg_base + CDNS_SR_OFFSET);
+
+	if (data->user_cb == NULL || (reg_imr & CDNS_IXR_TXEMPTY) == 0U ||
+	    (reg_sr & CDNS_SR_TXEMPTY) == 0U) {
+		return;
+	}
+
+	if ((reg_sr & CDNS_SR_TACTIVE) != 0U) {
+		if (k_timer_remaining_ticks(&data->tx_idle_timer) == 0) {
+			k_timer_start(&data->tx_idle_timer, K_TICKS(1), K_NO_WAIT);
+		}
+	} else if (pending) {
+		/* TACTIVE cleared between uart_irq_tx_complete() and here. */
+		k_timer_start(&data->tx_idle_timer, K_NO_WAIT, K_NO_WAIT);
+	}
+}
+
+/**
+ * @brief Invoke the user UART callback and arm TX-idle polling if needed.
+ *
+ * @param dev UART device struct
+ */
+static void uart_cdns_run_callback(const struct device *dev)
+{
+	const struct uart_cdns_dev_data_t *data = dev->data;
+
+	if (data->user_cb == NULL) {
+		return;
+	}
+
+	data->user_cb(dev, data->user_data);
+	uart_cdns_arm_tx_idle(dev);
+}
+
+/**
+ * @brief Poll for transmitter idle after TXEMPTY fired with TACTIVE set.
+ *
+ * @param timer Timer that triggered the poll
+ */
+static void uart_cdns_tx_idle_isr(struct k_timer *timer)
+{
+	struct uart_cdns_dev_data_t *data =
+		CONTAINER_OF(timer, struct uart_cdns_dev_data_t, tx_idle_timer);
+	const struct device *dev = data->dev;
+
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
+	uintptr_t reg_base = DEVICE_MMIO_GET(dev);
+	uint32_t reg_imr = sys_read32(reg_base + CDNS_IMR_OFFSET);
+	uint32_t reg_sr = sys_read32(reg_base + CDNS_SR_OFFSET);
+
+	if (data->user_cb == NULL || (reg_imr & CDNS_IXR_TXEMPTY) == 0U ||
+	    (reg_sr & CDNS_SR_TXEMPTY) == 0U) {
+		(void)atomic_clear(&data->tx_complete_pending);
+		return;
+	}
+
+	if ((reg_sr & CDNS_SR_TACTIVE) != 0U) {
+		k_timer_start(&data->tx_idle_timer, K_TICKS(1), K_NO_WAIT);
+		return;
+	}
+
+	uart_cdns_run_callback(dev);
+}
+
+/**
  * @brief Trigger a UART callback based on a timer.
  *
  * @param timer Timer that triggered the callback
@@ -299,9 +385,7 @@ static void uart_cdns_soft_isr(struct k_timer *timer)
 {
 	struct uart_cdns_dev_data_t *data = CONTAINER_OF(timer, struct uart_cdns_dev_data_t, timer);
 
-	if (data->user_cb) {
-		data->user_cb(data->dev, data->user_data);
-	}
+	uart_cdns_run_callback(data->dev);
 }
 
 #endif
@@ -365,6 +449,7 @@ static int uart_cdns_init(const struct device *dev)
 
 	dev_data->dev = dev;
 	k_timer_init(&dev_data->timer, &uart_cdns_soft_isr, NULL);
+	k_timer_init(&dev_data->tx_idle_timer, &uart_cdns_tx_idle_isr, NULL);
 
 	/* Attach to & unmask the corresponding interrupt vector */
 	dev_cfg->irq_config_func(dev);
@@ -955,9 +1040,12 @@ static void uart_cdns_irq_tx_disable(const struct device *dev)
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
+	struct uart_cdns_dev_data_t *dev_data = dev->data;
 	uintptr_t reg_base = DEVICE_MMIO_GET(dev);
 
 	sys_write32((CDNS_IXR_TTRIG | CDNS_IXR_TXEMPTY), reg_base + CDNS_IDR_OFFSET);
+	(void)atomic_clear(&dev_data->tx_complete_pending);
+	k_timer_stop(&dev_data->tx_idle_timer);
 }
 
 static int uart_cdns_irq_tx_ready(const struct device *dev)
@@ -975,10 +1063,24 @@ static int uart_cdns_irq_tx_complete(const struct device *dev)
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
+	struct uart_cdns_dev_data_t *dev_data = dev->data;
 	uintptr_t reg_base = DEVICE_MMIO_GET(dev);
 	uint32_t reg_val = sys_read32(reg_base + CDNS_SR_OFFSET);
 
-	return (reg_val & CDNS_SR_TXEMPTY) != 0;
+	if ((reg_val & (CDNS_SR_TXEMPTY | CDNS_SR_TACTIVE)) == CDNS_SR_TXEMPTY) {
+		(void)atomic_clear(&dev_data->tx_complete_pending);
+		return 1;
+	}
+
+	if ((reg_val & CDNS_SR_TXEMPTY) != 0U) {
+		/*
+		 * Remember this query so uart_cdns_arm_tx_idle() still re-invokes
+		 * the callback if TACTIVE clears before the callback returns.
+		 */
+		(void)atomic_set(&dev_data->tx_complete_pending, 1);
+	}
+
+	return 0;
 }
 
 static void uart_cdns_irq_rx_enable(const struct device *dev)
@@ -1088,13 +1190,7 @@ static void uart_cdns_irq_callback_set(const struct device *dev, uart_irq_callba
 
 static void uart_cdns_isr(const struct device *dev)
 {
-	DEVICE_DT_INST_ASSUME_ANY(dev);
-
-	const struct uart_cdns_dev_data_t *data = dev->data;
-
-	if (data->user_cb) {
-		data->user_cb(dev, data->user_data);
-	}
+	uart_cdns_run_callback(dev);
 }
 #endif /* CONFIG_UART_INTERRUPT_DRIVEN */
 
