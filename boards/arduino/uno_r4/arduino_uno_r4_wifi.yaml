@@ -8,6 +8,7 @@ toolchain:
 ram: 32
 supported:
   - adc
+  - bluetooth
   - gpio
   - pwm
   - spi
