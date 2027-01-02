@@ -4,13 +4,16 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-/* loopback with arduino header D9 and D10 */
+/*
+ * Pin pair on the Arduino R3 header: D9 (output) wired to D10 (input). The
+ * drivers.gpio.2pin.arduino_d9d10 scenario stacks this overlay on STM32
+ * boards that declare no pair of their own.
+ */
 
 / {
-	resources {
+	arduino_d9d10 {
 		compatible = "test-gpio-basic-api";
 		out-gpios = <&arduino_header 15 (GPIO_ACTIVE_HIGH | GPIO_PUSH_PULL | GPIO_PULL_UP)>;
 		in-gpios = <&arduino_header 16 (GPIO_ACTIVE_HIGH | GPIO_PUSH_PULL | GPIO_PULL_UP)>;
-		status = "okay";
 	};
 };

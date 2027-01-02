@@ -1,0 +1,19 @@
+/*
+ * Copyright (c) 2021 Nordic Semiconductor ASA
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * Applied on top of the board's wiring: every pin of the ports the boards
+ * wire their pair on detects edges through GPIO SENSE instead of a GPIOTE
+ * channel.
+ */
+
+&gpio0 {
+	sense-edge-mask = <0xffffffff>;
+};
+
+&gpio1 {
+	sense-edge-mask = <0xffffffff>;
+};
