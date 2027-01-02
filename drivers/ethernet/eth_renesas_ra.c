@@ -388,19 +388,18 @@ static struct net_pkt *renesas_ra_eth_rx(const struct device *dev)
 	}
 
 	pkt = net_pkt_rx_alloc_with_buffer(ctx->iface, len, NET_AF_UNSPEC, 0, K_MSEC(100));
-	if (!pkt) {
+	if (pkt == NULL) {
 		LOG_DBG("Failed to obtain RX buffer");
-		goto out;
-	}
-
-	if (net_pkt_write(pkt, rx_buf, len)) {
+	} else if (net_pkt_write(pkt, rx_buf, len) != 0) {
 		LOG_DBG("Failed to append RX buffer to context buffer");
 		net_pkt_unref(pkt);
 		pkt = NULL;
-		goto out;
 	}
 
-	R_ETHER_RxBufferUpdate(&ctx->ctrl, (void *)rx_buf);
+	err = R_ETHER_RxBufferUpdate(&ctx->ctrl, rx_buf);
+	if (err != FSP_SUCCESS) {
+		LOG_ERR("Failed to return RX buffer (%d)", err);
+	}
 
 out:
 	if (pkt == NULL) {
