@@ -63,6 +63,15 @@ config LORAWAN_REGION_RU864
 
 endmenu
 
+config LORAWAN_SYSTEM_MAX_RX_ERROR
+	int "LoRaWAN System Max Rx Error"
+	range 0 500
+	default 20
+	help
+	  Maximum receive timing error in milliseconds in either direction
+	  from the nominal RX1 or RX2 opening time. The LoRaWAN stack uses
+	  this allowance when scheduling receive windows.
+
 config LORAWAN_JOIN_BACKOFF_JITTER_PERCENT
 	int "Jitter percentage for each join request backoff"
 	depends on HAS_RANDOM_GENERATOR
