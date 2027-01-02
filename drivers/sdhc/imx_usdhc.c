@@ -59,6 +59,83 @@ enum transfer_callback_status {
 #define IMX_USDHC_HOST_CTRL_CAP_USE_TUNING_SDR50	BIT(13)
 #define IMX_USDHC_HOST_CTRL_CAP_ADMA			BIT(20)
 
+/*
+ * uSDHC registers compared to the SD Host Controller Standard Specification, from the
+ * device headers of the parts with this controller.
+ *
+ * At the standard offset with the standard layout:
+ *   DS_ADDR (0x00), BLK_ATT (0x04, with a 13-bit block size instead of the SDMA buffer
+ *   boundary), CMD_ARG (0x08), the Command register in the upper half of CMD_XFR_TYP
+ *   (0x0e), CMD_RSP0-3 (0x10), DATA_BUFF_ACC_PORT (0x20), Block Gap Control and Wakeup
+ *   Control in PROT_CTRL (0x2a, 0x2b), Software Reset in SYS_CTRL (0x2f), Auto CMD Error
+ *   Status in the lower half of AUTOCMD12_ERR_STATUS (0x3c, the headers of older parts
+ *   swap its CRC and end bit errors), ADMA_ERR_STATUS (0x54) and ADMA_SYS_ADDR (0x58).
+ *
+ * At the standard offset with fields that differ, translated by the accessors below:
+ * - PRES_STATE (0x24): the DATA[3:0] and CMD line levels are bits 27-24 and 23 instead
+ *   of 23-20 and 24, bit 3 is SD clock stable and there is no Card State Stable.
+ * - PROT_CTRL (0x28): the data transfer width is a field in bits 2-1 instead of bits 1
+ *   and 5 of Host Control 1. DMA Select is in bits 9-8, there is no High Speed Enable.
+ * - INT_STATUS, INT_STATUS_EN, INT_SIGNAL_EN (0x30-0x38): the DMA error is bit 28
+ *   instead of the ADMA Error bit 25.
+ * - HOST_CTRL_CAP (0x40): one 32-bit register with its own layout.
+ *
+ * Without a standard equivalent, which leaves these sequences to the MCUX HAL:
+ * - Transfer Mode: its bits are in MIX_CTRL (0x48), with DDR enable in the place of
+ *   Auto CMD23 Enable and next to the tuning controls. Newer parts define them in the
+ *   lower half of CMD_XFR_TYP as well, which the HAL preserves when it issues a command.
+ * - Buffer Read Ready and Buffer Write Ready follow the watermarks of WTMK_LVL (0x44),
+ *   not the block size.
+ * - An ADMA2 descriptor line describes at most 65532 bytes: no 64 KiB zero length.
+ * - Power Control: DMA Select is in its place and card power is a GPIO.
+ * - Clock Control: SYS_CTRL (0x2c) has a prescaler and a divisor, no Internal Clock
+ *   Enable (SD clock stable is in PRES_STATE) and no SD Clock Enable: the clock is
+ *   gated automatically and forced on in VEND_SPEC.
+ * - Timeout Control: DTOCV counts SD clock cycles, 2^14 of them at zero, and shares its
+ *   byte with the hardware reset output of SYS_CTRL.
+ * - Host Control 2: only Execute Tuning and Sampling Clock Select exist, at their
+ *   standard position in the upper half of AUTOCMD12_ERR_STATUS and under control of
+ *   TUNING_CTRL. The signal voltage is selected in VEND_SPEC, DDR and HS400 in MIX_CTRL.
+ * - There is no Host Controller Version and no Maximum Current Capabilities register.
+ */
+BUILD_ASSERT(offsetof(USDHC_Type, PRES_STATE) == SDHC_REG_PRESENT_STATE);
+BUILD_ASSERT(offsetof(USDHC_Type, PROT_CTRL) == SDHC_REG_HOST_CTRL1);
+BUILD_ASSERT(offsetof(USDHC_Type, SYS_CTRL) + 3U == SDHC_REG_SW_RESET);
+BUILD_ASSERT(offsetof(USDHC_Type, INT_STATUS) == SDHC_REG_NORMAL_INT_STAT);
+BUILD_ASSERT(offsetof(USDHC_Type, INT_STATUS_EN) == SDHC_REG_NORMAL_INT_STAT_EN);
+BUILD_ASSERT(offsetof(USDHC_Type, INT_SIGNAL_EN) == SDHC_REG_NORMAL_INT_SIG_EN);
+BUILD_ASSERT(offsetof(USDHC_Type, HOST_CTRL_CAP) == SDHC_REG_CAPABILITIES);
+BUILD_ASSERT(offsetof(USDHC_Type, ADMA_ERR_STATUS) == SDHC_REG_ADMA_ERR_STAT);
+BUILD_ASSERT((USDHC_SYS_CTRL_RSTA_MASK >> 24) == SDHC_SW_RESET_ALL);
+BUILD_ASSERT((USDHC_SYS_CTRL_RSTC_MASK >> 24) == SDHC_SW_RESET_CMD);
+BUILD_ASSERT((USDHC_SYS_CTRL_RSTD_MASK >> 24) == SDHC_SW_RESET_DATA);
+BUILD_ASSERT(USDHC_PRES_STATE_CIHB_MASK == SDHC_PRESENT_STATE_CMD_INHIBIT);
+BUILD_ASSERT(USDHC_PRES_STATE_CDIHB_MASK == SDHC_PRESENT_STATE_DAT_INHIBIT);
+BUILD_ASSERT(USDHC_PRES_STATE_CINST_MASK == SDHC_PRESENT_STATE_CARD_INSERTED);
+BUILD_ASSERT(USDHC_INT_STATUS_CINS_MASK == SDHC_NORMAL_INT_STAT_CARD_INSERTION);
+BUILD_ASSERT(USDHC_INT_STATUS_CRM_MASK == SDHC_NORMAL_INT_STAT_CARD_REMOVAL);
+BUILD_ASSERT(USDHC_INT_STATUS_CINT_MASK == SDHC_NORMAL_INT_STAT_CARD);
+BUILD_ASSERT((USDHC_AUTOCMD12_ERR_STATUS_EXECUTE_TUNING_MASK >> 16) == SDHC_HOST_CTRL2_EXEC_TUNING);
+BUILD_ASSERT((USDHC_AUTOCMD12_ERR_STATUS_SMP_CLK_SEL_MASK >> 16) == SDHC_HOST_CTRL2_TUNED);
+
+/* PRES_STATE bits at their standard position */
+#define IMX_USDHC_PRES_STATE_STD_MASK                                                              \
+	(GENMASK(2, 0) | GENMASK(11, 8) | SDHC_PRESENT_STATE_CARD_INSERTED | GENMASK(19, 18))
+/* CMD Line Signal Level of the standard Present State register */
+#define IMX_USDHC_PRESENT_STATE_CMD   BIT(24)
+
+/* ADMA Error in the standard layout of the interrupt registers */
+#define IMX_USDHC_INT_ADMA_ERROR SDHC_INT_STAT_ERROR(SDHC_ERROR_INT_STAT_ADMA)
+/* Interrupts of a command and its data transfer, in the standard layout */
+#define IMX_USDHC_INT_TRANSFER                                                                     \
+	(SDHC_NORMAL_INT_STAT_CMD_COMPLETE | SDHC_NORMAL_INT_STAT_TRANSFER_COMPLETE |              \
+	 SDHC_NORMAL_INT_STAT_BUF_WRITE_READY | SDHC_NORMAL_INT_STAT_BUF_READ_READY |              \
+	 SDHC_INT_STAT_ERROR(SDHC_ERROR_INT_STAT_CMD_LINE_MASK |                                   \
+			     SDHC_ERROR_INT_STAT_DAT_LINE_MASK | SDHC_ERROR_INT_STAT_AUTO_CMD) |   \
+	 IMX_USDHC_INT_ADMA_ERROR)
+BUILD_ASSERT(((IMX_USDHC_INT_TRANSFER & ~IMX_USDHC_INT_ADMA_ERROR) | USDHC_INT_STATUS_DMAE_MASK) ==
+	     (kUSDHC_CommandFlag | kUSDHC_DataFlag | kUSDHC_DataDMAFlag));
+
 struct usdhc_host_transfer {
 #ifdef CONFIG_SDHC_SCATTER_GATHER_TRANSFER
 	usdhc_scatter_gather_transfer_t *transfer;
@@ -119,6 +196,24 @@ static USDHC_Type *get_base(const struct device *dev)
 	return (USDHC_Type *)SDHC_STANDARD_DEV_MMIO_GET(dev);
 }
 
+/* Enable interrupt statuses and their signals */
+static void imx_usdhc_irq_enable(const struct device *dev, uint32_t mask)
+{
+	sdhc_standard_write32(dev, SDHC_REG_NORMAL_INT_STAT_EN,
+			      sdhc_standard_read32(dev, SDHC_REG_NORMAL_INT_STAT_EN) | mask);
+	sdhc_standard_write32(dev, SDHC_REG_NORMAL_INT_SIG_EN,
+			      sdhc_standard_read32(dev, SDHC_REG_NORMAL_INT_SIG_EN) | mask);
+}
+
+/* Disable interrupt statuses and their signals */
+static void imx_usdhc_irq_disable(const struct device *dev, uint32_t mask)
+{
+	sdhc_standard_write32(dev, SDHC_REG_NORMAL_INT_STAT_EN,
+			      sdhc_standard_read32(dev, SDHC_REG_NORMAL_INT_STAT_EN) & ~mask);
+	sdhc_standard_write32(dev, SDHC_REG_NORMAL_INT_SIG_EN,
+			      sdhc_standard_read32(dev, SDHC_REG_NORMAL_INT_SIG_EN) & ~mask);
+}
+
 static void transfer_complete_cb(USDHC_Type *usdhc, usdhc_handle_t *handle, status_t status,
 				 void *user_data)
 {
@@ -141,7 +236,6 @@ static void sdio_interrupt_cb(USDHC_Type *usdhc, void *user_data)
 {
 	const struct device *dev = user_data;
 	struct usdhc_data *data = dev->data;
-	USDHC_Type *base = get_base(dev);
 
 	if (data->sdhc_cb) {
 		data->sdhc_cb(dev, SDHC_INT_SDIO, data->sdhc_cb_user_data);
@@ -153,8 +247,7 @@ static void sdio_interrupt_cb(USDHC_Type *usdhc, void *user_data)
 	 * handler to re-enable it once the card's interrupt condition has been
 	 * cleared.
 	 */
-	USDHC_DisableInterruptStatus(base, kUSDHC_CardInterruptFlag);
-	USDHC_DisableInterruptSignal(base, kUSDHC_CardInterruptFlag);
+	imx_usdhc_irq_disable(dev, SDHC_NORMAL_INT_STAT_CARD);
 }
 
 static void card_inserted_cb(USDHC_Type *usdhc, void *user_data)
@@ -236,21 +329,16 @@ static int imx_usdhc_dat3_pull(const struct usdhc_config *cfg, bool pullup)
  */
 static void imx_usdhc_error_recovery(const struct device *dev)
 {
-	USDHC_Type *base = get_base(dev);
-	uint32_t status = USDHC_GetPresentStatusFlags(base);
+	uint32_t status = sdhc_standard_read32(dev, SDHC_REG_PRESENT_STATE);
 
-	if (status & kUSDHC_CommandInhibitFlag) {
+	if ((status & SDHC_PRESENT_STATE_CMD_INHIBIT) != 0U) {
 		/* Reset command line */
-		if (!USDHC_Reset(base, kUSDHC_ResetCommand, 1000U)) {
-			LOG_ERR("Failed to reset command line");
-		}
+		(void)sdhc_standard_sw_reset(dev, SDHC_SW_RESET_CMD);
 	}
-	if (((status & (uint32_t)kUSDHC_DataInhibitFlag) != 0U) ||
-	    (USDHC_GetAdmaErrorStatusFlags(base) != 0U)) {
+	if (((status & SDHC_PRESENT_STATE_DAT_INHIBIT) != 0U) ||
+	    (sdhc_standard_read8(dev, SDHC_REG_ADMA_ERR_STAT) != 0U)) {
 		/* Reset data line */
-		if (!USDHC_Reset(base, kUSDHC_ResetData, 1000U)) {
-			LOG_ERR("Failed to reset data line");
-		}
+		(void)sdhc_standard_sw_reset(dev, SDHC_SW_RESET_DATA);
 	}
 }
 
@@ -306,8 +394,8 @@ static int imx_usdhc_reset(const struct device *dev)
 	USDHC_EnableStrobeDLL(base, false);
 #endif
 
-	/* Reset data/command/tuning circuit */
-	return USDHC_Reset(base, kUSDHC_ResetAll, 1000U) == true ? 0 : -ETIMEDOUT;
+	/* Software Reset For All */
+	return sdhc_standard_sw_reset(dev, SDHC_SW_RESET_ALL);
 }
 
 /*
@@ -321,6 +409,7 @@ static int imx_usdhc_set_io(const struct device *dev, struct sdhc_io *ios)
 	uint32_t src_clk_hz, bus_clk;
 	struct sdhc_io *host_io = &data->host_io;
 	USDHC_Type *base = get_base(dev);
+	int ret;
 
 	LOG_DBG("SDHC I/O: bus width %d, clock %dHz, card power %s, timing %s, voltage %s",
 		ios->bus_width, ios->clock, ios->power_mode == SDHC_POWER_ON ? "ON" : "OFF",
@@ -350,18 +439,9 @@ static int imx_usdhc_set_io(const struct device *dev, struct sdhc_io *ios)
 
 	/* Set bus width */
 	if (host_io->bus_width != ios->bus_width) {
-		switch (ios->bus_width) {
-		case SDHC_BUS_WIDTH1BIT:
-			USDHC_SetDataBusWidth(base, kUSDHC_DataBusWidth1Bit);
-			break;
-		case SDHC_BUS_WIDTH4BIT:
-			USDHC_SetDataBusWidth(base, kUSDHC_DataBusWidth4Bit);
-			break;
-		case SDHC_BUS_WIDTH8BIT:
-			USDHC_SetDataBusWidth(base, kUSDHC_DataBusWidth8Bit);
-			break;
-		default:
-			return -ENOTSUP;
+		ret = sdhc_standard_bus_width_set(dev, ios->bus_width);
+		if (ret != 0) {
+			return ret;
 		}
 		host_io->bus_width = ios->bus_width;
 	}
@@ -543,20 +623,6 @@ static void imx_usdhc_stop_transmission(const struct device *dev)
 	imx_usdhc_transfer(dev, &request);
 }
 
-/*
- * Return 0 if card is not busy, 1 if it is
- */
-static int imx_usdhc_card_busy(const struct device *dev)
-{
-	USDHC_Type *base = get_base(dev);
-
-	return (USDHC_GetPresentStatusFlags(base) &
-		(kUSDHC_Data0LineLevelFlag | kUSDHC_Data1LineLevelFlag | kUSDHC_Data2LineLevelFlag |
-		 kUSDHC_Data3LineLevelFlag))
-		       ? 0
-		       : 1;
-}
-
 #ifdef CONFIG_SDHC_SCATTER_GATHER_TRANSFER
 /* Convert normal usdhc_data_t to usdhc_scatter_gather_data_t */
 static void imx_usdhc_to_sg_data(usdhc_scatter_gather_data_t *sg_data, usdhc_data_t *data)
@@ -690,7 +756,8 @@ static int imx_usdhc_execute_tuning(const struct device *dev)
 		k_busy_wait(1000);
 
 		/* Wait for execute tuning bit to clear */
-		if (USDHC_GetExecuteStdTuningStatus(base) != 0) {
+		if ((sdhc_standard_read16(dev, SDHC_REG_HOST_CTRL2) &
+		     SDHC_HOST_CTRL2_EXEC_TUNING) != 0U) {
 			continue;
 		}
 		/* If tuning had error, retry tuning */
@@ -706,7 +773,7 @@ static int imx_usdhc_execute_tuning(const struct device *dev)
 	}
 
 	/* Check tuning result */
-	if (USDHC_CheckStdTuningResult(base) == 0) {
+	if ((sdhc_standard_read16(dev, SDHC_REG_HOST_CTRL2) & SDHC_HOST_CTRL2_TUNED) == 0U) {
 		return -EIO;
 	}
 	USDHC_ForceClockOn(base, false);
@@ -838,21 +905,24 @@ static int imx_usdhc_request(const struct device *dev, struct sdhc_command *cmd,
 	while (retries >= 0) {
 		ret = imx_usdhc_transfer(dev, &request);
 		if (ret && data) {
+			uint32_t signals;
+
 			/*
 			 * Disable and clear interrupts. If the data transmission
 			 * completes later, we will encounter issues because
 			 * the USDHC driver expects data to be present in the
 			 * current transmission, but CMD12 does not contain data
 			 */
-			USDHC_DisableInterruptSignal(base, kUSDHC_CommandFlag | kUSDHC_DataFlag |
-								   kUSDHC_DataDMAFlag);
-			USDHC_ClearInterruptStatusFlags(base, kUSDHC_CommandFlag | kUSDHC_DataFlag |
-								      kUSDHC_DataDMAFlag);
+			signals = sdhc_standard_read32(dev, SDHC_REG_NORMAL_INT_SIG_EN);
+			sdhc_standard_write32(dev, SDHC_REG_NORMAL_INT_SIG_EN,
+					      signals & ~IMX_USDHC_INT_TRANSFER);
+			sdhc_standard_write32(dev, SDHC_REG_NORMAL_INT_STAT,
+					      IMX_USDHC_INT_TRANSFER);
 			/* Stop transmission with CMD12 in case of data error */
 			imx_usdhc_stop_transmission(dev);
 			/* Wait for card to go idle */
 			while (busy_timeout > 0) {
-				if (!imx_usdhc_card_busy(dev)) {
+				if (sdhc_standard_card_busy(dev) == 0) {
 					break;
 				}
 				/* Wait 125us before polling again */
@@ -926,7 +996,7 @@ static int imx_usdhc_get_card_present(const struct device *dev)
 			     attempts++) {
 				/* Delay to ensure host has time to detect card */
 				k_busy_wait(IMX_USDHC_DAT3_DETECT_DELAY_US);
-				data->card_present = USDHC_DetectCardInsert(base);
+				data->card_present = sdhc_standard_get_card_present(dev) != 0;
 				if (data->card_present) {
 					break;
 				}
@@ -940,7 +1010,7 @@ static int imx_usdhc_get_card_present(const struct device *dev)
 		 * Detect the card via the USDHC_CD signal internal to
 		 * the peripheral
 		 */
-		data->card_present = USDHC_DetectCardInsert(base);
+		data->card_present = sdhc_standard_get_card_present(dev) != 0;
 	} else if (cfg->detect_gpio.port) {
 		data->card_present = gpio_pin_get_dt(&cfg->detect_gpio) > 0;
 	} else if (cfg->non_removable) {
@@ -954,17 +1024,6 @@ static int imx_usdhc_get_card_present(const struct device *dev)
 }
 
 /*
- * Get host properties
- */
-static int imx_usdhc_get_host_props(const struct device *dev, struct sdhc_host_props *props)
-{
-	struct sdhc_standard_host_common_data *data = DEV_DATA(dev);
-
-	memcpy(props, &data->props, sizeof(struct sdhc_host_props));
-	return 0;
-}
-
-/*
  * Enable SDHC card interrupt
  */
 static int imx_usdhc_enable_interrupt(const struct device *dev, sdhc_interrupt_cb_t callback,
@@ -972,7 +1031,6 @@ static int imx_usdhc_enable_interrupt(const struct device *dev, sdhc_interrupt_c
 {
 	const struct usdhc_config *cfg = dev->config;
 	struct usdhc_data *data = dev->data;
-	USDHC_Type *base = get_base(dev);
 	int ret;
 
 	/* Record SDIO callback parameters */
@@ -980,24 +1038,20 @@ static int imx_usdhc_enable_interrupt(const struct device *dev, sdhc_interrupt_c
 	data->sdhc_cb_user_data = user_data;
 
 	/* Disable interrupts, then enable what the user requested */
-	USDHC_DisableInterruptStatus(base, kUSDHC_CardInterruptFlag);
-	USDHC_DisableInterruptSignal(base, kUSDHC_CardInterruptFlag);
+	imx_usdhc_irq_disable(dev, SDHC_NORMAL_INT_STAT_CARD);
 	if (cfg->detect_gpio.port) {
 		ret = gpio_pin_interrupt_configure_dt(&cfg->detect_gpio, GPIO_INT_DISABLE);
 		if (ret) {
 			return ret;
 		}
 	} else {
-		USDHC_DisableInterruptSignal(base, kUSDHC_CardInsertionFlag);
-		USDHC_DisableInterruptStatus(base, kUSDHC_CardInsertionFlag);
-		USDHC_DisableInterruptSignal(base, kUSDHC_CardRemovalFlag);
-		USDHC_DisableInterruptStatus(base, kUSDHC_CardRemovalFlag);
+		imx_usdhc_irq_disable(dev, SDHC_NORMAL_INT_STAT_CARD_INSERTION |
+						   SDHC_NORMAL_INT_STAT_CARD_REMOVAL);
 	}
 
 	if (sources & SDHC_INT_SDIO) {
 		/* Enable SDIO card interrupt */
-		USDHC_EnableInterruptStatus(base, kUSDHC_CardInterruptFlag);
-		USDHC_EnableInterruptSignal(base, kUSDHC_CardInterruptFlag);
+		imx_usdhc_irq_enable(dev, SDHC_NORMAL_INT_STAT_CARD);
 	}
 	if (sources & SDHC_INT_INSERTED) {
 		if (cfg->detect_gpio.port) {
@@ -1009,8 +1063,7 @@ static int imx_usdhc_enable_interrupt(const struct device *dev, sdhc_interrupt_c
 			}
 		} else {
 			/* Enable card insertion interrupt */
-			USDHC_EnableInterruptStatus(base, kUSDHC_CardInsertionFlag);
-			USDHC_EnableInterruptSignal(base, kUSDHC_CardInsertionFlag);
+			imx_usdhc_irq_enable(dev, SDHC_NORMAL_INT_STAT_CARD_INSERTION);
 		}
 	}
 	if (sources & SDHC_INT_REMOVED) {
@@ -1023,8 +1076,7 @@ static int imx_usdhc_enable_interrupt(const struct device *dev, sdhc_interrupt_c
 			}
 		} else {
 			/* Enable card removal interrupt */
-			USDHC_EnableInterruptStatus(base, kUSDHC_CardRemovalFlag);
-			USDHC_EnableInterruptSignal(base, kUSDHC_CardRemovalFlag);
+			imx_usdhc_irq_enable(dev, SDHC_NORMAL_INT_STAT_CARD_REMOVAL);
 		}
 	}
 
@@ -1035,13 +1087,11 @@ static int imx_usdhc_disable_interrupt(const struct device *dev, int sources)
 {
 	const struct usdhc_config *cfg = dev->config;
 	struct usdhc_data *data = dev->data;
-	USDHC_Type *base = get_base(dev);
 	int ret;
 
 	if (sources & SDHC_INT_SDIO) {
 		/* Disable SDIO card interrupt */
-		USDHC_DisableInterruptStatus(base, kUSDHC_CardInterruptFlag);
-		USDHC_DisableInterruptSignal(base, kUSDHC_CardInterruptFlag);
+		imx_usdhc_irq_disable(dev, SDHC_NORMAL_INT_STAT_CARD);
 	}
 	if (sources & SDHC_INT_INSERTED) {
 		if (cfg->detect_gpio.port) {
@@ -1051,8 +1101,7 @@ static int imx_usdhc_disable_interrupt(const struct device *dev, int sources)
 			}
 		} else {
 			/* Disable card insertion interrupt */
-			USDHC_DisableInterruptStatus(base, kUSDHC_CardInsertionFlag);
-			USDHC_DisableInterruptSignal(base, kUSDHC_CardInsertionFlag);
+			imx_usdhc_irq_disable(dev, SDHC_NORMAL_INT_STAT_CARD_INSERTION);
 		}
 	}
 	if (sources & SDHC_INT_REMOVED) {
@@ -1063,14 +1112,15 @@ static int imx_usdhc_disable_interrupt(const struct device *dev, int sources)
 			}
 		} else {
 			/* Disable card removal interrupt */
-			USDHC_DisableInterruptStatus(base, kUSDHC_CardRemovalFlag);
-			USDHC_DisableInterruptSignal(base, kUSDHC_CardRemovalFlag);
+			imx_usdhc_irq_disable(dev, SDHC_NORMAL_INT_STAT_CARD_REMOVAL);
 		}
 	}
 
 	/* If all interrupt flags are disabled, remove callback */
-	if ((USDHC_GetEnabledInterruptStatusFlags(base) &
-	     (kUSDHC_CardInterruptFlag | kUSDHC_CardInsertionFlag | kUSDHC_CardRemovalFlag)) == 0) {
+	if ((sdhc_standard_read32(dev, SDHC_REG_NORMAL_INT_STAT) &
+	     sdhc_standard_read32(dev, SDHC_REG_NORMAL_INT_SIG_EN) &
+	     (SDHC_NORMAL_INT_STAT_CARD | SDHC_NORMAL_INT_STAT_CARD_INSERTION |
+	      SDHC_NORMAL_INT_STAT_CARD_REMOVAL)) == 0U) {
 		data->sdhc_cb = NULL;
 		data->sdhc_cb_user_data = NULL;
 	}
@@ -1092,7 +1142,101 @@ static int imx_usdhc_isr(const struct device *dev)
  *
  * Some fix-up is needed because the USDHC registers are
  * only partially compatible with the Specification.
+ * Registers without a standard equivalent are not translated:
+ * the standard core functions that program them cannot be used.
  */
+
+static uint8_t imx_usdhc_read8(const struct device *dev, uint32_t reg)
+{
+	mem_addr_t base = SDHC_STANDARD_DEV_MMIO_GET(dev);
+	uint32_t offset = reg % sizeof(uint32_t);
+
+	if (reg == SDHC_REG_HOST_CTRL1) {
+		/* Only the data transfer width, the HAL selects the DMA mode */
+		switch (FIELD_GET(USDHC_PROT_CTRL_DTW_MASK, sys_read32(base + reg))) {
+		case kUSDHC_DataBusWidth4Bit:
+			return SDHC_HOST_CTRL1_WIDTH4;
+		case kUSDHC_DataBusWidth8Bit:
+			return SDHC_HOST_CTRL1_WIDTH8;
+		default:
+			return 0U;
+		}
+	}
+
+	return (uint8_t)(sys_read32(base + reg - offset) >> (8U * offset));
+}
+
+static void imx_usdhc_write8(const struct device *dev, uint32_t reg, uint8_t value)
+{
+	mem_addr_t base = SDHC_STANDARD_DEV_MMIO_GET(dev);
+	uint32_t offset = reg % sizeof(uint32_t);
+	uint32_t val;
+
+	if (reg == SDHC_REG_HOST_CTRL1) {
+		/* Only the data transfer width, the HAL selects the DMA mode */
+		val = sys_read32(base + reg) & ~USDHC_PROT_CTRL_DTW_MASK;
+		if ((value & SDHC_HOST_CTRL1_WIDTH8) != 0U) {
+			val |= USDHC_PROT_CTRL_DTW(kUSDHC_DataBusWidth8Bit);
+		} else if ((value & SDHC_HOST_CTRL1_WIDTH4) != 0U) {
+			val |= USDHC_PROT_CTRL_DTW(kUSDHC_DataBusWidth4Bit);
+		} else {
+			val |= USDHC_PROT_CTRL_DTW(kUSDHC_DataBusWidth1Bit);
+		}
+		sys_write32(val, base + reg);
+		return;
+	}
+
+	val = sys_read32(base + reg - offset) & ~(0xffU << (8U * offset));
+	val |= (uint32_t)value << (8U * offset);
+	sys_write32(val, base + reg - offset);
+}
+
+static uint32_t imx_usdhc_read32(const struct device *dev, uint32_t reg)
+{
+	uint32_t val = sys_read32(SDHC_STANDARD_DEV_MMIO_GET(dev) + reg);
+	uint32_t std;
+
+	switch (reg) {
+	case SDHC_REG_PRESENT_STATE:
+		std = val & IMX_USDHC_PRES_STATE_STD_MASK;
+		std |= FIELD_PREP(SDHC_PRESENT_STATE_DAT_MASK,
+				  FIELD_GET(USDHC_PRES_STATE_DLSL_MASK, val));
+		if ((val & USDHC_PRES_STATE_CLSL_MASK) != 0U) {
+			std |= IMX_USDHC_PRESENT_STATE_CMD;
+		}
+		return std;
+	case SDHC_REG_NORMAL_INT_STAT:
+	case SDHC_REG_NORMAL_INT_STAT_EN:
+	case SDHC_REG_NORMAL_INT_SIG_EN:
+		std = val & ~(USDHC_INT_STATUS_DMAE_MASK | IMX_USDHC_INT_ADMA_ERROR);
+		if ((val & USDHC_INT_STATUS_DMAE_MASK) != 0U) {
+			std |= IMX_USDHC_INT_ADMA_ERROR;
+		}
+		return std;
+	default:
+		return val;
+	}
+}
+
+static void imx_usdhc_write32(const struct device *dev, uint32_t reg, uint32_t value)
+{
+	uint32_t val = value;
+
+	switch (reg) {
+	case SDHC_REG_NORMAL_INT_STAT:
+	case SDHC_REG_NORMAL_INT_STAT_EN:
+	case SDHC_REG_NORMAL_INT_SIG_EN:
+		val &= ~(USDHC_INT_STATUS_DMAE_MASK | IMX_USDHC_INT_ADMA_ERROR);
+		if ((value & IMX_USDHC_INT_ADMA_ERROR) != 0U) {
+			val |= USDHC_INT_STATUS_DMAE_MASK;
+		}
+		break;
+	default:
+		break;
+	}
+
+	sys_write32(val, SDHC_STANDARD_DEV_MMIO_GET(dev) + reg);
+}
 
 static uint64_t imx_usdhc_read64(const struct device *dev, uint32_t reg)
 {
@@ -1138,6 +1282,10 @@ static uint64_t imx_usdhc_read64(const struct device *dev, uint32_t reg)
 }
 
 static struct sdhc_standard_host_ops imx_usdhc_standard_ops = {
+	.read8   = imx_usdhc_read8,
+	.write8  = imx_usdhc_write8,
+	.read32  = imx_usdhc_read32,
+	.write32 = imx_usdhc_write32,
 	.read64  = imx_usdhc_read64,
 };
 
@@ -1280,8 +1428,8 @@ static DEVICE_API(sdhc, usdhc_api) = {
 	.set_io = imx_usdhc_set_io,
 	.get_card_present = imx_usdhc_get_card_present,
 	.execute_tuning = imx_usdhc_execute_tuning,
-	.card_busy = imx_usdhc_card_busy,
-	.get_host_props = imx_usdhc_get_host_props,
+	.card_busy = sdhc_standard_card_busy,
+	.get_host_props = sdhc_standard_get_host_props,
 	.enable_interrupt = imx_usdhc_enable_interrupt,
 	.disable_interrupt = imx_usdhc_disable_interrupt,
 };
