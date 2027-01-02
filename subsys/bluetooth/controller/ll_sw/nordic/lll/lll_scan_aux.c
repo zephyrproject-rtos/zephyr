@@ -978,7 +978,14 @@ static void isr_rx(struct lll_scan *lll, struct lll_scan_aux *lll_aux,
 		if (false) {
 #if defined(CONFIG_BT_CTLR_SYNC_PERIODIC) && \
 	defined(CONFIG_BT_CTLR_FILTER_ACCEPT_LIST)
-		} else if (allow || lll->is_sync) {
+		} else if (allow || (lll->is_sync && (pdu->adv_ext_ind.adv_mode == 0U))) {
+			/* While a periodic sync is being created, a
+			 * non-connectable and non-scannable AUX_ADV_IND that
+			 * the filters reject is still received, as it can hold
+			 * the SyncInfo of the periodic advertiser to sync to.
+			 * SyncInfo is reserved for future use in a connectable
+			 * or scannable one.
+			 */
 			devmatch_ok = allow ? 1U : 0U;
 #endif /* CONFIG_BT_CTLR_SYNC_PERIODIC && CONFIG_BT_CTLR_FILTER_ACCEPT_LIST */
 		} else if (!allow) {
