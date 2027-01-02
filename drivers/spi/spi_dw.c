@@ -227,9 +227,12 @@ static int spi_dw_validate_config(const struct device *dev,
 		return -EINVAL;
 	}
 
-	if (info->max_xfer_size < SPI_WORD_SIZE_GET(config->operation)) {
-		LOG_ERR("Max xfer size is %u, word size of %u not allowed",
-			info->max_xfer_size, SPI_WORD_SIZE_GET(config->operation));
+	/* A word size of 0 would give a frame size of 0 bytes, a divisor of buffer lengths */
+	if ((SPI_WORD_SIZE_GET(config->operation) < DW_SPI_MIN_XFER_SIZE) ||
+	    (info->max_xfer_size < SPI_WORD_SIZE_GET(config->operation))) {
+		LOG_ERR("Word size of %u not allowed, supported range is %u to %u",
+			SPI_WORD_SIZE_GET(config->operation), DW_SPI_MIN_XFER_SIZE,
+			info->max_xfer_size);
 		return -ENOTSUP;
 	}
 
