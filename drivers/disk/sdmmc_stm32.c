@@ -65,6 +65,10 @@ LOG_MODULE_REGISTER(stm32_sdmmc, CONFIG_SDMMC_LOG_LEVEL);
 #define SDMMC_HARDWARE_FLOW_CONTROL_DISABLE SDIO_HARDWARE_FLOW_CONTROL_DISABLE
 #endif
 
+#ifndef SDMMC_DCTRL_DTEN
+#define SDMMC_DCTRL_DTEN SDIO_DCTRL_DTEN
+#endif
+
 #if DT_INST_PROP(0, bus_width) == 1
 #define SDMMC_BUS_WIDTH SDMMC_BUS_WIDE_1B
 #elif DT_INST_PROP(0, bus_width) == 4
@@ -91,6 +95,14 @@ typedef HAL_MMC_CardInfoTypeDef CardInfoTypeDef;
 #else
 typedef SD_HandleTypeDef HandleTypeDef;
 typedef HAL_SD_CardInfoTypeDef CardInfoTypeDef;
+
+#ifdef __SDMMC_ENABLE
+#define STM32_SDMMC_ENABLE  __SDMMC_ENABLE
+#else
+#define STM32_SDMMC_ENABLE  __SDIO_ENABLE
+#define SDMMC_Init          SDIO_Init
+#define SDMMC_PowerState_ON SDIO_PowerState_ON
+#endif
 #endif
 
 struct stm32_sdmmc_priv {
@@ -218,6 +230,14 @@ static void stm32_sdmmc_dma_cb(const struct device *dev, void *arg,
 			 uint32_t channel, int status)
 {
 	DMA_HandleTypeDef *hdma = arg;
+
+	/*
+	 * The HAL RX callback writes DCTRL with DTEN still set, which restarts
+	 * the DPSM. The data is already in memory, so clear DTEN first.
+	 */
+	if ((status == DMA_STATUS_COMPLETE) && (hdma->Init.Direction == DMA_PERIPH_TO_MEMORY)) {
+		((HandleTypeDef *)hdma->Parent)->Instance->DCTRL &= ~SDMMC_DCTRL_DTEN;
+	}
 
 	if (status != 0) {
 		LOG_ERR("DMA callback error with channel %d.", channel);
@@ -530,6 +550,73 @@ static int stm32_sdmmc_is_card_in_transfer(HandleTypeDef *hsd)
 #endif
 }
 
+#if STM32_SDMMC_USE_DMA && !defined(CONFIG_SDMMC_STM32_EMMC)
+/*
+ * After a failed transfer the HAL can leave the DMA stream and the DPSM armed,
+ * and a late DMA completion would write into the caller's buffer.
+ */
+static void stm32_sdmmc_recover(struct stm32_sdmmc_priv *priv, bool rx)
+{
+	HandleTypeDef *hsd = &priv->hsd;
+	DMA_HandleTypeDef *hdma = rx ? hsd->hdmarx : hsd->hdmatx;
+	uint32_t error = hsd->ErrorCode;
+	HAL_SD_CardStateTypeDef state;
+	int64_t end = k_uptime_get() + 1000;
+
+	if (hsd->State == HAL_SD_STATE_RESET) {
+		/* Card removed */
+		return;
+	}
+
+	/* NO_XFER only means the stream was already idle */
+	if ((HAL_DMA_Abort(hdma) != HAL_OK) && (hdma->ErrorCode != HAL_DMA_ERROR_NO_XFER)) {
+		(void)HAL_DMA_DeInit(hdma);
+		if (HAL_DMA_Init(hdma) != HAL_OK) {
+			LOG_ERR("DMA re-init failed");
+		}
+	}
+
+	/* Reset to idle the DPSM and flush the FIFO, then redo the HAL_SD_InitCard() setup */
+	(void)reset_line_toggle_dt(&priv->reset);
+	(void)SDMMC_Init(hsd->Instance, hsd->Init);
+	(void)SDMMC_PowerState_ON(hsd->Instance);
+	STM32_SDMMC_ENABLE(hsd->Instance);
+#ifdef CONFIG_SDMMC_STM32_HWFC
+	stm32_sdmmc_fc_enable(priv);
+#endif
+	k_msleep(2);
+	hsd->State = HAL_SD_STATE_READY;
+	hsd->Context = SD_CONTEXT_NONE;
+
+	/* A failed CMD13 reads as state 0, so don't trust a single reading */
+	do {
+		state = HAL_SD_GetCardState(hsd);
+		if (state == HAL_SD_CARD_TRANSFER) {
+			break;
+		}
+		if ((state == HAL_SD_CARD_SENDING) || (state == HAL_SD_CARD_RECEIVING)) {
+			(void)SDMMC_CmdStopTransfer(hsd->Instance);
+		}
+		k_msleep(1);
+	} while (k_uptime_get() < end);
+
+	k_sem_reset(&priv->sync);
+	if (state == HAL_SD_CARD_TRANSFER) {
+		priv->status = DISK_STATUS_OK;
+		LOG_WRN("recovered from error 0x%x", error);
+	} else {
+		priv->status = DISK_STATUS_UNINIT;
+		LOG_ERR("recovery from error 0x%x failed, card state %d", error, state);
+	}
+}
+#else
+static void stm32_sdmmc_recover(struct stm32_sdmmc_priv *priv, bool rx)
+{
+	ARG_UNUSED(priv);
+	ARG_UNUSED(rx);
+}
+#endif /* STM32_SDMMC_USE_DMA && !CONFIG_SDMMC_STM32_EMMC */
+
 static int stm32_sdmmc_read_blocks(HandleTypeDef *hsd, uint8_t *data_buf,
 				   uint32_t start_sector, uint32_t num_sector)
 {
@@ -590,6 +677,7 @@ static int stm32_sdmmc_access_read(struct disk_info *disk, uint8_t *data_buf,
 
 	err = stm32_sdmmc_read_blocks(&priv->hsd, data_buf, start_sector, num_sector);
 	if (err != 0) {
+		stm32_sdmmc_recover(priv, true);
 		goto end;
 	}
 
@@ -615,6 +703,7 @@ static int stm32_sdmmc_access_read(struct disk_info *disk, uint8_t *data_buf,
 
 	if (priv->status != DISK_STATUS_OK) {
 		LOG_ERR("sd read error %d", priv->status);
+		stm32_sdmmc_recover(priv, true);
 		err = -EIO;
 		goto end;
 	}
@@ -686,6 +775,7 @@ static int stm32_sdmmc_access_write(struct disk_info *disk,
 
 	err = stm32_sdmmc_write_blocks(&priv->hsd, (uint8_t *)data_buf, start_sector, num_sector);
 	if (err != 0) {
+		stm32_sdmmc_recover(priv, false);
 		goto end;
 	}
 
@@ -701,6 +791,7 @@ static int stm32_sdmmc_access_write(struct disk_info *disk,
 
 	if (priv->status != DISK_STATUS_OK) {
 		LOG_ERR("sd write error %d", priv->status);
+		stm32_sdmmc_recover(priv, false);
 		err = -EIO;
 		goto end;
 	}
