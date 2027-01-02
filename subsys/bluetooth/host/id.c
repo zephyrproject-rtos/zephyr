@@ -1108,13 +1108,33 @@ struct bt_keys *bt_id_find_conflict(struct bt_keys *candidate)
 	return conflict.found;
 }
 
+/* Whether a connection is being initiated, to one peer or to those in the filter accept list. The
+ * Controller does not allow the resolving list to be updated meanwhile.
+ */
+static bool conn_is_initiating(void)
+{
+	struct bt_conn *conn;
+
+	conn = bt_conn_lookup_state_le(BT_ID_DEFAULT, NULL, BT_CONN_INITIATING);
+	if (IS_ENABLED(CONFIG_BT_FILTER_ACCEPT_LIST) && conn == NULL) {
+		conn = bt_conn_lookup_state_le(BT_ID_DEFAULT, NULL, BT_CONN_INITIATING_FILTER_LIST);
+	}
+
+	if (conn == NULL) {
+		return false;
+	}
+
+	bt_conn_unref(conn);
+
+	return true;
+}
+
 void bt_id_add(struct bt_keys *keys)
 {
 	if (keys == NULL) {
 		return;
 	}
 
-	struct bt_conn *conn;
 	int err;
 	bool enable_controller_res = true;
 
@@ -1130,10 +1150,8 @@ void bt_id_add(struct bt_keys *keys)
 		return;
 	}
 
-	conn = bt_conn_lookup_state_le(BT_ID_DEFAULT, NULL, BT_CONN_INITIATING);
-	if (conn) {
+	if (conn_is_initiating()) {
 		bt_id_pending_keys_update_set(keys, BT_KEYS_ID_PENDING_ADD);
-		bt_conn_unref(conn);
 		return;
 	}
 
@@ -1152,9 +1170,11 @@ void bt_id_add(struct bt_keys *keys)
 #if defined(CONFIG_BT_OBSERVER)
 	bool scan_enabled = atomic_test_bit(bt_dev.flags, BT_DEV_SCANNING);
 
+	/* Pausing the scanner would drop the remaining duration of a limited scan */
 	if (IS_ENABLED(CONFIG_BT_EXT_ADV) && scan_enabled &&
 	    atomic_test_bit(bt_dev.flags, BT_DEV_SCAN_LIMITED)) {
 		bt_id_pending_keys_update_set(keys, BT_KEYS_ID_PENDING_ADD);
+		return;
 	}
 #endif
 
@@ -1290,7 +1310,6 @@ static void pending_id_del_set(const bt_addr_le_t *addr, struct bt_keys *keys)
 
 static bool id_del(const bt_addr_le_t *addr, struct bt_keys *keys)
 {
-	struct bt_conn *conn;
 	int err;
 
 	LOG_DBG("addr %s", bt_addr_le_str(addr));
@@ -1307,10 +1326,8 @@ static bool id_del(const bt_addr_le_t *addr, struct bt_keys *keys)
 		return true;
 	}
 
-	conn = bt_conn_lookup_state_le(BT_ID_DEFAULT, NULL, BT_CONN_INITIATING);
-	if (conn) {
+	if (conn_is_initiating()) {
 		pending_id_del_set(addr, keys);
-		bt_conn_unref(conn);
 		return false;
 	}
 
@@ -1327,6 +1344,13 @@ static bool id_del(const bt_addr_le_t *addr, struct bt_keys *keys)
 
 #if defined(CONFIG_BT_OBSERVER)
 	bool scan_enabled = atomic_test_bit(bt_dev.flags, BT_DEV_SCANNING);
+
+	/* Pausing the scanner would drop the remaining duration of a limited scan */
+	if (IS_ENABLED(CONFIG_BT_EXT_ADV) && scan_enabled &&
+	    atomic_test_bit(bt_dev.flags, BT_DEV_SCAN_LIMITED)) {
+		pending_id_del_set(addr, keys);
+		return false;
+	}
 #endif /* CONFIG_BT_OBSERVER */
 
 	if (IS_ENABLED(CONFIG_BT_BROADCASTER)) {
