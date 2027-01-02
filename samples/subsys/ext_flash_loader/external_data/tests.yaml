@@ -1,0 +1,13 @@
+sample:
+  name: Data in external flash, programmed by the external flash loader
+tests:
+  sample.subsys.ext_flash_loader.external_data.m2mem_33ba:
+    sysbuild: true
+    platform_allow: nucleo_c5a3zg
+    extra_args: SHIELD=b_m2mem_pack1_mb1927_33ba
+    tags: flash
+    harness: console
+    harness_config:
+      type: one_line
+      regex:
+        - "external data OK"

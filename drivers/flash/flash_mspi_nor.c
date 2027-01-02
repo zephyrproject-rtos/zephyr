@@ -47,6 +47,10 @@ static int cmd_wrsr(const struct device *dev, uint8_t op_code,
 		    uint8_t sr_cnt, uint8_t *sr);
 static int read_jedec_id(const struct device *dev, uint8_t *id);
 
+#if defined(CONFIG_FLASH_EX_OP_ENABLED)
+static int soft_reset_66_99(const struct device *dev);
+#endif
+
 #include "flash_mspi_nor_quirks.h"
 
 static bool in_octal_io(const struct device *dev)
@@ -890,19 +894,50 @@ static int api_ex_op(const struct device *dev, uint16_t code,
 		     const uintptr_t in, void *out)
 {
 	const struct flash_mspi_nor_config *dev_config = dev->config;
+	struct flash_mspi_nor_data *dev_data = dev->data;
 	int rc;
-
-	if ((dev_config->quirks == NULL) ||
-	    (dev_config->quirks->ex_op == NULL)) {
-		return -ENOTSUP;
-	}
 
 	rc = acquire(dev);
 	if (rc < 0) {
 		return rc;
 	}
 
-	rc = dev_config->quirks->ex_op(dev, code, in, out);
+	switch (code) {
+	case FLASH_EX_OP_RESET:
+		/* The chip is not set up again afterwards, so this must be
+		 * the last operation on the device.
+		 */
+		rc = soft_reset_66_99(dev);
+		if (rc < 0) {
+			break;
+		}
+
+		if (dev_config->reset_recovery_us != 0) {
+			k_busy_wait(dev_config->reset_recovery_us);
+		}
+
+		/* Check that the chip is back in its power-on mode. */
+		rc = mspi_dev_config(dev_config->bus, &dev_config->mspi_id,
+				     NON_XIP_DEV_CFG_MASK,
+				     &dev_config->mspi_control_cfg);
+		if (rc < 0) {
+			break;
+		}
+		dev_data->last_applied_cfg = &dev_config->mspi_control_cfg;
+
+		rc = verify_jedec_id(dev);
+		break;
+	default:
+		/* Operations specific to a given flash chip */
+		if ((dev_config->quirks != NULL) &&
+		    (dev_config->quirks->ex_op != NULL)) {
+			rc = dev_config->quirks->ex_op(dev, code, in, out);
+		} else {
+			rc = -ENOTSUP;
+		}
+		break;
+	}
+
 	release(dev);
 
 	return rc;
@@ -1742,7 +1777,7 @@ static int gpio_reset(const struct device *dev)
 }
 #endif
 
-#if defined(WITH_SOFT_RESET)
+#if defined(WITH_SOFT_RESET) || defined(CONFIG_FLASH_EX_OP_ENABLED)
 static int soft_reset_66_99(const struct device *dev)
 {
 	const struct flash_mspi_nor_config *dev_config = dev->config;
@@ -1764,7 +1799,12 @@ static int soft_reset_66_99(const struct device *dev)
 
 	return 0;
 }
+#endif /* WITH_SOFT_RESET || CONFIG_FLASH_EX_OP_ENABLED */
 
+/* Used only during initialization, when the current IO mode of the flash
+ * chip is not known.
+ */
+#if defined(WITH_SOFT_RESET)
 static int soft_reset(const struct device *dev)
 {
 	const struct flash_mspi_nor_config *dev_config = dev->config;

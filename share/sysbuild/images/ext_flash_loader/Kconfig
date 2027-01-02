@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Filip Stojanovic <filipembedded@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+
+config EXT_FLASH_LOADER
+	bool "External flash loader"
+	help
+	  Build the external flash loader next to the application. It is not
+	  written to the board: west flash loads it into RAM when the
+	  application has something in the external flash, which is the flash
+	  with the ext-nor0 devicetree alias.
