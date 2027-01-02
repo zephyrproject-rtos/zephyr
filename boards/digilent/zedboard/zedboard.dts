@@ -28,6 +28,7 @@
 		led0 = &ld_mio;
 		sw0 = &pb1;
 		sw1 = &pb2;
+		die-temp0 = &xadc;
 	};
 
 	cpus {
@@ -117,4 +118,8 @@
 		reg = <0>;
 		status = "okay";
 	};
+};
+
+&xadc {
+	status = "okay";
 };
