@@ -8,6 +8,18 @@ tests:
     platform_allow:
       - qemu_x86
       - qemu_riscv32
+  shell.backend.uart.emul.bypass_raw_rx:
+    platform_allow:
+      - qemu_x86
+      - qemu_riscv32
+    extra_configs:
+      - CONFIG_NET_BUF=y
+      - CONFIG_ZCBOR=y
+      - CONFIG_BASE64=y
+      - CONFIG_CRC=y
+      - CONFIG_MCUMGR=y
+      - CONFIG_MCUMGR_TRANSPORT_SHELL=y
+      - CONFIG_SHELL_BACKEND_SERIAL_BYPASS_RAW_RX=y
   shell.backend.uart.async:
     platform_allow:
       - nrf54lm20dk/nrf54lm20a/cpuapp

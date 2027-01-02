@@ -102,6 +102,22 @@ static void async_callback(const struct device *dev, struct uart_event *evt, voi
 	};
 }
 
+#ifdef CONFIG_MCUMGR_TRANSPORT_SHELL
+/* Number of bytes at the start of data that the MCUmgr shell transport takes. */
+static size_t smp_rx_bytes(struct shell_uart_common *common, const uint8_t *data, size_t len)
+{
+	if (IS_ENABLED(CONFIG_SHELL_BACKEND_SERIAL_BYPASS_RAW_RX)) {
+		const struct shell *sh = common->context;
+
+		if ((sh != NULL) && (sh->ctx->bypass != NULL)) {
+			return 0;
+		}
+	}
+
+	return smp_shell_rx_bytes(&common->smp, data, len);
+}
+#endif /* CONFIG_MCUMGR_TRANSPORT_SHELL */
+
 static void uart_rx_handle(const struct device *dev, struct shell_uart_int_driven *sh_uart)
 {
 	int rc;
@@ -109,9 +125,6 @@ static void uart_rx_handle(const struct device *dev, struct shell_uart_int_drive
 	uint32_t len;
 	uint32_t rd_len;
 	bool new_data = false;
-#ifdef CONFIG_MCUMGR_TRANSPORT_SHELL
-	struct smp_shell_data *const smp = &sh_uart->common.smp;
-#endif
 
 	do {
 		len = ring_buf_put_ptr(&sh_uart->rx_ringbuf, &data, 0);
@@ -132,7 +145,7 @@ static void uart_rx_handle(const struct device *dev, struct shell_uart_int_drive
 			/* Divert bytes from shell handling if it is
 			 * part of an mcumgr frame.
 			 */
-			size_t i = smp_shell_rx_bytes(smp, data, rd_len);
+			size_t i = smp_rx_bytes(&sh_uart->common, data, rd_len);
 
 			rd_len -= i;
 
@@ -155,7 +168,7 @@ static void uart_rx_handle(const struct device *dev, struct shell_uart_int_drive
 			/* If successful in getting byte from the fifo, try
 			 * feeding it to SMP as a part of mcumgr frame.
 			 */
-			if ((rd_len != 0) && (smp_shell_rx_bytes(smp, &dummy, 1) == 1)) {
+			if ((rd_len != 0) && (smp_rx_bytes(&sh_uart->common, &dummy, 1) == 1)) {
 				new_data = true;
 			}
 #endif /* CONFIG_MCUMGR_TRANSPORT_SHELL */
@@ -506,8 +519,6 @@ static int async_read(struct shell_uart_async *sh_uart,
 	*cnt = 0;
 
 #ifdef CONFIG_MCUMGR_TRANSPORT_SHELL
-	struct smp_shell_data *const smp = &sh_uart->common.smp;
-
 	do {
 		blen = uart_async_rx_data_claim(async_rx, &buf, length - *cnt);
 		if (blen == 0) {
@@ -515,7 +526,7 @@ static int async_read(struct shell_uart_async *sh_uart,
 		}
 
 		for (size_t i = 0; i < blen; i++) {
-			if (smp_shell_rx_bytes(smp, &buf[i], 1) == 0) {
+			if (smp_rx_bytes(&sh_uart->common, &buf[i], 1) == 0) {
 				((uint8_t *)data)[(*cnt)++] = buf[i];
 			}
 		}
