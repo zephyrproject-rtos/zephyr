@@ -8,6 +8,7 @@
 
 #include <zephyr/devicetree.h>
 #include <zephyr/drivers/mbox.h>
+#include <zephyr/drivers/mbox/mbox_nxp_imx_mu.h>
 #include <zephyr/irq.h>
 #include <zephyr/sys/util_macro.h>
 #include <zephyr/sys/device_mmio.h>
@@ -57,6 +58,21 @@ static inline MU_Type *get_base(const struct device *dev)
 	return (MU_Type *)DEVICE_MMIO_GET(dev);
 }
 
+bool mbox_nxp_imx_mu_signal_pending(const struct device *dev, mbox_channel_id_t channel)
+{
+	MU_Type *base = get_base(dev);
+
+	if (channel >= MU_MAX_CHANNELS) {
+		return false;
+	}
+
+#ifdef MU_CR_GIRn_MASK
+	return (base->CR & g_gen_int_trig_mask[channel]) != 0U;
+#else
+	return (base->GCR & BIT(channel)) != 0U;
+#endif
+}
+
 static int nxp_imx_mu_send(const struct device *dev, uint32_t channel, const struct mbox_msg *msg)
 {
 	uint32_t __aligned(4) data32;
@@ -78,8 +94,11 @@ static int nxp_imx_mu_send(const struct device *dev, uint32_t channel, const str
 			 * the other processor should read all the data when it
 			 * handles the interrupt. As long as the interrupt is cleared
 			 * before data is processed, which it is. Just LOG_DBG the
-			 * occurrence.
+			 * occurrence, unless the user asked to be told.
 			 */
+			if (IS_ENABLED(CONFIG_MBOX_NXP_IMX_MU_REPORT_BUSY)) {
+				return -EBUSY;
+			}
 			LOG_DBG("Interrupt already pending on channel %u", channel);
 		}
 		return 0;

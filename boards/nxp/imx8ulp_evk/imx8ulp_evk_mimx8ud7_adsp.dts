@@ -38,3 +38,7 @@
 &sai5 {
 	rx-dataline = <3>;
 };
+
+&sram1 {
+	reg = <0x1a800000 DT_SIZE_M(8)>;
+};

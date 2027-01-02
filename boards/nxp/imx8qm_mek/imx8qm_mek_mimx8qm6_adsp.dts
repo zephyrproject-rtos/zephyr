@@ -36,3 +36,7 @@
 	pinctrl-0 = <&sai1_default>;
 	pinctrl-names = "default";
 };
+
+&sram1 {
+	reg = <0x92c00000 DT_SIZE_M(8)>;
+};
