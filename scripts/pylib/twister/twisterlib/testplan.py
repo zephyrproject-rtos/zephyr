@@ -583,13 +583,9 @@ class TestPlan:
         if not testsuite_filter and not testsuite_patterns_r:
             # no matching requested, include all testsuites
             return True
-        if testsuite_filter:
-            scenario = os.path.basename(suite.name)
-            if (
-                suite.name
-                and (suite.name in testsuite_filter or scenario in testsuite_filter)
-            ):
-                return True
+        # suite.name lacks the path unless --detailed-test-id is given
+        if suite.unique_name in testsuite_filter or suite.id in testsuite_filter:
+            return True
         if testsuite_patterns_r:
             for r in testsuite_patterns_r:
                 if r.search(suite.id):

@@ -440,7 +440,8 @@ class TestSuite(StatusMixin):
 
         assert self.check_suite_name(name, suite_root, workdir)
         self.detailed_test_id = detailed_test_id
-        self.name = self.get_unique(suite_root, workdir, name) if self.detailed_test_id else name
+        self.unique_name = self.get_unique(suite_root, workdir, name)
+        self.name = self.unique_name if self.detailed_test_id else name
         self.id = name
 
         self.source_dir = suite_path
