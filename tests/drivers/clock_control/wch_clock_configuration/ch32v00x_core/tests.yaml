@@ -1,0 +1,64 @@
+# SPDX-FileCopyrightText: Copyright Michael Hope <michaelh@juju.nz>
+# SPDX-License-Identifier: Apache-2.0
+
+common:
+  timeout: 5
+  min_ram: 8
+tests:
+  drivers.clock.wch_clock_configuration.ch32v00x_core.hsi_24:
+    extra_args: DTC_OVERLAY_FILE="boards/clear_clocks.overlay;boards/hsi_24.overlay"
+    platform_allow:
+      - ch32v006evt
+      - ch32v00x_core
+    integration_platforms:
+      - ch32v006evt
+      - ch32v00x_core
+  drivers.clock.wch_clock_configuration.ch32v00x_core.hse_24:
+    extra_args: DTC_OVERLAY_FILE="boards/clear_clocks.overlay;boards/hse_24.overlay"
+    platform_allow:
+      - ch32v006evt
+    integration_platforms:
+      - ch32v006evt
+  drivers.clock.wch_clock_configuration.ch32v00x_core.pll_hsi_48_hb1:
+    extra_args:
+      DTC_OVERLAY_FILE="boards/clear_clocks.overlay;boards/pll_hsi_48_hb1.overlay"
+    platform_allow:
+      - ch32v006evt
+      - ch32v00x_core
+    integration_platforms:
+      - ch32v006evt
+      - ch32v00x_core
+  drivers.clock.wch_clock_configuration.ch32v00x_core.pll_hsi_48_hb3:
+    extra_args:
+      DTC_OVERLAY_FILE="boards/clear_clocks.overlay;boards/pll_hsi_48_hb3.overlay"
+    platform_allow:
+      - ch32v006evt
+      - ch32v00x_core
+    integration_platforms:
+      - ch32v006evt
+      - ch32v00x_core
+  drivers.clock.wch_clock_configuration.ch32v00x_core.pll_hsi_48_hb8:
+    extra_args:
+      DTC_OVERLAY_FILE="boards/clear_clocks.overlay;boards/pll_hsi_48_hb8.overlay"
+    platform_allow:
+      - ch32v006evt
+      - ch32v00x_core
+    integration_platforms:
+      - ch32v006evt
+      - ch32v00x_core
+  drivers.clock.wch_clock_configuration.ch32v00x_core.pll_hsi_48_hb16:
+    extra_args:
+      DTC_OVERLAY_FILE="boards/clear_clocks.overlay;boards/pll_hsi_48_hb16.overlay"
+    platform_allow:
+      - ch32v006evt
+      - ch32v00x_core
+    integration_platforms:
+      - ch32v006evt
+      - ch32v00x_core
+  drivers.clock.wch_clock_configuration.ch32v00x_core.pll_hse_48_hb1:
+    extra_args:
+      DTC_OVERLAY_FILE="boards/clear_clocks.overlay;boards/pll_hse_48_hb1.overlay"
+    platform_allow:
+      - ch32v006evt
+    integration_platforms:
+      - ch32v006evt

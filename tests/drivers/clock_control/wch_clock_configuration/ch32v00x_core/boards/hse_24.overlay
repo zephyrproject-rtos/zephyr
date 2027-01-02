@@ -1,0 +1,20 @@
+/*
+ * SPDX-FileCopyrightText: Copyright Michael Hope <michaelh@juju.nz>
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+&clk_hse {
+	clock-frequency = <DT_FREQ_M(24)>;
+	status = "okay";
+};
+
+&rcc {
+	clocks = <&clk_hse>;
+	hb-prescaler = <1>;
+	adc-prescaler = <12>;
+};
+
+&cpu0 {
+	clock-frequency = <DT_FREQ_M(24)>;
+};

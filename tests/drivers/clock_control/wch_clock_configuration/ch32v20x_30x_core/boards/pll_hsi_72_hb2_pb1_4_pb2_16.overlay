@@ -1,0 +1,31 @@
+/*
+ * SPDX-FileCopyrightText: Copyright Michael Hope <michaelh@juju.nz>
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * The CH32V20x PLL uses HSI / 2 as its input: 8 MHz / 2 * 18 = 72 MHz.
+ * HB / 2 gives a 36 MHz HCLK.
+ */
+
+&clk_hsi {
+	clock-frequency = <DT_FREQ_M(8)>;
+	status = "okay";
+};
+
+&pll {
+	clocks = <&clk_hsi>;
+	status = "okay";
+};
+
+&rcc {
+	clocks = <&pll>;
+	hb-prescaler = <2>;
+	pb1-prescaler = <4>;
+	pb2-prescaler = <16>;
+};
+
+&cpu0 {
+	clock-frequency = <DT_FREQ_M(36)>;
+};
