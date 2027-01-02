@@ -268,6 +268,21 @@ static void coredump_udp_backend_start(void)
 		LOG_ERR(COREDUMP_PREFIX_STR COREDUMP_BEGIN_STR);
 	}
 
+	/*
+	 * This backend drives the network stack (sockets, busy-wait TX), which is
+	 * only safe from thread context. ARCH_FATAL_ERROR_HAS_THREAD_CONTEXT gates
+	 * out cores whose fatal path never runs in thread context, but even on
+	 * those that do, a fault can still be taken from an ISR - networking is
+	 * unusable there. The log mirror has already emitted the panic-mode
+	 * #CD:BEGIN# header above, so bail out here to let the mirror finish a
+	 * complete dump while skipping only the UDP socket setup and transmission.
+	 */
+	if (k_is_in_isr()) {
+		error = -EWOULDBLOCK;
+		LOG_ERR("coredump UDP: fault taken in ISR context, skipping UDP transmit");
+		return;
+	}
+
 	if (udp_presock_fd >= 0) {
 		udp_sock = udp_presock_fd;
 		return;
