@@ -1737,6 +1737,181 @@ ZTEST(dns_packet, test_dns_unpack_response_query_any_type)
 	zassert_equal(ret, -ENOMEM, "Truncated question accepted (%d)", ret);
 }
 
+/* Header, question and answer of a response to a _http._tcp.local PTR query,
+ * followed by the additional records. NSCOUNT and ARCOUNT are left to the user.
+ */
+#define PTR_RESP_PREFIX(nscount_hi, nscount_lo, arcount_hi, arcount_lo)	\
+	/* Transaction ID, flags, QDCOUNT, ANCOUNT */				\
+	0x4a, 0x5b, 0x84, 0x00, 0x00, 0x01, 0x00, 0x01,			\
+	nscount_hi, nscount_lo, arcount_hi, arcount_lo,				\
+	/* Question (offset 12): _http._tcp.local PTR IN */			\
+	0x05, '_', 'h', 't', 't', 'p', 0x04, '_', 't', 'c', 'p',		\
+	0x05, 'l', 'o', 'c', 'a', 'l', 0x00, 0x00, 0x0c, 0x00, 0x01,		\
+	/* Answer (offset 34): PTR web._http._tcp.local, rdata at 46 */	\
+	0xc0, 0x0c, 0x00, 0x0c, 0x00, 0x01, 0x00, 0x00, 0x11, 0x94,		\
+	0x00, 0x06, 0x03, 'w', 'e', 'b', 0xc0, 0x0c
+
+/* NSEC, a type the resolver does not handle */
+#define PTR_RESP_ADDITIONAL_NSEC						\
+	0xc0, 0x2e, 0x00, 0x2f, 0x00, 0x01, 0x00, 0x00, 0x11, 0x94,		\
+	0x00, 0x09, 0xc0, 0x2e, 0x00, 0x05, 0x00, 0x00, 0x80, 0x00, 0x40
+
+/* A record for web.local */
+#define PTR_RESP_ADDITIONAL_A							\
+	0x03, 'w', 'e', 'b', 0xc0, 0x17, 0x00, 0x01, 0x00, 0x01,		\
+	0x00, 0x00, 0x00, 0x78, 0x00, 0x04, 192, 0, 2, 1
+
+static uint8_t ptr_resp_unusable_additional[] = {
+	PTR_RESP_PREFIX(0x00, 0x00, 0x00, 0x04),
+
+	PTR_RESP_ADDITIONAL_NSEC,
+
+	/* PTR whose rdata points outside the message */
+	0xc0, 0x2e, 0x00, 0x0c, 0x00, 0x01, 0x00, 0x00, 0x11, 0x94,
+	0x00, 0x02, 0xc0, 0xff,
+
+	/* SRV 0 0 80 web.local */
+	0xc0, 0x2e, 0x00, 0x21, 0x00, 0x01, 0x00, 0x00, 0x00, 0x78,
+	0x00, 0x0c, 0x00, 0x00, 0x00, 0x00, 0x00, 0x50,
+	0x03, 'w', 'e', 'b', 0xc0, 0x17,
+
+	PTR_RESP_ADDITIONAL_A,
+};
+
+/* NSCOUNT and ARCOUNT claim far more records than the message holds */
+static uint8_t ptr_resp_inflated_additional_count[] = {
+	PTR_RESP_PREFIX(0xff, 0xff, 0xff, 0xff),
+	PTR_RESP_ADDITIONAL_NSEC,
+	PTR_RESP_ADDITIONAL_A,
+};
+
+/* Inflated counts and a last record cut off in its rdata */
+static uint8_t ptr_resp_truncated_additional[] = {
+	PTR_RESP_PREFIX(0xff, 0xff, 0xff, 0xff),
+	PTR_RESP_ADDITIONAL_A,
+
+	/* SRV with 12 bytes of rdata, of which 2 are in the message */
+	0xc0, 0x2e, 0x00, 0x21, 0x00, 0x01, 0x00, 0x00, 0x00, 0x78,
+	0x00, 0x0c, 0x00, 0x00,
+};
+
+static const uint8_t ptr_query[] = {
+	0x05, '_', 'h', 't', 't', 'p', 0x04, '_', 't', 'c', 'p',
+	0x05, 'l', 'o', 'c', 'a', 'l', 0x00,
+	/* Query type */
+	0x00, 0x0c,
+};
+
+#define PTR_RESP_MAX_RESULTS 8
+
+static struct ptr_resp_results {
+	int count;
+	struct dns_addrinfo info[PTR_RESP_MAX_RESULTS];
+} ptr_results;
+
+static void ptr_resp_cb(enum dns_resolve_status status,
+			struct dns_addrinfo *info,
+			void *user_data)
+{
+	struct ptr_resp_results *results = user_data;
+
+	zassert_equal(status, DNS_EAI_INPROGRESS, "Unexpected status %d", status);
+	zassert_true(results->count < PTR_RESP_MAX_RESULTS, "Too many results");
+
+	results->info[results->count] = *info;
+	results->count++;
+}
+
+static void run_ptr_response(uint8_t *buf, size_t len)
+{
+	struct dns_msg_t dns_msg = {
+		.msg = buf,
+		.msg_size = len,
+	};
+	uint16_t dns_id = dns_unpack_header_id(buf);
+	int query_idx = -1;
+	uint16_t query_hash = 0;
+	int ret;
+
+	memset(&ptr_results, 0, sizeof(ptr_results));
+
+	setup_dns_context(&dns_ctx, 0, dns_id, ptr_query, sizeof(ptr_query),
+			  DNS_QUERY_TYPE_PTR);
+	dns_ctx.queries[0].cb = ptr_resp_cb;
+	dns_ctx.queries[0].user_data = &ptr_results;
+
+	ret = dns_validate_msg(&dns_ctx, &dns_msg, &dns_id, &query_idx,
+			       NULL, &query_hash, -1);
+
+	dns_ctx.queries[0].cb = resolve_cb;
+	dns_ctx.queries[0].user_data = NULL;
+
+	zassert_equal(ret, DNS_EAI_ALLDONE, "DNS message failed (%d)", ret);
+	zassert_equal(query_idx, 0, "Wrong query index %d", query_idx);
+}
+
+static void check_ptr_answer(const struct dns_addrinfo *info)
+{
+	zassert_equal(info->ai_family, NET_AF_LOCAL, "Wrong family %d", info->ai_family);
+	zassert_str_equal(info->ai_canonname, "web._http._tcp.local");
+}
+
+static void check_additional_a(const struct dns_addrinfo *info)
+{
+	const struct net_sockaddr_in *addr4 =
+		(const struct net_sockaddr_in *)&info->ai_addr_storage;
+	const uint8_t expected[] = { 192, 0, 2, 1 };
+
+	zassert_equal(info->ai_family, NET_AF_INET, "Wrong family %d", info->ai_family);
+	zassert_mem_equal(&addr4->sin_addr, expected, sizeof(expected));
+}
+
+ZTEST(dns_packet, test_dns_ptr_unusable_additional_records)
+{
+	run_ptr_response(ptr_resp_unusable_additional,
+			 sizeof(ptr_resp_unusable_additional));
+
+	/* NSEC and the broken PTR are skipped, the SRV and A records after
+	 * them are still reported.
+	 */
+	zassert_equal(ptr_results.count, 3, "Wrong number of results %d",
+		      ptr_results.count);
+
+	check_ptr_answer(&ptr_results.info[0]);
+
+	zassert_equal(ptr_results.info[1].ai_family, NET_AF_UNSPEC);
+	zassert_equal(ptr_results.info[1].ai_extension, DNS_RESOLVE_SRV);
+	zassert_equal(ptr_results.info[1].ai_srv.port, 80);
+	zassert_str_equal(ptr_results.info[1].ai_srv.target, "web.local");
+
+	check_additional_a(&ptr_results.info[2]);
+}
+
+ZTEST(dns_packet, test_dns_ptr_inflated_additional_count)
+{
+	run_ptr_response(ptr_resp_inflated_additional_count,
+			 sizeof(ptr_resp_inflated_additional_count));
+
+	/* The NSEC is skipped, the A record after it is still reported */
+	zassert_equal(ptr_results.count, 2, "Wrong number of results %d",
+		      ptr_results.count);
+
+	check_ptr_answer(&ptr_results.info[0]);
+	check_additional_a(&ptr_results.info[1]);
+}
+
+ZTEST(dns_packet, test_dns_ptr_truncated_additional_record)
+{
+	run_ptr_response(ptr_resp_truncated_additional,
+			 sizeof(ptr_resp_truncated_additional));
+
+	zassert_equal(ptr_results.count, 2, "Wrong number of results %d",
+		      ptr_results.count);
+
+	check_ptr_answer(&ptr_results.info[0]);
+	check_additional_a(&ptr_results.info[1]);
+}
+
 ZTEST_SUITE(dns_packet, NULL, NULL, NULL, NULL, NULL);
 /* TODO:
  *	1) add malformed DNS data (mostly done)
