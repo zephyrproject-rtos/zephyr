@@ -1178,7 +1178,14 @@ int k_work_schedule_for_queue(struct k_work_q *queue, struct k_work_delayable *d
 		ret = schedule_for_queue_locked(&queue, dwork, delay);
 	}
 
-	k_spin_unlock(&work_lock, key);
+	/* With no delay the work was submitted: let the queue thread run now,
+	 * as z_work_submit_to_queue() does.
+	 */
+	if (K_TIMEOUT_EQ(delay, K_NO_WAIT) && (ret > 0)) {
+		z_reschedule(&work_lock, key);
+	} else {
+		k_spin_unlock(&work_lock, key);
+	}
 
 	SYS_PORT_TRACING_OBJ_FUNC_EXIT(k_work, schedule_for_queue, queue, dwork, delay, ret);
 
@@ -1213,7 +1220,14 @@ int k_work_reschedule_for_queue(struct k_work_q *queue, struct k_work_delayable 
 	/* Schedule the work item with the new parameters. */
 	ret = schedule_for_queue_locked(&queue, dwork, delay);
 
-	k_spin_unlock(&work_lock, key);
+	/* With no delay the work was submitted: let the queue thread run now,
+	 * as z_work_submit_to_queue() does.
+	 */
+	if (K_TIMEOUT_EQ(delay, K_NO_WAIT) && (ret > 0)) {
+		z_reschedule(&work_lock, key);
+	} else {
+		k_spin_unlock(&work_lock, key);
+	}
 
 	SYS_PORT_TRACING_OBJ_FUNC_EXIT(k_work, reschedule_for_queue, queue, dwork, delay, ret);
 
