@@ -11,8 +11,9 @@ zephyr_library_sources_ifdef(CONFIG_AIROC_WIFI_BUS_SDIO airoc_sdio.c)
 zephyr_library_sources_ifdef(CONFIG_AIROC_WIFI_BUS_SPI airoc_gspi.c)
 zephyr_library_sources_ifdef(CONFIG_WIFI_AIROC_HOST_SCAN_CACHE airoc_cache.c)
 
-# Firmware and regulatory (CLM) blobs and the NVRAM text of the board's module
-# come from the Infineon HAL module.
+# The Infineon HAL module supplies the default firmware, regulatory (CLM) blob
+# and NVRAM text of the board's module. CONFIG_WIFI_AIROC_FW_PATH, _CLM_PATH
+# and _NVRAM_PATH replace each of them with a file of the application.
 set(blobs "${ZEPHYR_HAL_INFINEON_MODULE_DIR}/zephyr/blobs/img/whd/resources")
 set(nvram_base "${ZEPHYR_HAL_INFINEON_MODULE_DIR}/whd-expansion/WHD")
 
@@ -47,6 +48,24 @@ else()
   set(nvram_file "COMPONENT_${clm_dir}/cyfmac43439-1YN.txt")
 endif()
 set(clm "${clm}/COMPONENT_${clm_dir}/${clm_name}")
+set(nvram_image "${nvram}/${nvram_file}")
+
+# Replace a default with the file an application setting names. The file must
+# exist; it is not verified like the blobs of the HAL module.
+function(airoc_override item var)
+  if(NOT "${CONFIG_WIFI_AIROC_${item}_PATH}" STREQUAL "")
+    set(path "${CONFIG_WIFI_AIROC_${item}_PATH}")
+    cmake_path(ABSOLUTE_PATH path BASE_DIRECTORY "${APPLICATION_SOURCE_DIR}")
+    if(NOT EXISTS "${path}" OR IS_DIRECTORY "${path}")
+      message(FATAL_ERROR "CONFIG_WIFI_AIROC_${item}_PATH must name a file: ${path}")
+    endif()
+    set(${var} "${path}" PARENT_SCOPE)
+  endif()
+endfunction()
+
+airoc_override(FW fw)
+airoc_override(CLM clm)
+airoc_override(NVRAM nvram_image)
 
 set(gen_dir "${CMAKE_CURRENT_BINARY_DIR}/generated")
 zephyr_library_include_directories("${gen_dir}")
@@ -57,7 +76,16 @@ if(CONFIG_BUILD_ONLY_NO_BLOBS)
     file(WRITE "${gen_dir}/${inc}" "")
   endforeach()
 else()
-  zephyr_blobs_verify(FILES "${fw}" "${clm}" REQUIRED)
+  set(blob_files "")
+  if("${CONFIG_WIFI_AIROC_FW_PATH}" STREQUAL "")
+    list(APPEND blob_files "${fw}")
+  endif()
+  if("${CONFIG_WIFI_AIROC_CLM_PATH}" STREQUAL "")
+    list(APPEND blob_files "${clm}")
+  endif()
+  if(blob_files)
+    zephyr_blobs_verify(FILES ${blob_files} REQUIRED)
+  endif()
   generate_inc_file_for_target("${ZEPHYR_CURRENT_LIBRARY}" "${fw}" "${gen_dir}/airoc_fw.inc")
   generate_inc_file_for_target("${ZEPHYR_CURRENT_LIBRARY}" "${clm}" "${gen_dir}/airoc_clm.inc")
 endif()
@@ -67,8 +95,8 @@ endif()
 add_custom_command(
   OUTPUT "${gen_dir}/airoc_nvram.bin"
   COMMAND "${PYTHON_EXECUTABLE}" "${ZEPHYR_BASE}/scripts/build/kv2bin.py"
-          --file "${nvram}/${nvram_file}" --output "${gen_dir}/airoc_nvram.bin" --align 4
-  DEPENDS "${nvram}/${nvram_file}" "${ZEPHYR_BASE}/scripts/build/kv2bin.py"
+          --file "${nvram_image}" --output "${gen_dir}/airoc_nvram.bin" --align 4
+  DEPENDS "${nvram_image}" "${ZEPHYR_BASE}/scripts/build/kv2bin.py"
 )
 generate_inc_file_for_target("${ZEPHYR_CURRENT_LIBRARY}" "${gen_dir}/airoc_nvram.bin"
                              "${gen_dir}/airoc_nvram.inc")

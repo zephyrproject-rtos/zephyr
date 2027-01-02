@@ -26,6 +26,8 @@ LOG_MODULE_REGISTER(airoc, CONFIG_WIFI_LOG_LEVEL);
 #define AIROC_RX_BURST         16
 #define AIROC_TX_BURST         8
 #define AIROC_RX_ERROR_MAX     8U
+/* Wait before a failed bus access is retried without a new interrupt, for the device to recover */
+#define AIROC_RETRY_MS         2
 /*
  * The device interrupt can trail a frame by a millisecond. While a control
  * reply is waited for, frames are looked for this often without it.
@@ -415,6 +417,9 @@ static void airoc_die(const struct device *dev)
 		return;
 	}
 	LOG_ERR("device stopped, powered off");
+	if (cfg->bus.api->stop != NULL) {
+		cfg->bus.api->stop(dev);
+	}
 	if (gpio_is_ready_dt(&cfg->reg_on)) {
 		(void)gpio_pin_set_dt(&cfg->reg_on, 0);
 	}
@@ -434,6 +439,10 @@ static bool airoc_rx_pass(const struct device *dev)
 			if (++data->rx_errors >= AIROC_RX_ERROR_MAX) {
 				LOG_ERR("%u frame reads failed", data->rx_errors);
 				airoc_die(dev);
+			} else {
+				/* A failed read can leave frames queued so retry. */
+				k_msleep(AIROC_RETRY_MS);
+				k_event_post(&data->events, AIROC_EV_IRQ);
 			}
 			return false;
 		}
@@ -662,6 +671,7 @@ static void airoc_run(const struct device *dev)
 	struct airoc_req *req;
 	k_timepoint_t wake;
 	uint32_t ev;
+	int ret;
 	bool poll, more, sent;
 
 	for (;;) {
@@ -673,7 +683,12 @@ static void airoc_run(const struct device *dev)
 			if (data->tx.blocked && sys_timepoint_cmp(data->tx.poke_at, wake) < 0) {
 				wake = data->tx.poke_at;
 			}
-			airoc_bus_int_enable(dev);
+			ret = airoc_bus_int_enable(dev);
+			if (ret != 0) {
+				LOG_ERR("cannot arm the device interrupt: %d", ret);
+				airoc_die(dev);
+				return;
+			}
 		}
 		if (data->tx.pkt != NULL && !sys_timepoint_expired(data->tx.pace_at) &&
 		    sys_timepoint_cmp(data->tx.pace_at, wake) < 0) {

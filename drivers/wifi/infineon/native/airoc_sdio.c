@@ -226,10 +226,10 @@ static int airoc_sdio_tx_frame(const struct device *dev, uint8_t *buf, size_t le
 }
 
 /* Some hosts mask the card interrupt when it fires, so it is enabled before every wait. */
-static void airoc_sdio_int_enable(const struct device *dev)
+static int airoc_sdio_int_enable(const struct device *dev)
 {
-	(void)sdhc_enable_interrupt(airoc_sdio_host(dev), airoc_sdio_isr, SDHC_INT_SDIO,
-				    (void *)dev);
+	return sdhc_enable_interrupt(airoc_sdio_host(dev), airoc_sdio_isr, SDHC_INT_SDIO,
+				     (void *)dev);
 }
 
 /* The card interrupt stays asserted until its causes are cleared in the bus core. */

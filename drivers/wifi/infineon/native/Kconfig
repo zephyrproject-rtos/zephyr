@@ -95,4 +95,30 @@ config WIFI_AIROC_NATIVE_TX_PACE_MS
 	  lost and retried seconds later. For this long after a join the
 	  driver leaves 1 ms between data frames. 0 turns this off.
 
+config WIFI_AIROC_FW_PATH
+	string "Firmware image"
+	help
+	  Path of the firmware image. Relative paths are resolved from the
+	  application directory. Leave empty to use the Infineon HAL image for
+	  the selected part and module. The image must suit the chip and its
+	  boot method. An override is not checked against the HAL blob
+	  manifest. A BUILD_ONLY_NO_BLOBS build checks that the path names a
+	  file but does not embed it.
+
+config WIFI_AIROC_CLM_PATH
+	string "Regulatory (CLM) blob"
+	help
+	  Path of the regulatory data the driver loads into the firmware. A
+	  relative path starts at the application directory. Empty selects the
+	  blob of the Infineon HAL module for the part and module. An override
+	  is not checked against the HAL blob manifest. A BUILD_ONLY_NO_BLOBS
+	  build checks that the path names a file but does not embed it.
+
+config WIFI_AIROC_NVRAM_PATH
+	string "NVRAM text"
+	help
+	  Path of the NVRAM text file, with one name=value entry on each line.
+	  A relative path starts at the application directory. Empty selects
+	  the file of the Infineon HAL module for the part and module.
+
 endif # WIFI_AIROC_NATIVE

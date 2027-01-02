@@ -32,11 +32,13 @@ LOG_MODULE_DECLARE(airoc, CONFIG_WIFI_LOG_LEVEL);
 
 /*
  * Bus setup: 32-bit words, big endian, wake up, 4 bytes of response delay on
- * function 1 reads, interrupt with status. Bit 5 makes the interrupt active high.
+ * function 1 reads (only for devices without per-function delay registers),
+ * interrupt with status. Bit 5 makes the interrupt active high.
  */
 #define GSPI_CTL_SETUP       0x00020483U
 #define GSPI_CTL_INT_HIGH    BIT(5)
-#define GSPI_F1_DELAY        4U
+/* Function 1 response delay in bytes. CYW55500 resets it to 16. */
+#define GSPI_F1_DELAY        COND_CODE_1(CONFIG_CYW55500, (16U), (4U))
 /* Interrupts: FIFO underflow and overflow, command and data error, frame available */
 #define GSPI_INT_CLEAR       0x99U
 #define GSPI_INT_MASK        0xBEU
@@ -48,6 +50,16 @@ LOG_MODULE_DECLARE(airoc, CONFIG_WIFI_LOG_LEVEL);
 #define GSPI_CSR_ALP_REQ     0x08U
 #define GSPI_CSR_ALP_OK      0x40U
 #define GSPI_WATERMARK       32U
+/* Frame control register: drop the frame the device is sending */
+#define GSPI_FCTL_RD_TERM    BIT(0)
+/* Function 1 GPIO output register: from bus core revision 24, bit 7 enables the EOF latch */
+#define GSPI_F1_GPIO_OUTPUT  0x10006U
+#define GSPI_EOF_LATCH_EN    BIT(7)
+#define GSPI_EOF_LATCH_REV   24U
+/* Bus core workaround register and its revision 31 gSPI bit. */
+#define GSPI_WAR_REG         0x1E4U
+#define GSPI_WAR_BIT9        BIT(9)
+#define GSPI_WAR_BIT9_REV    31U
 
 #define GSPI_CMD(wr, fn, addr, len)                                                                \
 	(((uint32_t)(wr) << 31) | BIT(30) | ((uint32_t)(fn) << 28) | (((addr) & 0x1FFFFU) << 11) | \
@@ -81,18 +93,46 @@ static void gspi_isr(const struct device *port, struct gpio_callback *cb, uint32
 
 	ARG_UNUSED(port);
 	ARG_UNUSED(pins);
-	/* The line stays active until the driver thread has served the device. */
-	(void)gpio_pin_interrupt_configure_dt(&gspi_cfg(dev)->host_wake, GPIO_INT_DISABLE);
 	k_event_post(&data->events, AIROC_EV_IRQ);
 }
 
-static void gspi_int_enable(const struct device *dev)
+static int gspi_int_enable(const struct device *dev)
 {
 	const struct airoc_gspi_config *bus = gspi_cfg(dev);
+	struct airoc_gspi_data *gspi = gspi_bus(dev);
+	struct airoc_data *data = dev->data;
+	int ret;
 
-	gspi_bus(dev)->armed = true;
+	if (gspi->armed) {
+		return 0;
+	}
 	gspi_pin_state(bus, PINCTRL_STATE_HOST_WAKE);
-	(void)gpio_pin_interrupt_configure_dt(&bus->host_wake, GPIO_INT_LEVEL_ACTIVE);
+	ret = gpio_pin_interrupt_configure_dt(&bus->host_wake, GPIO_INT_EDGE_TO_ACTIVE);
+	if (ret != 0) {
+		return ret;
+	}
+	gspi->armed = true;
+	/* The line may have become active before the interrupt was armed. */
+	if (gpio_pin_get_dt(&bus->host_wake) > 0) {
+		k_event_post(&data->events, AIROC_EV_IRQ);
+	}
+
+	return 0;
+}
+
+static void gspi_stop(const struct device *dev)
+{
+	const struct gpio_dt_spec *wake = &gspi_cfg(dev)->host_wake;
+	struct airoc_gspi_data *gspi = gspi_bus(dev);
+
+	if (gpio_is_ready_dt(wake)) {
+		int ret = gpio_pin_interrupt_configure_dt(wake, GPIO_INT_DISABLE);
+
+		if (ret != 0) {
+			LOG_ERR("cannot disable the host wake interrupt: %d", ret);
+		}
+	}
+	gspi->armed = false;
 }
 
 /* Before the chip is set up it swaps the bytes of each half of a word. */
@@ -122,7 +162,8 @@ static int gspi_xfer(const struct device *dev, uint32_t cmd, const void *tx, siz
 		.count = bus->half_duplex ? 1U : 2U,
 	};
 
-	if (gspi->armed) {
+	/* A shared pin carries data now; a dedicated one stays armed to catch every edge. */
+	if (gspi->armed && bus->pins != NULL) {
 		gspi->armed = false;
 		(void)gpio_pin_interrupt_configure_dt(&bus->host_wake, GPIO_INT_DISABLE);
 		gspi_pin_state(bus, PINCTRL_STATE_DEFAULT);
@@ -142,7 +183,8 @@ static int gspi_read(const struct device *dev, uint8_t fn, uint32_t addr, void *
 	if (len > 4U) {
 		return -EINVAL;
 	}
-	ret = gspi_xfer(dev, GSPI_CMD(0, fn, addr, len + delay), NULL, 0, tmp, delay + 4U);
+	/* The response delay is clocked, but not counted in the command length. */
+	ret = gspi_xfer(dev, GSPI_CMD(0, fn, addr, len), NULL, 0, tmp, delay + 4U);
 	memcpy(buf, &tmp[delay], len);
 
 	return ret;
@@ -278,13 +320,64 @@ static bool gspi_f2_ready(const struct device *dev, int *ret)
 	return *ret != 0 || (status & GSPI_ST_F2_READY) != 0U;
 }
 
+/* Without the EOF latch the host can miss notifications for queued RX frames. */
+static int gspi_enable_eof_latch(const struct device *dev)
+{
+	uint8_t val;
+	int ret;
+
+	if (AIROC_SDIOD_REV < GSPI_EOF_LATCH_REV) {
+		return 0;
+	}
+	ret = airoc_reg_read(dev, GSPI_F1_GPIO_OUTPUT, &val);
+	if (ret == 0) {
+		ret = airoc_reg_write(dev, GSPI_F1_GPIO_OUTPUT, val | GSPI_EOF_LATCH_EN);
+	}
+
+	return ret;
+}
+
+/* Set before the firmware sends frames: avoids an RX stall on bus core revision 31. */
+static int gspi_enable_war(const struct device *dev)
+{
+	uint32_t addr = AIROC_BUS_CORE + GSPI_WAR_REG;
+	uint32_t val;
+	int ret;
+
+	if (AIROC_SDIOD_REV != GSPI_WAR_BIT9_REV) {
+		return 0;
+	}
+	ret = airoc_bp_read32(dev, addr, &val);
+	if (ret == 0) {
+		ret = airoc_bp_write32(dev, addr, val | GSPI_WAR_BIT9);
+	}
+
+	return ret;
+}
+
 static int gspi_start(const struct device *dev)
 {
-	int ret = 0;
+	int ret = gspi_enable_war(dev);
+
+	if (ret != 0) {
+		return ret;
+	}
 
 	/* The firmware turns function 2 on once it runs. */
 	if (!WAIT_FOR(gspi_f2_ready(dev, &ret), 3 * USEC_PER_SEC, k_msleep(1))) {
 		return -ETIMEDOUT;
+	}
+	if (ret != 0) {
+		return ret;
+	}
+	ret = gspi_enable_eof_latch(dev);
+	if (ret != 0) {
+		return ret;
+	}
+	/* A host wake interrupt that cannot be armed fails the bring-up. */
+	ret = gspi_int_enable(dev);
+	if (ret != 0) {
+		LOG_ERR("cannot arm the host wake interrupt: %d", ret);
 	}
 
 	return ret;
@@ -323,13 +416,25 @@ static int gspi_rx_frame(const struct device *dev, uint8_t **frame, size_t *len)
 	}
 	n = GSPI_ST_FRAME_LEN(status);
 	if (n == 0U || (status & GSPI_ST_UNDERFLOW) != 0U) {
-		/* Out of step with the device: make it drop what it holds. */
-		return airoc_reg_write(dev, AIROC_F1_FRAME_CTL, 1);
+		/* Return an error so caller retries. */
+		ret = airoc_reg_write(dev, AIROC_F1_FRAME_CTL, GSPI_FCTL_RD_TERM);
+		return (ret != 0) ? ret : -EIO;
 	}
 	*frame = data->rx_buf;
 	*len = n;
+	ret = gspi_xfer(dev, GSPI_CMD(0, AIROC_F2, 0, n), NULL, 0, data->rx_buf, ROUND_UP(n, 4U));
+	if (ret != 0) {
+		int term;
 
-	return gspi_xfer(dev, GSPI_CMD(0, AIROC_F2, 0, n), NULL, 0, data->rx_buf, ROUND_UP(n, 4U));
+		/* The read may have consumed part of the frame; try to drop it just in case. */
+		*len = 0;
+		term = airoc_reg_write(dev, AIROC_F1_FRAME_CTL, GSPI_FCTL_RD_TERM);
+		if (term != 0) {
+			LOG_ERR("frame terminate failed: %d", term);
+		}
+	}
+
+	return ret;
 }
 
 static int gspi_tx_frame(const struct device *dev, uint8_t *buf, size_t len)
@@ -356,6 +461,7 @@ const struct airoc_bus_api airoc_gspi_api = {
 	.rx_frame = gspi_rx_frame,
 	.tx_frame = gspi_tx_frame,
 	.int_enable = gspi_int_enable,
+	.stop = gspi_stop,
 	/* Function 1 takes at most 64 bytes per gSPI transfer. */
 	.bp_chunk = 64,
 	.watermark = GSPI_WATERMARK,

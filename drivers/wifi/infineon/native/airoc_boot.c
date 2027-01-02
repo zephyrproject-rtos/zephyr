@@ -39,6 +39,17 @@ static const uint8_t airoc_clm[] = {
 #define AIROC_ARM_CORE    0x18003000U
 #define AIROC_SOCRAM_CORE 0x18004000U
 
+/*
+ * The image sizes depend on the firmware and NVRAM, which an application may
+ * replace. An empty image is what a build without the blobs has.
+ */
+BUILD_ASSERT(sizeof(airoc_nvram) / 4U <= 0xFFFFU, "the NVRAM length must fit in 16 bits");
+BUILD_ASSERT(sizeof(airoc_fw) == 0U || !AIROC_BOOTLOADER || sizeof(airoc_fw) >= 8U,
+	     "a firmware image for a bootloader has a header of at least 8 bytes");
+/* The firmware, the NVRAM and its 4 byte trailer must fit in the RAM without overlap. */
+BUILD_ASSERT((uint64_t)AIROC_FW_ADDR + sizeof(airoc_fw) + sizeof(airoc_nvram) + 4U <= AIROC_RAM_END,
+	     "the firmware and the NVRAM do not fit in the RAM");
+
 /* Core wrapper registers, 1 MB above the core */
 #define AIROC_WRAP_IOCTL  0x100408U
 #define AIROC_WRAP_RESET  0x100800U

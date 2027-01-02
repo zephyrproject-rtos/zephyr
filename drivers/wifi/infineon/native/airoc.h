@@ -44,6 +44,9 @@
 #define AIROC_CORE_CHIP_ID       0x330U
 #define AIROC_CORE_INT_HOST      0xF0U /* the interrupts meant for the host */
 
+/* Revision of the SDIO/gSPI bus core */
+#define AIROC_SDIOD_REV COND_CODE_1(CONFIG_CYW55500, (31U), (21U))
+
 /* Largest frame on function 2, and the buffer alignment the SD hosts ask for */
 #define AIROC_FRAME_MAX 2048U
 #define AIROC_BUF_ALIGN 32U
@@ -281,9 +284,11 @@ struct airoc_bus_api {
 	/* Send the frame of len bytes in buf, which has room for padding. */
 	int (*tx_frame)(const struct device *dev, uint8_t *buf, size_t len);
 	/* Let the device interrupt post AIROC_EV_IRQ again. */
-	void (*int_enable)(const struct device *dev);
+	int (*int_enable)(const struct device *dev);
 	/* Optional: acknowledge the device interrupt before frames are read. */
 	void (*int_ack)(const struct device *dev);
+	/* Optional: the device is about to be powered off, so no more interrupts. */
+	void (*stop)(const struct device *dev);
 	/* Largest backplane (function 1) transfer, used for registers and the firmware download */
 	uint16_t bp_chunk;
 	/* Function 2 watermark, set once start succeeds */
@@ -498,11 +503,11 @@ static inline int airoc_bus_tx_frame(const struct device *dev, uint8_t *buf, siz
 	return cfg->bus.api->tx_frame(dev, buf, len);
 }
 
-static inline void airoc_bus_int_enable(const struct device *dev)
+static inline int airoc_bus_int_enable(const struct device *dev)
 {
 	const struct airoc_config *cfg = dev->config;
 
-	cfg->bus.api->int_enable(dev);
+	return cfg->bus.api->int_enable(dev);
 }
 
 static inline void airoc_bus_int_ack(const struct device *dev)
