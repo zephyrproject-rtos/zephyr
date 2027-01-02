@@ -54,6 +54,11 @@ struct qspi_nor_config {
 
 	/* JEDEC id from devicetree */
 	uint8_t id[SPI_NOR_MAX_ID_LEN];
+#if DT_INST_NODE_HAS_PROP(0, additional_jedec_ids)
+	/* Additional 24-bit JEDEC IDs (0xMMTTDD) from devicetree */
+	const uint32_t *additional_ids;
+	size_t additional_id_count;
+#endif
 
 	const struct pinctrl_dev_config *pcfg;
 };
@@ -1087,6 +1092,25 @@ static int qspi_nor_write_protection_set(const struct device *dev,
 	return rc;
 }
 
+static bool qspi_jedec_id_matches(const struct qspi_nor_config *dev_config, const uint8_t *id)
+{
+	if (memcmp(dev_config->id, id, SPI_NOR_MAX_ID_LEN) == 0) {
+		return true;
+	}
+
+#if DT_INST_NODE_HAS_PROP(0, additional_jedec_ids)
+	uint32_t id24 = ((uint32_t)id[0] << 16) | ((uint32_t)id[1] << 8) | id[2];
+
+	for (size_t i = 0; i < dev_config->additional_id_count; i++) {
+		if (dev_config->additional_ids[i] == id24) {
+			return true;
+		}
+	}
+#endif
+
+	return false;
+}
+
 static int qspi_init(const struct device *dev)
 {
 	const struct qspi_nor_config *dev_config = dev->config;
@@ -1126,10 +1150,18 @@ static int qspi_init(const struct device *dev)
 		return rc;
 	}
 
-	if (memcmp(dev_config->id, id, SPI_NOR_MAX_ID_LEN) != 0) {
+	if (!qspi_jedec_id_matches(dev_config, id)) {
 		LOG_ERR("JEDEC id [%02x %02x %02x] expect [%02x %02x %02x]",
 			id[0], id[1], id[2], dev_config->id[0],
 			dev_config->id[1], dev_config->id[2]);
+#if DT_INST_NODE_HAS_PROP(0, additional_jedec_ids)
+		for (size_t i = 0; i < dev_config->additional_id_count; i++) {
+			uint32_t alt = dev_config->additional_ids[i];
+
+			LOG_ERR("  or [%02x %02x %02x]", (alt >> 16) & 0xFFU, (alt >> 8) & 0xFFU,
+				alt & 0xFFU);
+		}
+#endif
 		return -ENODEV;
 	}
 
@@ -1453,6 +1485,16 @@ NRF_DT_CHECK_NODE_HAS_PINCTRL_SLEEP(QSPI_NODE);
 
 PINCTRL_DT_DEFINE(QSPI_NODE);
 
+#if DT_INST_NODE_HAS_PROP(0, additional_jedec_ids)
+#define CHECK_ADDITIONAL_JEDEC_ID(node_id, prop, idx)                                              \
+	BUILD_ASSERT(DT_PROP_BY_IDX(node_id, prop, idx) <= 0xFFFFFFU,                              \
+		     "additional-jedec-ids entries must be 24-bit JEDEC IDs");
+
+DT_INST_FOREACH_PROP_ELEM(0, additional_jedec_ids, CHECK_ADDITIONAL_JEDEC_ID)
+
+static const uint32_t qspi_nor_additional_ids[] = DT_INST_PROP(0, additional_jedec_ids);
+#endif
+
 static const struct qspi_nor_config qspi_nor_dev_config = {
 	.nrfx_cfg.skip_gpio_cfg = true,
 	.nrfx_cfg.skip_psel_cfg = true,
@@ -1481,6 +1523,10 @@ static const struct qspi_nor_config qspi_nor_dev_config = {
 
 	.size = INST_0_BYTES,
 	.id = DT_INST_PROP(0, jedec_id),
+#if DT_INST_NODE_HAS_PROP(0, additional_jedec_ids)
+	.additional_ids = qspi_nor_additional_ids,
+	.additional_id_count = ARRAY_SIZE(qspi_nor_additional_ids),
+#endif
 };
 
 PM_DEVICE_DT_INST_DEFINE(0, qspi_nor_pm_action);
