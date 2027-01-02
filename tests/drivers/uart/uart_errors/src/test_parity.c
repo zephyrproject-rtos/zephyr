@@ -69,6 +69,13 @@ static void aux_tx_parity_error(const struct device *dev, const uint8_t *buf, si
 #endif
 }
 
+static void parity_ztest_skip_if_unavailable(bool hwfc)
+{
+	if (hwfc && (!hwfc_supported(uart_dev) || !hwfc_supported(uart_dev_aux))) {
+		ztest_test_skip();
+	}
+}
+
 static void test_detect_parity_type_error(bool hwfc, int err_byte,
 					  enum uart_config_parity rx_parity,
 					  enum uart_config_parity tx_err_parity)
@@ -105,6 +112,7 @@ static void test_detect_parity_type_error(bool hwfc, int err_byte,
 #define PARITY_ZTEST(_name, _hwfc, _err_byte, _rx_parity, _tx_err_parity) \
 	ZTEST(uart_errors_parity, test_##_name) \
 	{ \
+		parity_ztest_skip_if_unavailable(_hwfc); \
 		test_detect_parity_type_error(_hwfc, _err_byte, _rx_parity, _tx_err_parity); \
 	}
 /* clang-format on */
