@@ -360,7 +360,6 @@ static uint8_t hid_sdp_cb(struct bt_conn *conn, struct bt_sdp_client_result *res
 {
 	struct hid_peer *peer;
 	size_t index;
-	bool first;
 	uint32_t uval;
 	bool bval;
 	int err;
@@ -372,18 +371,12 @@ static uint8_t hid_sdp_cb(struct bt_conn *conn, struct bt_sdp_client_result *res
 	/* The SDP client releases the parameters only after this callback has
 	 * returned for the last time, so pending cannot be cleared any later than
 	 * here. Returning BT_SDP_DISCOVER_UUID_STOP below keeps that to one call for
-	 * the record this shell is after, instead of one per record. A query stopped
-	 * that way is reported once more on the release path, which is recognised by
-	 * pending being clear already.
+	 * the record this shell is after, instead of one per record.
 	 */
-	first = hid_discov[index].pending;
 	hid_discov[index].pending = false;
 
 	if ((result == NULL) || (result->resp_buf == NULL)) {
-		if (first) {
-			bt_shell_error("No SDP HID data from remote %s", bt_conn_dst_str(conn));
-		}
-
+		bt_shell_error("No SDP HID data from remote %s", bt_conn_dst_str(conn));
 		return BT_SDP_DISCOVER_UUID_STOP;
 	}
 

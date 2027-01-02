@@ -73,6 +73,9 @@ enum sdp_mode {
 	SDP_RSP_ATTR_LIST,
 	SDP_RSP_SEARCH_NO_RECORDS,
 	SDP_RSP_SEARCH_ONE_RECORD,
+	SDP_RSP_LISTS_HEADER,
+	SDP_RSP_LISTS_PART,
+	SDP_RSP_NO_DATA,
 	SDP_DISCONNECT_CHAN,
 };
 
@@ -381,6 +384,13 @@ static void sdp_handle(struct net_buf *buf)
 	/* As above, with one record handle */
 	static const uint8_t one_record[] = { 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x03,
 					      0x00 };
+	/* The length, the header of the attribute lists and a continuation state */
+	static const uint8_t lists_header[] = { 0x00, 0x02, BT_SDP_SEQ8, 0x06, 0x01, 0xaa };
+	/* As above, with an empty record and the header of a second record */
+	static const uint8_t lists_part[] = { 0x00, 0x06, BT_SDP_SEQ8, 0x06, BT_SDP_SEQ8, 0x00,
+					      BT_SDP_SEQ8, 0x02, 0x01, 0xaa };
+	/* No data and a continuation state */
+	static const uint8_t no_data[] = { 0x00, 0x00, 0x01, 0xaa };
 	struct bt_sdp_hdr *hdr;
 	uint16_t tid;
 
@@ -403,6 +413,18 @@ static void sdp_handle(struct net_buf *buf)
 		break;
 	case SDP_RSP_SEARCH_ONE_RECORD:
 		sdp_rsp_send(BT_SDP_SVC_SEARCH_RSP, tid, one_record, sizeof(one_record));
+		break;
+	case SDP_RSP_LISTS_HEADER:
+		sdp_mode = SDP_RSP_NO_DATA;
+		sdp_rsp_send(BT_SDP_SVC_SEARCH_ATTR_RSP, tid, lists_header, sizeof(lists_header));
+		break;
+	case SDP_RSP_LISTS_PART:
+		sdp_mode = SDP_RSP_NO_DATA;
+		sdp_rsp_send(BT_SDP_SVC_SEARCH_ATTR_RSP, tid, lists_part, sizeof(lists_part));
+		break;
+	case SDP_RSP_NO_DATA:
+		sdp_mode = SDP_RSP_ATTR_LIST;
+		sdp_rsp_send(BT_SDP_SVC_SEARCH_ATTR_RSP, tid, no_data, sizeof(no_data));
 		break;
 	case SDP_DISCONNECT_CHAN:
 		disconn_req_send();
@@ -610,6 +632,8 @@ static void pools_full_expect(void)
 }
 
 NET_BUF_POOL_FIXED_DEFINE(result_pool, 2, 128, 0, NULL);
+/* Room for the data of SDP_RSP_LISTS_PART, but then not enough to ask for more */
+NET_BUF_POOL_FIXED_DEFINE(small_result_pool, 1, 8, 0, NULL);
 
 /* A request and what the Host told its callback */
 struct test_req {
@@ -636,7 +660,7 @@ static uint8_t discover_func(struct bt_conn *conn, struct bt_sdp_client_result *
 		req->results++;
 	}
 
-	if (req->next != NULL) {
+	if (req->next != NULL && req->calls == 1U) {
 		req->next_err = bt_sdp_discover(conn, &req->next->params);
 	}
 
@@ -874,4 +898,48 @@ ZTEST(host_sdp_client, test_chan_ended_with_pending_request)
 	/* The peer ends the new channel too, and the requests run out */
 	req_expect(&reqs[1], 0U);
 	zassert_equal(atomic_get(&conn_reqs), 2, "%ld connection attempts", atomic_get(&conn_reqs));
+}
+
+/* The server sends no data although the client has room for all of it */
+ZTEST(host_sdp_client, test_by_uuid_no_data)
+{
+	sdp_mode = SDP_RSP_LISTS_HEADER;
+	by_uuid_discover(&reqs[0], BT_SDP_DISCOVER_SERVICE_SEARCH_ATTR);
+	host_settle();
+
+	req_expect(&reqs[0], 0U);
+	/* The discovery does not go on after its result */
+	zassert_equal(atomic_get(&sdp_reqs), 2);
+	zassert_equal(atomic_get(&disconn_reqs), 1);
+}
+
+/* The callback stops the discovery at a record reported on a response without data */
+ZTEST(host_sdp_client, test_by_uuid_stop_on_no_data)
+{
+	sdp_mode = SDP_RSP_LISTS_PART;
+	by_handle_params_set(&reqs[1]);
+	reqs[0].next = &reqs[1];
+	by_uuid_discover(&reqs[0], BT_SDP_DISCOVER_SERVICE_SEARCH_ATTR);
+	host_settle();
+
+	req_expect(&reqs[0], 1U);
+	/* The request made from the callback is next, on the same channel */
+	zassert_ok(reqs[0].next_err);
+	req_expect(&reqs[1], 1U);
+	zassert_equal(atomic_get(&sdp_reqs), 3);
+	zassert_equal(atomic_get(&disconn_reqs), 1);
+}
+
+/* The callback stops the discovery at a record reported to make room for the next request */
+ZTEST(host_sdp_client, test_by_uuid_stop_on_full_buffer)
+{
+	sdp_mode = SDP_RSP_LISTS_PART;
+	by_uuid_params_set(&reqs[0], BT_SDP_DISCOVER_SERVICE_SEARCH_ATTR);
+	reqs[0].params.pool = &small_result_pool;
+	zassert_ok(bt_sdp_discover(test_conn, &reqs[0].params));
+	host_settle();
+
+	req_expect(&reqs[0], 1U);
+	zassert_equal(atomic_get(&sdp_reqs), 1);
+	zassert_equal(atomic_get(&disconn_reqs), 1);
 }
