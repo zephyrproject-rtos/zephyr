@@ -17,6 +17,10 @@
 #include <zephyr/platform/hooks.h>
 #include <zephyr/zsr.h>
 
+#ifdef CONFIG_XTENSA_MMU
+#include <xtensa_mmu_priv.h>
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -171,6 +175,20 @@ static ALWAYS_INLINE void arch_cohere_stacks(struct k_thread *old_thread,
 	 */
 	if (curr_cpu != new_thread->arch.last_cpu) {
 		xtensa_cohere_stacks_cache_invd(nsp, nend);
+
+#if defined(CONFIG_XTENSA_MMU) && defined(CONFIG_USERSPACE)
+		/* DHI refills the DTLB like a load, and the page tables
+		 * of the outgoing thread are still active.  They map a
+		 * user stack of another memory domain with the kernel
+		 * ASID, so these entries conflict with those that the
+		 * incoming thread may still have with the user ASID.
+		 * Drop them: at worst, this costs a refill.
+		 */
+		for (size_t page = ROUND_DOWN(nsp, CONFIG_MMU_PAGE_SIZE); page < nend;
+		     page += CONFIG_MMU_PAGE_SIZE) {
+			xtensa_dtlb_vaddr_invalidate((void *)page);
+		}
+#endif /* CONFIG_XTENSA_MMU && CONFIG_USERSPACE */
 	}
 	old_thread->arch.last_cpu = curr_cpu;
 
