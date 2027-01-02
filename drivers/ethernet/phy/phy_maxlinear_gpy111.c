@@ -398,6 +398,7 @@ static int phy_gpy111_config_link(const struct device *dev, enum phy_link_speed 
 
 	struct maxlinear_gpy111_dev_data *const data = dev->data;
 	const struct maxlinear_gpy111_dev_config *const cfg = dev->config;
+	bool link_dropped = false;
 	int ret = 0;
 
 	k_sem_take(&data->sem, K_FOREVER);
@@ -412,6 +413,10 @@ static int phy_gpy111_config_link(const struct device *dev, enum phy_link_speed 
 		ret = phy_mii_cfg_link_autoneg(dev, adv_speeds, true);
 		if (ret >= 0) {
 			LOG_DBG("PHY (%d) Starting MII PHY auto-negotiate sequence", cfg->phy_addr);
+			/* Restarting auto-negotiation takes the link down */
+			link_dropped = data->state.is_up;
+			data->state.is_up = false;
+			data->state.speed = 0;
 			data->autoneg_in_progress = true;
 			data->autoneg_timeout =
 				sys_timepoint_calc(K_MSEC(CONFIG_PHY_AUTONEG_TIMEOUT_MS));
@@ -424,6 +429,10 @@ static int phy_gpy111_config_link(const struct device *dev, enum phy_link_speed 
 		LOG_DBG("PHY (%d) Link already configured", cfg->phy_addr);
 	}
 	k_sem_give(&data->sem);
+
+	if (link_dropped) {
+		invoke_link_cb(dev);
+	}
 
 	return ret;
 }
