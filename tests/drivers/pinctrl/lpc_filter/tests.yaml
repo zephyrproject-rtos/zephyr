@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+tests:
+  drivers.pinctrl.lpc_filter:
+    build_only: true
+    tags:
+      - drivers
+      - pinctrl
+    platform_allow:
+      - lpcxpresso54628
+      - lpcxpresso54114/lpc54114/m4
+      - lpcxpresso51u68
