@@ -118,7 +118,7 @@ static int mcux_wdog_install_timeout(const struct device *dev,
 		LOG_ERR("Invalid window.min, Do not support window model");
 		return -EINVAL;
 	}
-	if (data->wdog_config.timeoutValue > 128) {
+	if (cfg->window.max > (128U * MSEC_PER_SEC)) {
 		LOG_ERR("Invalid timeoutValue, valid (0.5s - 128.0s)");
 		return -EINVAL;
 	}
