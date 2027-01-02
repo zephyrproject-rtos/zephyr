@@ -1888,8 +1888,12 @@ static int spi_stm32_release(const struct device *dev, const struct spi_config *
 	struct spi_stm32_data *data = dev->data;
 	const struct spi_stm32_config *cfg = dev->config;
 
-	spi_context_unlock_unconditionally(&data->ctx);
+	if (!spi_context_lock_for_release(&data->ctx, config)) {
+		return 0;
+	}
+
 	ll_disable_spi(cfg->spi);
+	spi_context_unlock_unconditionally(&data->ctx);
 
 	return 0;
 }
