@@ -30,6 +30,11 @@ zephyr_library_sources_ifdef(CONFIG_SDHC_MAX32 sdhc_max32.c)
 zephyr_library_sources_ifdef(CONFIG_SDHC_MCHP_G1 sdhc_mchp_g1.c)
 zephyr_library_sources_ifdef(CONFIG_SDHC_NUMAKER sdhc_numaker.c)
 zephyr_library_sources_ifdef(CONFIG_SDHC_RENESAS_RA sdhc_renesas_ra.c)
+zephyr_library_sources_ifdef(CONFIG_SDHC_RPI_PICO_PIO
+  sdhc_rpi_pico_pio.c
+  sdhc_rpi_pico_pio_bus.c
+  sdhc_rpi_pico_pio_seq.c
+)
 zephyr_library_sources_ifdef(CONFIG_SDHC_STANDARD_CORE sdhc_standard_core.c)
 zephyr_library_sources_ifdef(CONFIG_SDHC_STM32_SDMMC sdhc_stm32.c)
 zephyr_library_sources_ifdef(CONFIG_SDHC_TI_AM654 sdhc_ti_am654.c)
