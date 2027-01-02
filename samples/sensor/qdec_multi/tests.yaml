@@ -15,4 +15,3 @@ tests:
       - esp32c6_devkitc/esp32c6/hpcore
       - esp32h2_devkitm/esp32h2
       - esp32p4x_function_ev_board/esp32p4/hpcore
-    depends_on: pinctrl
