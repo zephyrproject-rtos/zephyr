@@ -227,7 +227,7 @@ static DEVICE_API(bbram, microchip_mcp7940n_bbram_api) = {
 		.i2c = I2C_DT_SPEC_INST_GET(inst),						\
 	};											\
 	DEVICE_DT_INST_DEFINE(inst,								\
-			      &microchip_mcp7940n_bbram_init,					\
+			      microchip_mcp7940n_bbram_init,					\
 			      NULL,								\
 			      &microchip_mcp7940n_bbram_data_##inst,				\
 			      &microchip_mcp7940n_bbram_config_##inst,				\
