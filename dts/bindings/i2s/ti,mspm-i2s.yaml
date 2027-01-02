@@ -1,0 +1,44 @@
+# Copyright (c) 2026 Texas Instruments
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  TI MSPM I2S/TDM controller, found on MSPM33 devices.
+
+  The clocks property selects the functional clock (I2SCLK), either
+  MSPM0_CLOCK_SYSOSC or MSPM0_CLOCK_HFCLK.
+
+  Example:
+
+    &i2s1 {
+        pinctrl-0 = <&i2s1_wclk_pb22 &i2s1_bclk_pb23 &i2s1_ad0_pb20>;
+        pinctrl-names = "default";
+        status = "okay";
+    };
+
+compatible: "ti,mspm-i2s"
+
+include: [i2s-controller.yaml, pinctrl-device.yaml]
+
+properties:
+  reg:
+    required: true
+
+  interrupts:
+    required: true
+
+  clocks:
+    required: true
+
+  pinctrl-0:
+    required: true
+
+  pinctrl-names:
+    required: true
+
+  ti,data-pin:
+    type: int
+    default: 0
+    enum: [0, 1]
+    description: |
+      Data pin used by the stream: 0 for AD0, 1 for AD1. The selected pin must
+      be listed in pinctrl-0.

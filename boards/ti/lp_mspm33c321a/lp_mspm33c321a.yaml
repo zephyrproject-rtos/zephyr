@@ -10,6 +10,7 @@ supported:
   - dma
   - gpio
   - hwinfo
+  - i2s
   - watchdog
   - rtc
   - uart
