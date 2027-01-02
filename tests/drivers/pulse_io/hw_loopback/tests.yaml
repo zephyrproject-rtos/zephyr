@@ -16,6 +16,8 @@ tests:
       - esp32h2_devkitm
       - esp32p4x_function_ev_board/esp32p4/hpcore
       - esp32s31_function_coreboard/esp32s31/hpcore
+      - rpi_pico2/rp2350a/m33_0
+      - rpi_pico2/rp2350a/hazard3_0
     integration_platforms:
       - esp32s3_devkitc/esp32s3/procpu
   drivers.pulse_io.hw_loopback.nodma:
