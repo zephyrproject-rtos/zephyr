@@ -126,7 +126,7 @@ Setup DTLS security in Leshan Demo Server:
 
     * Client endpoint: qemu_x86
     * Security mode: Pre-Shared Key
-    * Identity: Client_identity
+    * Identity: qemu_x86
     * Key: 000102030405060708090a0b0c0d0e0f
 
 #. Start the Zephyr sample
