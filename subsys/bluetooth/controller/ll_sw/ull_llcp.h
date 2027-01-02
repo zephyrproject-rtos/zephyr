@@ -1,6 +1,6 @@
 /*
  * Copyright (c) 2020 Demant
- *
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Nordic Semiconductor ASA
  * SPDX-License-Identifier: Apache-2.0
  */
 
@@ -245,6 +245,11 @@ bool ull_lp_cc_is_active(struct ll_conn *conn);
  *        any CIS Create is enqueued, otherwise it will look for the cis specified
  */
 bool ull_lp_cc_is_enqueued(struct ll_conn *conn, const struct ll_conn_iso_stream *cis);
+
+/**
+ * @brief Check for a local CIS Create, including a cancelled queued procedure.
+ */
+bool ull_lp_cc_is_pending(struct ll_conn *conn, const struct ll_conn_iso_stream *cis);
 
 /**
  * @brief Initiate a Channel Map Update Procedure.
