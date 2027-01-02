@@ -148,6 +148,15 @@ static uint8_t phy_rx_get(const struct lll_conn *lll)
 #endif /* !CONFIG_BT_CTLR_PHY */
 }
 
+static uint8_t phy_flags_get(const struct lll_conn *lll)
+{
+#if defined(CONFIG_BT_CTLR_PHY)
+	return lll->phy_flags;
+#else /* !CONFIG_BT_CTLR_PHY */
+	return PHY_FLAGS_S8;
+#endif /* !CONFIG_BT_CTLR_PHY */
+}
+
 int lll_conn_init(void)
 {
 	pdu_empty.ll_id = PDU_DATA_LLID_DATA_CONTINUE;
@@ -278,7 +287,7 @@ static void isr_tx_last(const struct lll_radio_evt *e, void *param)
 
 static void tx(struct lll_conn *lll, uint32_t at, struct pdu_data *pdu, lll_radio_cb_t cb)
 {
-	evt.cfg.phy = lll_radio_phy(phy_tx_get(lll));
+	evt.cfg.phy = lll_radio_phy(phy_tx_get(lll), phy_flags_get(lll));
 
 #if defined(CONFIG_BT_CTLR_LE_ENC)
 	if (lll->enc_tx != 0U) {
@@ -672,7 +681,7 @@ static void rx(struct lll_conn *lll, uint32_t start, uint32_t window_us)
 		max_rx_octets = PDU_DC_CTRL_RX_SIZE_MAX;
 	}
 
-	evt.cfg.phy = lll_radio_phy(phy_rx_get(lll));
+	evt.cfg.phy = lll_radio_phy(phy_rx_get(lll), PHY_FLAGS_S8);
 
 	evt.cfg.max_len = max_rx_octets;
 	pdu = node_rx->pdu;

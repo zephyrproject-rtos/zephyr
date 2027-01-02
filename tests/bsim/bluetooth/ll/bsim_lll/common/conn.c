@@ -41,7 +41,8 @@ DEFINE_FLAG_STATIC(flag_mtu_updated);
 DEFINE_FLAG_STATIC(flag_discovered);
 DEFINE_FLAG_STATIC(flag_encrypted);
 DEFINE_FLAG_STATIC(flag_param_updated);
-DEFINE_FLAG_STATIC(flag_phy_updated);
+DEFINE_FLAG_STATIC(flag_phy_2m);
+DEFINE_FLAG_STATIC(flag_phy_coded);
 DEFINE_FLAG_STATIC(flag_data_len_tx);
 DEFINE_FLAG_STATIC(flag_data_len_rx);
 
@@ -128,7 +129,11 @@ static void le_phy_updated(struct bt_conn *conn, struct bt_conn_le_phy_info *par
 	ARG_UNUSED(conn);
 
 	if ((param->tx_phy == BT_GAP_LE_PHY_2M) && (param->rx_phy == BT_GAP_LE_PHY_2M)) {
-		SET_FLAG(flag_phy_updated);
+		SET_FLAG(flag_phy_2m);
+	}
+
+	if ((param->tx_phy == BT_GAP_LE_PHY_CODED) && (param->rx_phy == BT_GAP_LE_PHY_CODED)) {
+		SET_FLAG(flag_phy_coded);
 	}
 }
 
@@ -267,7 +272,7 @@ void test_conn_run(bool is_central, bool is_disconnect)
 		err = bt_conn_le_phy_update(test_conn, BT_CONN_LE_PHY_PARAM_2M);
 		TEST_ASSERT(err == 0, "PHY update failed (err %d)", err);
 	}
-	WAIT_FOR_FLAG(flag_phy_updated);
+	WAIT_FOR_FLAG(flag_phy_2m);
 
 	/* Each end sets the length of what it sends: the peripheral first, so
 	 * that it starts a procedure too, and then the central.
@@ -281,6 +286,21 @@ void test_conn_run(bool is_central, bool is_disconnect)
 
 	WAIT_FOR_FLAG(flag_data_len_tx);
 	WAIT_FOR_FLAG(flag_data_len_rx);
+
+	data_exchange();
+
+	/* The central sends with S=2, the peripheral with the default of S=8 */
+	if (is_central) {
+		const struct bt_conn_le_phy_param coded_s2 = {
+			.options = BT_CONN_LE_PHY_OPT_CODED_S2,
+			.pref_tx_phy = BT_GAP_LE_PHY_CODED,
+			.pref_rx_phy = BT_GAP_LE_PHY_CODED,
+		};
+
+		err = bt_conn_le_phy_update(test_conn, &coded_s2);
+		TEST_ASSERT(err == 0, "PHY update failed (err %d)", err);
+	}
+	WAIT_FOR_FLAG(flag_phy_coded);
 
 	data_exchange();
 
@@ -313,7 +333,8 @@ void test_conn_run(bool is_central, bool is_disconnect)
 	UNSET_FLAG(flag_discovered);
 	UNSET_FLAG(flag_encrypted);
 	UNSET_FLAG(flag_param_updated);
-	UNSET_FLAG(flag_phy_updated);
+	UNSET_FLAG(flag_phy_2m);
+	UNSET_FLAG(flag_phy_coded);
 	UNSET_FLAG(flag_data_len_tx);
 	UNSET_FLAG(flag_data_len_rx);
 }

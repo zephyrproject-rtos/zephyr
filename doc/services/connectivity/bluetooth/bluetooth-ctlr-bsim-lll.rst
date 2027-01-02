@@ -208,7 +208,7 @@ The :ref:`bt-ll-bsim snippet <snippet-bt-ll-bsim>` adds the
 Limitations
 ***********
 
-* The radio model supports the LE 1M and LE 2M PHYs.
+* The radio model supports the LE 1M, LE 2M and LE Coded PHYs.
 * The interface of the radio model does not depend on a vendor, but its implementation uses the
   BabbleSim integration and the interrupt controller of the nRF hardware models. So it is limited
   to only some bsim boards, which the :ref:`bt-ll-bsim snippet <snippet-bt-ll-bsim>` lists.
