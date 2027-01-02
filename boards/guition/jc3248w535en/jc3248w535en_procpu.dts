@@ -1,0 +1,209 @@
+/*
+ * Copyright (c) 2026 The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+/dts-v1/;
+
+#include <espressif/esp32s3/esp32s3.dtsi>
+#include <espressif/partitions_0x0_default_16M.dtsi>
+#include <zephyr/dt-bindings/pwm/pwm.h>
+#include "jc3248w535en-pinctrl.dtsi"
+
+/ {
+	model = "Guition JC3248W535EN";
+	compatible = "guition,jc3248w535en";
+
+	aliases {
+		uart-0 = &uart0;
+		i2c-0 = &i2c0;
+		pwm-0 = &ledc0;
+		pwm-led0 = &backlight_pwm;
+		sdhc0 = &sdcard0;
+	};
+
+	chosen {
+		zephyr,sram = &sram1;
+		zephyr,console = &usb_serial;
+		zephyr,shell-uart = &usb_serial;
+		zephyr,flash = &flash0;
+		zephyr,code-partition = &slot0_partition;
+		zephyr,display = &axs15231b;
+		zephyr,touch = &touch_axs15231b;
+	};
+
+	panel_backlight {
+		compatible = "pwm-leds";
+
+		backlight_pwm: backlight {
+			label = "LCD BACKLIGHT PWM";
+			pwms = <&ledc0 0 PWM_MSEC(10) PWM_POLARITY_NORMAL>;
+		};
+	};
+
+	/* MSPI controller for the AXS15231B panel. It owns the SPI3 register
+	 * block; the SoC's &spi3 node stays disabled so the SPI driver does
+	 * not claim the same registers.
+	 */
+	mspi3: mspi@60025000 {
+		compatible = "espressif,esp32-mspi";
+		reg = <0x60025000 DT_SIZE_K(4)>;
+		interrupts = <SPI3_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>;
+		interrupt-parent = <&intc>;
+		clocks = <&clock ESP32_SPI3_MODULE>;
+		/* Same clock as the panel; keeps the HAL timing in range. */
+		clock-frequency = <40000000>;
+		peripheral-id = <1>;
+		duplex = "MSPI_HALF_DUPLEX";
+		dma-enabled;
+		dma-host = <1>;
+		/* GDMA pair 1 = SPI3 (even = RX, odd = TX). i2s0 claims the
+		 * same channels in the SoC dtsi but is status-disabled.
+		 */
+		dmas = <&dma 2>, <&dma 3>;
+		dma-names = "rx", "tx";
+		ce-gpios = <&gpio1 13 GPIO_ACTIVE_LOW>; /* GPIO45 (QSPI CS) */
+		pinctrl-0 = <&spi3_default>;
+		pinctrl-names = "default";
+		#address-cells = <1>;
+		#size-cells = <0>;
+		status = "okay";
+
+		axs15231b: axs15231b@0 {
+			compatible = "axs,axs15231b";
+			reg = <0>;
+
+			mspi-max-frequency = <40000000>;
+			mspi-io-mode = "MSPI_IO_MODE_QUAD_1_1_4";
+			mspi-data-rate = "MSPI_DATA_RATE_SINGLE";
+			mspi-cpp-mode = "MSPI_CPP_MODE_0";
+			mspi-endian = "MSPI_BIG_ENDIAN";
+			mspi-ce-polarity = "MSPI_CE_ACTIVE_LOW";
+			command-length = "INSTR_1_BYTE";
+			address-length = "ADDR_3_BYTE";
+
+			width = <320>;
+			height = <480>;
+			status = "okay";
+		};
+	};
+};
+
+&flash0 {
+	reg = <0x0 DT_SIZE_M(16)>;
+	ranges = <0x0 0x0 DT_SIZE_M(16)>;
+};
+
+/* 8 MB octal PSRAM (ESP32-S3-WROOM-1-N16R8) */
+&psram0 {
+	status = "okay";
+	size = <DT_SIZE_M(8)>;
+};
+
+&uart0 {
+	status = "okay";
+	current-speed = <115200>;
+	pinctrl-0 = <&uart0_default>;
+	pinctrl-names = "default";
+};
+
+&usb_serial {
+	status = "okay";
+};
+
+&gpio0 {
+	status = "okay";
+};
+
+&gpio1 {
+	status = "okay";
+};
+
+/* Touch controller embedded in the AXS15231B panel (no INT, no RESET —
+ * polled by the touch driver)
+ */
+&i2c0 {
+	status = "okay";
+	clock-frequency = <I2C_BITRATE_FAST>;
+	/* Bound SCL clock stretching: without it the hardware timeout is set
+	 * to its maximum and a wedged touch controller stalls the transaction
+	 * for effectively forever (blocks the system workqueue).
+	 */
+	scl-timeout-us = <5000>;
+	pinctrl-0 = <&i2c0_default>;
+	pinctrl-names = "default";
+
+	touch_axs15231b: axs15231b-touch@3b {
+		compatible = "axs,axs15231b-touch";
+		reg = <0x3b>;
+		status = "okay";
+		screen-width = <320>;
+		screen-height = <480>;
+		display = <&axs15231b>;
+	};
+};
+
+/* The SoC SPI3 driver shares the register block with the MSPI controller
+ * above, so it stays disabled.
+ */
+&spi3 {
+	status = "disabled";
+};
+
+/* microSD in SPI mode (on-board socket; pinout from the ESP-IDF project
+ * README: CS=GPIO10, CLK=GPIO12, MOSI=GPIO11, MISO=GPIO13). No card-detect
+ * or power-switch pins.
+ */
+&spi2 {
+	#address-cells = <1>;
+	#size-cells = <0>;
+	status = "okay";
+	pinctrl-0 = <&spi2_default>;
+	pinctrl-names = "default";
+	cs-gpios = <&gpio0 10 GPIO_ACTIVE_LOW>;
+
+	sdcard0: sdhc@0 {
+		compatible = "zephyr,sdhc-spi-slot";
+		reg = <0>;
+		status = "okay";
+		spi-max-frequency = <20000000>;
+
+		mmc {
+			compatible = "zephyr,sdmmc-disk";
+			disk-name = "SD";
+			status = "okay";
+		};
+	};
+};
+
+&dma {
+	status = "okay";
+};
+
+&ledc0 {
+	status = "okay";
+	pinctrl-0 = <&ledc0_default>;
+	pinctrl-names = "default";
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	channel0@0 {
+		reg = <0x0>;
+		timer = <0>;
+	};
+};
+
+&wdt0 {
+	status = "okay";
+};
+
+&trng0 {
+	status = "okay";
+};
+
+&wifi {
+	status = "okay";
+};
+
+&esp32_bt_hci {
+	status = "okay";
+};
