@@ -1,0 +1,60 @@
+# Copyright (c) 2026 Amlogic, Inc. All rights reserved.
+#
+# SPDX-License-Identifier: Apache-2.0
+
+title: Amlogic pinmux pin group
+
+description: |
+  Amlogic pinmux pin group, a child of an amlogic,pinctrl node. It describes
+  the mux fields of pins of a hardware bank whose mux fields are separated
+  from the mux fields of the rest of the bank (they live in a mux word of
+  their own or share a mux word with another bank).
+
+  The node provides only the "mux" register region: the mux fields of such a
+  group are looked up there, while the pull and drive-strength fields stay
+  indexed by the bank-local pin inside the "gpio" region of the amlogic,gpio
+  sibling that describes the whole bank. The pin controller picks the most
+  specific (smallest) group for the mux field.
+
+  This node is not a GPIO controller and does not use gpio-ranges; the
+  bank id, pin base and pin count are explicit properties.
+
+compatible: "amlogic,pinmux"
+
+include: base.yaml
+
+properties:
+  reg:
+    required: true
+  reg-names:
+    type: string-array
+    required: true
+    const: ["mux"]
+    description: |
+      Name of the register range: "mux" for the pinmux words.
+  amlogic,bank-id:
+    type: int
+    required: true
+    description: |
+      Global bank id, an AMLOGIC_GPIO_<name> value from
+      <zephyr/dt-bindings/pinctrl/amlogic-pinctrl-common.h>.
+  amlogic,pin-base:
+    type: int
+    required: true
+    description: |
+      First bank-local pin of the mux group. The mux field is laid out
+      relative to this pin, while the pull and drive-strength fields are
+      indexed by the bank-local pin directly.
+  amlogic,pin-count:
+    type: int
+    required: true
+    min: 1
+    max: 32
+    description: Number of pins in this group.
+  amlogic,mux-shift:
+    type: int
+    default: 0
+    description: |
+      Bit offset of the first mux field inside the "mux" region. Normally
+      0; a pad whose mux field shares a word with another bank uses the
+      offset of its field.

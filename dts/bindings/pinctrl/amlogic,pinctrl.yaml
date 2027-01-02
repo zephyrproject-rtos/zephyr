@@ -1,0 +1,104 @@
+# Copyright (c) 2026 Amlogic, Inc. All rights reserved.
+#
+# SPDX-License-Identifier: Apache-2.0
+
+title: Amlogic pin controller
+
+description: |
+  Amlogic pin controller (PADCTRL), shared by the Amlogic SoC families.
+  The SoCs differ only in the register windows and in the drive-strength
+  word position; the register layout inside a bank is fixed.
+
+  The node's "reg" is the PADCTRL window and "ranges" translates the child
+  register addresses into that window. Its children are either pin
+  multiplexing states (nodes without a compatible, referenced through
+  pinctrl-N by consumers) or nodes with their own binding: the
+  amlogic,gpio bank controllers, the amlogic,pinmux groups and, in
+  configurations that add it, an interrupt aggregator whose registers also
+  live in this window.
+
+  A GPIO bank node carries the named "gpio" and "mux" register regions,
+  gpio-ranges and ngpios. The per-pin register words inside the "gpio"
+  region (input, output, output-enable, pull-enable, pull-direction and
+  drive-strength) are fixed offsets known to the driver, so a bank needs no
+  amlogic,*-offset list.
+
+  An amlogic,pinmux node splits the mux fields of a pin subset out of the
+  bank: its "mux" region holds those mux fields while the pull and
+  drive-strength fields remain in the "gpio" region of the amlogic,gpio
+  sibling that covers the whole bank.
+
+  A pin resolves to the most specific (smallest) mux group covering it;
+  when two groups covering the same pin have the same pin count, the first
+  child in devicetree order is used.
+
+compatible: "amlogic,pinctrl"
+
+include: base.yaml
+
+properties:
+  reg:
+    required: true
+  "#address-cells":
+    required: true
+    const: 1
+  "#size-cells":
+    required: true
+    const: 1
+  ranges:
+    required: true
+    description: |
+      Translation of the child register addresses into the "reg" window of
+      this node. The window address and size are set by the SoC devicetree.
+  "#gpio-range-cells":
+    type: int
+    required: true
+    const: 3
+  amlogic,ds-word:
+    type: int
+    required: true
+    description: |
+      Word index of the 2-bit drive-strength register inside the "gpio"
+      region of every bank of this controller. This is the only
+      SoC-dependent word layout value; each SoC devicetree must set the
+      value for its own register layout.
+
+gpio-range-cells:
+  - gpio-base
+  - pinctrl-base
+  - count
+
+child-binding:
+  description: |
+    Amlogic pin multiplexing state. Children that carry their own compatible
+    (the GPIO banks, the amlogic,pinmux groups and the interrupt aggregator) are
+    bound separately and are not pin states.
+  child-binding:
+    description: |
+      Pin configuration group. All pins of a group share the bias and drive
+      strength settings, so pins of one state that need different settings
+      are placed in separate groups. Output direction is configured through
+      the GPIO driver, not through pin control states. bias-disable,
+      bias-pull-up and bias-pull-down are mutually exclusive; a group
+      setting more than one is rejected with -EINVAL when the state is
+      configured.
+
+      drive-strength-microamp is rounded up to the next supported drive
+      strength level: 500 uA, 2500 uA, 3000 uA or 4000 uA. A request above
+      4000 uA selects 4000 uA. A request of 0 uA selects 500 uA; omit the
+      property to keep the current setting.
+    include:
+      - name: pincfg-node.yaml
+        property-allowlist:
+          - bias-disable
+          - bias-pull-up
+          - bias-pull-down
+          - drive-strength-microamp
+    properties:
+      pinmux:
+        type: array
+        required: true
+        description: |
+          Encoded pin configurations of this group. Each entry is built with
+          AML_PINMUX(bank, offset, mode) from <zephyr/dt-bindings/pinctrl/
+          amlogic-pinctrl-common.h>.

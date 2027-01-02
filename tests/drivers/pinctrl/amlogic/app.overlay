@@ -1,0 +1,52 @@
+/*
+ * Copyright (c) 2026 Amlogic, Inc. All rights reserved.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/pinctrl/amlogic-pinctrl-common.h>
+
+/ {
+	test_consumer: test-consumer {
+		compatible = "vnd,amlogic-pinctrl-test";
+		pinctrl-0 = <&test_state>;
+		pinctrl-names = "default";
+	};
+
+	pinctrl: pinctrl@ff000000 {
+		compatible = "amlogic,pinctrl";
+		reg = <0xff000000 0x1000>;
+		ranges = <0x0 0xff000000 0x1000>;
+		#address-cells = <1>;
+		#size-cells = <1>;
+		#gpio-range-cells = <3>;
+		amlogic,ds-word = <5>;
+
+		test_state: test-state {
+			group1 {
+				pinmux = <AML_PINMUX(AMLOGIC_GPIO_A, 0, 1)>;
+				bias-pull-up;
+				drive-strength-microamp = <4000>;
+			};
+		};
+
+		pinmux_a: pinmux@0 {
+			compatible = "amlogic,pinmux";
+			reg = <0x0 0x10>;
+			reg-names = "mux";
+			amlogic,bank-id = <AMLOGIC_GPIO_A>;
+			amlogic,pin-base = <0>;
+			amlogic,pin-count = <32>;
+		};
+
+		gpio_a: gpio@100 {
+			compatible = "amlogic,gpio";
+			reg = <0x100 0x100>, <0x200 0x4>;
+			reg-names = "gpio", "mux";
+			gpio-controller;
+			#gpio-cells = <2>;
+			ngpios = <32>;
+			gpio-ranges = <&pinctrl 0 (AMLOGIC_GPIO_A << 8) 32>;
+		};
+	};
+};

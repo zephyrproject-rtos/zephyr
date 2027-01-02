@@ -1,0 +1,27 @@
+# Copyright (c) 2026 Amlogic, Inc. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+config SOC_SERIES_A1
+	bool
+	select SOC_FAMILY_AMLOGIC
+	help
+	  Amlogic A1 SoC series.
+
+config SOC_SERIES
+	default "a1" if SOC_SERIES_A1
+
+config SOC_A1_AARCH64
+	bool
+	select SOC_SERIES_A1
+	help
+	  Amlogic A1 Cortex-A35 running in the AArch64 execution state.
+
+config SOC_A1_AARCH32
+	bool
+	select SOC_SERIES_A1
+	help
+	  Amlogic A1 Cortex-A35 running in the AArch32 execution state.
+
+config SOC
+	default "a1_aarch64" if SOC_A1_AARCH64
+	default "a1_aarch32" if SOC_A1_AARCH32
