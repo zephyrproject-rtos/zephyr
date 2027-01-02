@@ -1,0 +1,16 @@
+# Copyright (c) 2026 A Blue Thing In The Cloud S.L.U.
+# SPDX-License-Identifier: Apache-2.0
+
+identifier: glaz_big/nrf54l15/cpuapp
+name: Glaz Big nRF54L15 Application MCU
+type: mcu
+arch: arm
+toolchain:
+  - zephyr
+ram: 255
+flash: 712
+supported:
+  - gpio
+  - spi
+  - netif:wifi
+vendor: abtc

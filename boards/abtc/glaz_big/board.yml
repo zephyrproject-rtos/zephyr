@@ -1,0 +1,6 @@
+board:
+  name: glaz_big
+  full_name: Glaz Big
+  vendor: abtc
+  socs:
+    - name: nrf54l15
