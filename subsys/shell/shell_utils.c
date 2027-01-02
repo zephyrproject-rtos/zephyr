@@ -842,43 +842,13 @@ void z_shell_hexdump_line_format(char *buf, size_t size, unsigned int offset, co
 void shell_hexdump_line(const struct shell *sh, unsigned int offset,
 			const uint8_t *data, size_t len)
 {
+	char line[Z_SHELL_HEXDUMP_LINE_SIZE];
+
 	__ASSERT_NO_MSG(sh);
 
-	int i;
-
-	shell_fprintf_normal(sh, "%08X: ", offset);
-
-	for (i = 0; i < SHELL_HEXDUMP_BYTES_IN_LINE; i++) {
-		if (i > 0 && !(i % 8)) {
-			shell_fprintf_normal(sh, " ");
-		}
-
-		if (i < len) {
-			shell_fprintf_normal(sh, "%02x ",
-					     data[i] & 0xFF);
-		} else {
-			shell_fprintf_normal(sh, "   ");
-		}
-	}
-
-	shell_fprintf_normal(sh, "|");
-
-	for (i = 0; i < SHELL_HEXDUMP_BYTES_IN_LINE; i++) {
-		if (i > 0 && !(i % 8)) {
-			shell_fprintf_normal(sh, " ");
-		}
-
-		if (i < len) {
-			char c = data[i];
-
-			shell_fprintf_normal(sh, "%c",
-					     isprint((int)c) != 0 ? c : '.');
-		} else {
-			shell_fprintf_normal(sh, " ");
-		}
-	}
-
-	shell_print(sh, "|");
+	z_shell_hexdump_line_format(line, sizeof(line), offset, data,
+				    MIN(len, SHELL_HEXDUMP_BYTES_IN_LINE));
+	shell_print(sh, "%s", line);
 }
 
 void shell_hexdump(const struct shell *sh, const uint8_t *data, size_t len)

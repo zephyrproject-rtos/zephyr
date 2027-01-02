@@ -1167,6 +1167,36 @@ ZTEST(sh, test_shell_wall_print_skips_inactive)
 	zassert_false(noinit, "Wall print set the print_noinit flag");
 }
 
+ZTEST(sh, test_shell_hexdump_line)
+{
+	/* The last two bytes do not fit on the line. */
+	static const uint8_t data[SHELL_HEXDUMP_BYTES_IN_LINE + 2] = {
+		0x00, 0x1f, 0x20, 0x41, 0x7e, 0x7f, 0x80, 0xff,
+		0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37,
+		0x58, 0x59,
+	};
+	const struct shell *sh = shell_backend_dummy_get_ptr();
+	const char *buf;
+	char expected[80];
+	size_t size;
+
+	/* This thread is not a command handler, so the prompt is redrawn after
+	 * each print call. The line must still be printed in one piece.
+	 */
+	shell_backend_dummy_clear_output(sh);
+	shell_hexdump_line(sh, 0x8010, data, sizeof(data));
+	buf = shell_backend_dummy_get_output(sh, &size);
+	zassert_not_null(strstr(buf, "00008010: 00 1f 20 41 7e 7f 80 ff  "
+				     "30 31 32 33 34 35 36 37 |.. A~... 01234567|"),
+			 "Unexpected hexdump output '%s'", buf);
+
+	/* A short line is padded. */
+	shell_hexdump_line(sh, 0, (const uint8_t *)"XYZ", 3);
+	buf = shell_backend_dummy_get_output(sh, &size);
+	snprintf(expected, sizeof(expected), "00000000: 58 59 5a%41s|XYZ%14s|", "", "");
+	zassert_not_null(strstr(buf, expected), "Expected '%s', got '%s'", expected, buf);
+}
+
 ZTEST(sh, test_shell_wall_hexdump)
 {
 	const struct shell *sh = shell_backend_dummy_get_ptr();
