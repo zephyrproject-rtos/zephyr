@@ -88,6 +88,11 @@ static struct ticker_ext ll_adv_aux_ticker_ext[CONFIG_BT_CTLR_ADV_AUX_SET];
 
 static uint16_t did_unique[PDU_ADV_SID_COUNT];
 
+#if defined(CONFIG_BT_CTLR_ADV_AUX_PDU_LINK)
+static uint8_t sr_chain_hdr_fill(const struct pdu_adv *sr_pdu, struct pdu_adv *pdu_chain,
+				 struct pdu_adv_aux_ptr **aux_ptr, uint8_t **dptr);
+#endif /* CONFIG_BT_CTLR_ADV_AUX_PDU_LINK */
+
 uint8_t ll_adv_aux_random_addr_set(uint8_t handle, uint8_t const *const addr)
 {
 	struct ll_adv_set *adv;
@@ -766,6 +771,7 @@ uint8_t ll_adv_aux_sr_data_set(uint8_t handle, uint8_t op, uint8_t frag_pref,
 #if defined(CONFIG_BT_CTLR_ADV_AUX_PDU_LINK)
 	uint8_t ad_len_overflow;
 	uint8_t ad_len_chain;
+	uint8_t ad_len = 0U;
 #endif /* CONFIG_BT_CTLR_ADV_AUX_PDU_LINK */
 
 	/* Get the advertising set instance */
@@ -1039,36 +1045,28 @@ uint8_t ll_adv_aux_sr_data_set(uint8_t handle, uint8_t op, uint8_t frag_pref,
 		uint16_t ad_len_total;
 		uint8_t ad_len_prev;
 
-		/* Traverse to next set clear hdr data parameter */
-		val_ptr += sizeof(data);
-
 		/* Traverse to the last chain PDU */
 		ad_len_total = 0U;
 		pdu_chain_prev = sr_pdu_prev;
 		pdu_chain = sr_pdu;
+		/* Make a copy of the previous chain, until we reach the end */
 		do {
-			/* Prepare for aux ptr field reference to be returned, hence
-			 * second parameter will be for AD data field.
-			 */
-			*val_ptr = 0U;
-			(void)memset((void *)&val_ptr[ULL_ADV_HDR_DATA_DATA_PTR_OFFSET],
-				     0U, ULL_ADV_HDR_DATA_DATA_PTR_SIZE);
+			val_ptr = hdr_data;
+			*val_ptr++ = 0U;
+			(void)memset((void *)val_ptr, 0U,
+				     ULL_ADV_HDR_DATA_DATA_PTR_SIZE);
 
 			sr_pdu_prev = pdu_chain_prev;
 			sr_pdu = pdu_chain;
 
-			/* Add Aux Ptr field if not already present */
-			hdr_add_fields = ULL_ADV_PDU_HDR_FIELD_AD_DATA |
-					 ULL_ADV_PDU_HDR_FIELD_AUX_PTR;
 			err = ull_adv_aux_pdu_set_clear(adv, sr_pdu_prev,
-							sr_pdu, hdr_add_fields,
+							sr_pdu,
+							ULL_ADV_PDU_HDR_FIELD_AD_DATA,
 							0U, hdr_data);
 			LL_ASSERT_DBG(!err || (err == BT_HCI_ERR_PACKET_TOO_LONG));
 
 			/* Get PDUs previous AD data length */
-			ad_len_prev =
-				hdr_data[ULL_ADV_HDR_DATA_AUX_PTR_PTR_OFFSET +
-					 ULL_ADV_HDR_DATA_AUX_PTR_PTR_SIZE];
+			ad_len_prev = hdr_data[ULL_ADV_HDR_DATA_LEN_OFFSET];
 
 			/* Check of max supported AD data len */
 			ad_len_total += ad_len_prev;
@@ -1094,31 +1092,11 @@ uint8_t ll_adv_aux_sr_data_set(uint8_t handle, uint8_t op, uint8_t frag_pref,
 				      (!pdu_chain_prev && !pdu_chain));
 		} while (pdu_chain_prev);
 
-		if (err == BT_HCI_ERR_PACKET_TOO_LONG) {
-			ad_len_overflow =
-				hdr_data[ULL_ADV_HDR_DATA_AUX_PTR_PTR_OFFSET +
-					 ULL_ADV_HDR_DATA_AUX_PTR_PTR_SIZE +
-					 ULL_ADV_HDR_DATA_DATA_PTR_OFFSET +
-					 ULL_ADV_HDR_DATA_DATA_PTR_SIZE];
+		/* No AD data overflow */
+		ad_len_overflow = 0U;
 
-			/* Prepare for aux ptr field reference to be returned,
-			 * hence second parameter will be for AD data field.
-			 * Fill it with reduced AD data length.
-			 */
-			*val_ptr = ad_len_prev - ad_len_overflow;
-
-			/* AD data len in chain PDU */
-			ad_len_chain = len;
-
-			/* Proceed to add chain PDU */
-			err = 0U;
-		} else {
-			/* No AD data overflow */
-			ad_len_overflow = 0U;
-
-			/* No AD data in chain PDU */
-			ad_len_chain = 0U;
-		}
+		/* No AD data in chain PDU */
+		ad_len_chain = 0U;
 
 		/* pri_idx and sec_idx not used later in code in this function
 		 */
@@ -1132,87 +1110,121 @@ uint8_t ll_adv_aux_sr_data_set(uint8_t handle, uint8_t op, uint8_t frag_pref,
 
 #if defined(CONFIG_BT_CTLR_ADV_AUX_PDU_LINK)
 	if ((op == BT_HCI_LE_EXT_ADV_OP_INTERM_FRAG) ||
-	    (op == BT_HCI_LE_EXT_ADV_OP_LAST_FRAG) ||
-	    ad_len_overflow) {
-		struct pdu_adv_com_ext_adv *com_hdr_chain;
-		struct pdu_adv_com_ext_adv *com_hdr;
-		struct pdu_adv_ext_hdr *hdr_chain;
+	    (op == BT_HCI_LE_EXT_ADV_OP_LAST_FRAG)) {
+		uint8_t chain_err;
+
+		/* Append the new data to the last PDU in the copied chain */
+		val_ptr = hdr_data;
+		*val_ptr++ = len;
+		(void)memcpy(val_ptr, &data, sizeof(data));
+
+		chain_err = ull_adv_aux_pdu_set_clear(adv, sr_pdu_prev, sr_pdu,
+						      ULL_ADV_PDU_HDR_FIELD_AD_DATA_APPEND,
+						      0U, hdr_data);
+		LL_ASSERT_DBG((!chain_err) || (chain_err == BT_HCI_ERR_PACKET_TOO_LONG));
+
+		if (chain_err == BT_HCI_ERR_PACKET_TOO_LONG) {
+			/* Not all the data fits, append as much as fits together with an
+			 * Aux Ptr field, and add the rest in a new chain PDU.
+			 */
+			const uint16_t chain_add_fields = ULL_ADV_PDU_HDR_FIELD_AD_DATA_APPEND |
+							  ULL_ADV_PDU_HDR_FIELD_AUX_PTR;
+
+			val_ptr = hdr_data;
+			*val_ptr++ = len;
+			(void)memcpy(val_ptr, &data, sizeof(data));
+			val_ptr += sizeof(data);
+			*val_ptr++ = len;
+			(void)memcpy(val_ptr, &data, sizeof(data));
+			chain_err = ull_adv_aux_pdu_set_clear(adv, sr_pdu_prev, sr_pdu,
+							      chain_add_fields,
+							      0U, hdr_data);
+			ad_len_chain = hdr_data[ULL_ADV_HDR_DATA_AUX_PTR_PTR_OFFSET +
+						ULL_ADV_HDR_DATA_AUX_PTR_PTR_SIZE +
+						ULL_ADV_HDR_DATA_DATA_PTR_OFFSET +
+						ULL_ADV_HDR_DATA_DATA_PTR_SIZE];
+
+			if (ad_len_chain <= len) {
+				/* AD data that fits in the last PDU */
+				ad_len = len - ad_len_chain;
+
+				val_ptr = hdr_data;
+				*val_ptr++ = ad_len;
+				(void)memcpy(val_ptr, &data, sizeof(data));
+				val_ptr += sizeof(data);
+				*val_ptr++ = ad_len;
+				(void)memcpy(val_ptr, &data, sizeof(data));
+
+				hdr_add_fields = chain_add_fields;
+				chain_err = ull_adv_aux_pdu_set_clear(adv, sr_pdu_prev, sr_pdu,
+								      hdr_add_fields,
+								      0U, hdr_data);
+				LL_ASSERT_DBG(chain_err == 0U);
+			} else {
+				/* The Aux Ptr field does not fit with the AD data already in
+				 * the last PDU. Move the end of that AD data to the new chain
+				 * PDU, followed by all of the new data.
+				 */
+				val_ptr = &hdr_data[ULL_ADV_HDR_DATA_AUX_PTR_PTR_OFFSET +
+						    ULL_ADV_HDR_DATA_AUX_PTR_PTR_SIZE];
+				*val_ptr = 0U;
+				(void)memset((void *)&val_ptr[ULL_ADV_HDR_DATA_DATA_PTR_OFFSET],
+					     0U, ULL_ADV_HDR_DATA_DATA_PTR_SIZE);
+
+				hdr_add_fields = ULL_ADV_PDU_HDR_FIELD_AD_DATA |
+						 ULL_ADV_PDU_HDR_FIELD_AUX_PTR;
+				chain_err = ull_adv_aux_pdu_set_clear(adv, sr_pdu_prev, sr_pdu,
+								      hdr_add_fields,
+								      0U, hdr_data);
+				LL_ASSERT_DBG(chain_err == BT_HCI_ERR_PACKET_TOO_LONG);
+
+				ad_len_overflow =
+					hdr_data[ULL_ADV_HDR_DATA_AUX_PTR_PTR_OFFSET +
+						 ULL_ADV_HDR_DATA_AUX_PTR_PTR_SIZE +
+						 ULL_ADV_HDR_DATA_DATA_PTR_OFFSET +
+						 ULL_ADV_HDR_DATA_DATA_PTR_SIZE];
+
+				/* Reduced AD data length in the last PDU */
+				*val_ptr -= ad_len_overflow;
+
+				/* All of the new data in the chain PDU */
+				ad_len = 0U;
+				ad_len_chain = len;
+			}
+		}
+	}
+
+	if (ad_len_chain || ad_len_overflow) {
+		struct pdu_adv_aux_ptr *aux_ptr_chain;
 		struct pdu_adv_aux_ptr *aux_ptr;
 		struct pdu_adv *pdu_chain_prev;
-		struct pdu_adv_ext_hdr hdr;
 		struct pdu_adv *pdu_chain;
 		uint8_t aux_ptr_offset;
 		uint8_t *dptr_chain;
+		uint8_t chain_len;
 		uint32_t offs_us;
-		uint16_t sec_len;
-		uint8_t *dptr;
+		uint8_t sec_len;
 
-		/* Get reference to flags in superior PDU */
-		com_hdr = &sr_pdu->adv_ext_ind;
-		if (com_hdr->ext_hdr_len) {
-			hdr = com_hdr->ext_hdr;
-		} else {
-			*(uint8_t *)&hdr = 0U;
-		}
-		dptr = com_hdr->ext_hdr.data;
+		/* AD data len in chain PDUs besides the overflow */
+		len = ad_len_chain;
 
 		/* Allocate new PDU */
 		pdu_chain = lll_adv_pdu_alloc_pdu_adv();
 		LL_ASSERT_ERR(pdu_chain);
 
-		/* Populate the appended chain PDU */
-		pdu_chain->type = PDU_ADV_TYPE_AUX_CHAIN_IND;
-		pdu_chain->rfu = 0U;
-		pdu_chain->chan_sel = 0U;
-		pdu_chain->tx_addr = 0U;
-		pdu_chain->rx_addr = 0U;
-		pdu_chain->len = 0U;
-
-		com_hdr_chain = &pdu_chain->adv_ext_ind;
-		hdr_chain = (void *)&com_hdr_chain->ext_hdr_adv_data[0];
-		dptr_chain = (void *)hdr_chain;
-
-		/* Flags */
-		*dptr_chain = 0U;
-
-		/* ADI flag, mandatory if superior PDU has it */
-		if (hdr.adi) {
-			hdr_chain->adi = 1U;
+		/* Populate the appended chain PDU. If the overflow and all of the
+		 * new data do not fit in it, add an Aux Ptr field and put the rest
+		 * of the new data in a second chain PDU.
+		 */
+		aux_ptr_chain = NULL;
+		sec_len = sr_chain_hdr_fill(sr_pdu, pdu_chain, NULL, &dptr_chain);
+		if ((sec_len + ad_len_overflow + len) > PDU_AC_PAYLOAD_SIZE_MAX) {
+			sec_len = sr_chain_hdr_fill(sr_pdu, pdu_chain, &aux_ptr_chain,
+						    &dptr_chain);
+			chain_len = PDU_AC_PAYLOAD_SIZE_MAX - sec_len - ad_len_overflow;
+		} else {
+			chain_len = len;
 		}
-
-		/* Proceed to next byte if any flags present */
-		if (*dptr_chain) {
-			dptr_chain++;
-		}
-
-		/* Start adding fields corresponding to flags here, if any */
-
-		/* AdvA flag */
-		if (hdr.adv_addr) {
-			dptr += BDADDR_SIZE;
-		}
-
-		/* TgtA flag */
-		if (hdr.tgt_addr) {
-			dptr += BDADDR_SIZE;
-		}
-
-		/* No CTEInfo in Extended Advertising */
-
-		/* ADI flag */
-		if (hdr_chain->adi) {
-			(void)memcpy(dptr_chain, dptr,
-				     sizeof(struct pdu_adv_adi));
-
-			dptr += sizeof(struct pdu_adv_adi);
-			dptr_chain += sizeof(struct pdu_adv_adi);
-		}
-
-		/* non-connectable non-scannable chain pdu */
-		com_hdr_chain->adv_mode = 0;
-
-		/* Calc current chain PDU len */
-		sec_len = ull_adv_aux_hdr_len_calc(com_hdr_chain, &dptr_chain);
 
 		/* Prefix overflowed data to chain PDU and reduce the AD data in
 		 * in the current PDU.
@@ -1250,34 +1262,43 @@ uint8_t ll_adv_aux_sr_data_set(uint8_t handle, uint8_t op, uint8_t frag_pref,
 
 				return err;
 			}
-
-			/* AD data len in chain PDU besides the overflow */
-			len = ad_len_chain;
-		}
-
-		/* Check AdvData overflow */
-		if ((sec_len + ad_len_overflow + len) >
-		    PDU_AC_PAYLOAD_SIZE_MAX) {
-			/* NOTE: latest PDU was not consumed by LLL and
-			 * as ull_adv_sync_pdu_alloc() has reverted back
-			 * the double buffer with the first PDU, and
-			 * returned the latest PDU as the new PDU, we
-			 * need to enqueue back the new PDU which is
-			 * in fact the latest PDU.
-			 */
-			if (sr_pdu_prev == sr_pdu) {
-				lll_adv_aux_data_enqueue(adv->lll.aux, sr_idx);
-			}
-
-			return BT_HCI_ERR_PACKET_TOO_LONG;
 		}
 
 		/* Fill the chain PDU length */
-		ull_adv_aux_hdr_len_fill(com_hdr_chain, sec_len);
-		pdu_chain->len = sec_len + ad_len_overflow + len;
+		ull_adv_aux_hdr_len_fill(&pdu_chain->adv_ext_ind, sec_len);
+		pdu_chain->len = sec_len + ad_len_overflow + chain_len;
 
-		/* Fill AD Data in chain PDU */
-		(void)memcpy(dptr_chain, data, len);
+		/* Fill AD Data in chain PDU, the rest of the fragment */
+		(void)memcpy(dptr_chain, &data[ad_len], chain_len);
+
+		if (aux_ptr_chain) {
+			struct pdu_adv *pdu_chain_next;
+			uint8_t sec_len_next;
+
+			/* Allocate the second chain PDU */
+			pdu_chain_next = lll_adv_pdu_alloc_pdu_adv();
+			LL_ASSERT_ERR(pdu_chain_next);
+
+			/* Populate it with the rest of the new data */
+			sec_len_next = sr_chain_hdr_fill(sr_pdu, pdu_chain_next, NULL,
+							 &dptr_chain);
+			LL_ASSERT_DBG((sec_len_next + len - chain_len) <=
+				      PDU_AC_PAYLOAD_SIZE_MAX);
+			ull_adv_aux_hdr_len_fill(&pdu_chain_next->adv_ext_ind,
+						 sec_len_next);
+			pdu_chain_next->len = sec_len_next + len - chain_len;
+			(void)memcpy(dptr_chain, &data[ad_len + chain_len],
+				     len - chain_len);
+
+			/* Fill the aux offset in the first chain PDU */
+			offs_us = PDU_AC_US(pdu_chain->len, adv->lll.phy_s,
+					    adv->lll.phy_flags) +
+				  EVENT_B2B_MAFS_US;
+			ull_adv_aux_ptr_fill(aux_ptr_chain, offs_us, adv->lll.phy_s);
+
+			/* Chain the second PDU to the first */
+			lll_adv_pdu_linked_append(pdu_chain_next, pdu_chain);
+		}
 
 		/* Get reference to aux ptr in superior PDU */
 		aux_ptr_offset = ULL_ADV_HDR_DATA_AUX_PTR_PTR_OFFSET;
@@ -3002,6 +3023,97 @@ void ull_adv_aux_chain_pdu_duplicate(struct pdu_adv *pdu_prev,
 	}
 }
 #endif /* CONFIG_BT_CTLR_ADV_PDU_LINK */
+
+#if defined(CONFIG_BT_CTLR_ADV_AUX_PDU_LINK)
+/* Populate the header of a scan response chain PDU, with the ADI of the scan
+ * response PDU, if any, and an Aux Ptr field if aux_ptr is not NULL. Returns
+ * the header length, and the location of the Aux Ptr field and of the AD data.
+ */
+static uint8_t sr_chain_hdr_fill(const struct pdu_adv *sr_pdu, struct pdu_adv *pdu_chain,
+				 struct pdu_adv_aux_ptr **aux_ptr, uint8_t **dptr)
+{
+	const struct pdu_adv_com_ext_adv *com_hdr;
+	struct pdu_adv_com_ext_adv *com_hdr_chain;
+	struct pdu_adv_ext_hdr *hdr_chain;
+	struct pdu_adv_ext_hdr hdr;
+	uint8_t *dptr_chain;
+	const uint8_t *dptr_sr;
+
+	/* Get reference to flags in superior PDU */
+	com_hdr = &sr_pdu->adv_ext_ind;
+	if (com_hdr->ext_hdr_len) {
+		hdr = com_hdr->ext_hdr;
+	} else {
+		*(uint8_t *)&hdr = 0U;
+	}
+	dptr_sr = com_hdr->ext_hdr.data;
+
+	pdu_chain->type = PDU_ADV_TYPE_AUX_CHAIN_IND;
+	pdu_chain->rfu = 0U;
+	pdu_chain->chan_sel = 0U;
+	pdu_chain->tx_addr = 0U;
+	pdu_chain->rx_addr = 0U;
+	pdu_chain->len = 0U;
+
+	com_hdr_chain = &pdu_chain->adv_ext_ind;
+	hdr_chain = (void *)&com_hdr_chain->ext_hdr_adv_data[0];
+	dptr_chain = (void *)hdr_chain;
+
+	/* Flags */
+	*dptr_chain = 0U;
+
+	/* ADI flag, mandatory if superior PDU has it */
+	if (hdr.adi) {
+		hdr_chain->adi = 1U;
+	}
+
+	/* AuxPtr flag */
+	if (aux_ptr) {
+		hdr_chain->aux_ptr = 1U;
+	}
+
+	/* Proceed to next byte if any flags present */
+	if (*dptr_chain) {
+		dptr_chain++;
+	}
+
+	/* Start adding fields corresponding to flags here, if any */
+
+	/* AdvA flag */
+	if (hdr.adv_addr) {
+		dptr_sr += BDADDR_SIZE;
+	}
+
+	/* TgtA flag */
+	if (hdr.tgt_addr) {
+		dptr_sr += BDADDR_SIZE;
+	}
+
+	/* No CTEInfo in Extended Advertising */
+
+	/* ADI flag */
+	if (hdr_chain->adi) {
+		(void)memcpy(dptr_chain, dptr_sr, sizeof(struct pdu_adv_adi));
+
+		dptr_chain += sizeof(struct pdu_adv_adi);
+	}
+
+	/* AuxPtr flag, filled in by the caller */
+	if (aux_ptr) {
+		*aux_ptr = (void *)dptr_chain;
+
+		dptr_chain += sizeof(struct pdu_adv_aux_ptr);
+	}
+
+	/* non-connectable non-scannable chain pdu */
+	com_hdr_chain->adv_mode = 0;
+
+	*dptr = dptr_chain;
+
+	/* Calc current chain PDU len */
+	return ull_adv_aux_hdr_len_calc(com_hdr_chain, dptr);
+}
+#endif /* CONFIG_BT_CTLR_ADV_AUX_PDU_LINK */
 
 static int init_reset(void)
 {

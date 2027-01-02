@@ -1902,22 +1902,28 @@ uint32_t radio_tmr_ready_restore(void)
 
 void radio_tmr_end_capture(void)
 {
-	/* NOTE: nRF5340 for single timer configuration shares the DPPI channel being triggered
-	 *       by Radio End for End time capture and sw_switch DPPI channel toggling hence
-	 *       always need to capture End time. Hence, the below code is present in
-	 *       hal_sw_switch_timer_clear_ppi_config() and sw_switch(). There is no need to
-	 *       configure the channel again in this function.
+	/* NOTE: With a single timer, nRF5340 and nRF54L share the DPPI channel
+	 *       for End time capture and software switching. The channel and
+	 *       timer subscriptions are already configured by
+	 *       hal_sw_switch_timer_clear_ppi_config() and sw_switch().
 	 */
 #if (!defined(CONFIG_SOC_COMPATIBLE_NRF5340_CPUNET) && !defined(CONFIG_SOC_COMPATIBLE_NRF54LX)) || \
 	((defined(CONFIG_SOC_COMPATIBLE_NRF5340_CPUNET) || \
 	  defined(CONFIG_SOC_COMPATIBLE_NRF54LX)) && \
 	 !defined(CONFIG_BT_CTLR_SW_SWITCH_SINGLE_TIMER))
 	hal_radio_end_time_capture_ppi_config();
-	hal_radio_nrf_ppi_channels_enable(BIT(HAL_RADIO_END_TIME_CAPTURE_PPI));
 #endif /* (!CONFIG_SOC_COMPATIBLE_NRF5340_CPUNET && !CONFIG_SOC_COMPATIBLE_NRF54LX) ||
 	* ((CONFIG_SOC_COMPATIBLE_NRF5340_CPUNET || CONFIG_SOC_COMPATIBLE_NRF54LX) &&
 	*  !CONFIG_BT_CTLR_SW_SWITCH_SINGLE_TIMER)
 	*/
+
+	/* The radio_tmr_*status_reset() functions disable the channel.
+	 * Enable it again even when no sw_switch() follows, e.g. when
+	 * receiving a scan response after transmitting a scan request.
+	 * Otherwise, with a single timer on DPPI, the timer is neither
+	 * cleared nor captured on Radio End.
+	 */
+	hal_radio_nrf_ppi_channels_enable(BIT(HAL_RADIO_END_TIME_CAPTURE_PPI));
 }
 
 uint32_t radio_tmr_end_get(void)
