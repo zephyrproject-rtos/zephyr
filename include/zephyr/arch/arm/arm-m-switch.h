@@ -22,23 +22,6 @@
 #include <zephyr/kernel_structs.h>
 #include <zephyr/kernel/thread.h>
 
-/* GCC/gas and clang have a code generation bugglet on thumb:
- * The R7 register is the ABI-defined frame pointer, though it's
- * usually unused in zephyr due to -fomit-frame-pointer (and the fact
- * the DWARF on ARM doesn't really need it). But when it IS enabled,
- * e.g. due to tests that pass CONFIG_FRAME_POINTER, GCC is unable to
- * allow its use in the clobber list of an asm() block
- * (Presumably it can't generate spill/fill code without using the frame?).
- *
- * When absolutely needed, this kconfig unmasks a workaround where we
- * spill/fill R7 around the switch manually.
- */
-#ifdef CONFIG_ARM_FP_CLOBBER_WORKAROUND
-#define _R7_CLOBBER_OPT(expr) expr
-#else
-#define _R7_CLOBBER_OPT(expr) /**/
-#endif
-
 /* Should probably be in kconfig, basically this is testing whether or
  * not the toolchain will allow a "g" flag (DSP state) to an "msr
  * adsp_" instruction.
@@ -46,6 +29,23 @@
 #if defined(CONFIG_CPU_CORTEX_M4) || defined(CONFIG_CPU_CORTEX_M7) || defined(CONFIG_ARMV8_M_DSP)
 #define _ARM_M_SWITCH_HAVE_DSP
 #endif
+
+/**
+ * @brief Reports if the passed return address is a valid EXC_RETURN
+ * that will restore to the PSP running in thread mode.
+ *
+ * A valid EXC_RETURN has the highest 4 bits set, and to indicate
+ * the PSP and thread mode, the low four bits are 0b110x.
+ * Note that bit 0, Exception Secure, is ignored. Zephyr may be
+ * running as secure or non-secure (if running alongside TF-M), so
+ * allow either value.
+ *
+ * See ARMv8M manual D1.2.96 and ARMv7M manual B1.5.8.
+ */
+static inline bool is_thread_return(uint32_t lr)
+{
+	return (lr & 0xf000000cU) == 0xf000000cU;
+}
 
 /**
  * @brief Create an initial switch frame on a new thread's stack.
@@ -93,22 +93,26 @@ bool arm_m_must_switch(void);
 void arm_m_exc_exit(void);
 
 /**
- * @brief Recover an interrupted IT/ICI instruction after a context switch.
+ * @brief Recover an interrupted IT/ICI instruction or preempted secure call
+ * after a cooperative context switch.
  *
  * The function is called from the fault handler that follows the deliberate
- * `UDF` in arm_m_iciit_stub(). It detects whether the undefined instruction
+ * `UDF` in arm_m_iciit_stub() or arm_m_secure_preempt_stub().
+ *
+ * It detects whether the undefined instruction
  * came from our stub and, if so, restores the saved PC/xPSR to re-execute the
- * original instruction.
+ * original instruction (in the case of an interrupted IT/ICI) or restores the
+ * EXC_RETURN. (in order to return from interrupt into an
+ * interrupted secure call)
  *
  * @param msp Exception entry stack pointer for MSP.
  * @param psp Exception entry stack pointer for PSP.
  * @param lr  EXC_RETURN value captured on exception entry.
  *
- * @retval true  The fault corresponded to the IT/ICI recovery stub and was
- *               handled.
+ * @retval true  The fault corresponded to either stub and was handled.
  * @retval false The fault was unrelated and should be processed normally.
  */
-bool arm_m_iciit_check(uint32_t msp, uint32_t psp, uint32_t lr);
+bool arm_m_udf_fixup_check(uint32_t msp, uint32_t psp, uint32_t lr);
 
 /**
  * @brief Undefined-instruction stub used to force IT/ICI recovery.
@@ -212,14 +216,13 @@ static inline void arm_m_exc_tail(void)
 	if (isr_lr != arm_m_cs_ptrs.lr_fixup) {
 		/* We need to return to arm_m_exc_exit only if an exception is returning to thread
 		 * mode with PSP. Note that it is possible to get an exception in arm_m_exc_exit
-		 * after interrupts are enabled but, before branching to lr (0xFFFFFFFD) and, at
+		 * after interrupts are enabled but, before branching to lr (EXC_RETURN) and, at
 		 * this point the exception pushes an ESF on MSP. If we write arm_m_exc_exit at top
 		 * of MSP at this point, we are corrupting the XPSR of the ESF which will result in
 		 * a usage fault. So, make sure that we do this only if we are returning to thread
 		 * mode and using PSP to do so.
 		 */
-		if ((((uint32_t)isr_lr & 0xFFFFFF00U) == 0xFFFFFF00U)
-				&& (((uint32_t)isr_lr & 0xC) == 0xC)) {
+		if (is_thread_return((uint32_t)isr_lr)) {
 			arm_m_cs_ptrs.lr_save = isr_lr;
 			*arm_m_exc_lr_ptr = (uint32_t)arm_m_cs_ptrs.lr_fixup;
 		}
@@ -260,28 +263,23 @@ static ALWAYS_INLINE void arm_m_switch(void *switch_to, void **switched_from)
 	arm_m_switch_control = control.w | (_current->arch.mode & 1);
 #endif
 
-	/* new switch handle in r4, old switch handle pointer in r5.
-	 * r6-r8 are used by the code here, and r9-r11 are
-	 * unsaved/clobbered (they are very likely to be caller-saved
-	 * registers in the enclosing function that the compiler can
-	 * avoid using, i.e. we can let it make the call and avoid a
-	 * double-spill).  But all registers are restored fully
-	 * (because we might be switching to an interrupt-saved frame)
+	/* The compiler may reserve r7 as the Thumb frame pointer. Save it in
+	 * its normal frame slot so the common restore also preserves it for
+	 * cooperative switches. The compiler handles spills for r6 and r8-r11.
 	 */
 	register uint32_t r4 __asm__("r4") = (uint32_t)switch_to;
 	register uint32_t r5 __asm__("r5") = (uint32_t)switched_from;
-	__asm__ volatile(_R7_CLOBBER_OPT("push {r7};")
+	__asm__ volatile(
 			 /* Construct and push a {r12, lr, pc} group at the top
 			  * of the frame, where PC points to the final restore location
 			  * at the end of this sequence.
 			  */
-			 "mov r6, r12;"
-			 "mov r7, lr;"
-			 "ldr r8, =3f;"    /* address of restore PC */
-			 "orr r8, r8, #1;" /* set thumb bit */
-			 "push {r6-r8};"
-			 "sub sp, sp, #24;" /* skip over space for r6-r11 */
-			 "push {r0-r5};"
+			 "ldr r6, =3f + 1;" /* Thumb return address */
+			 "push {r6};"
+			 "mov r6, r12;" /* Baseline PUSH cannot save r12 */
+			 "push {r6, lr};"
+			 "sub sp, sp, #16;" /* skip over space for r8-r11 */
+			 "push {r0-r7};"
 			 "mov r2, #0x01000000;" /* APSR (only care about thumb bit) */
 			 "mov r0, #0;"          /* Leave r0 zero for code blow */
 #ifdef CONFIG_BUILTIN_STACK_GUARD
@@ -299,8 +297,8 @@ static ALWAYS_INLINE void arm_m_switch(void *switch_to, void **switched_from)
 			  * again and first resets FPSCR from FPDSCR.
 			  */
 			 "   mrs r8, control;" /* read CONTROL.FPCA */
-			 "   and r7, r8, #4;"  /* r7 == have_fpu */
-			 "   cbz r7, 1f;"
+			 "   and r3, r8, #4;"  /* r3 == have_fpu */
+			 "   cbz r3, 1f;"
 			 "   vmrs r6, fpscr;"
 #ifdef CONFIG_ARMV8_1_M_MVEI
 			 "   vmrs r2, vpr;" /* r2 is already saved */
@@ -311,11 +309,11 @@ static ALWAYS_INLINE void arm_m_switch(void *switch_to, void **switched_from)
 			 "   vpush {s0-s31};"
 			 "   bic r8, r8, #4;" /* clear CONTROL.FPCA */
 			 "   msr control, r8;"
-			 "1: push {r7};" /* have_fpu word */
+			 "1: push {r3};" /* have_fpu word */
 
 			 /* Pop FPU state (if present) from incoming frame in r4 */
-			 "   ldm r4!, {r7};" /* have_fpu word */
-			 "   cbz r7, 2f;"
+			 "   ldm r4!, {r3};" /* have_fpu word */
+			 "   cbz r3, 2f;"
 			 "   vldm r4!, {s0-s31};" /* (note: sets FPCA bit for us) */
 #ifdef CONFIG_ARMV8_1_M_MVEI
 			 "   ldm r4!, {r2, r6};"
@@ -365,13 +363,8 @@ static ALWAYS_INLINE void arm_m_switch(void *switch_to, void **switched_from)
 			 "pop {pc};"
 
 			 "3:" /* Label for restore address */
-			 _R7_CLOBBER_OPT("pop {r7};")::"r"(r4),
-			 "r"(r5)
-			 : "r6", "r8", "r9", "r10",
-#ifndef CONFIG_ARM_FP_CLOBBER_WORKAROUND
-			   "r7",
-#endif
-			   "r11");
+			 :: "r"(r4), "r"(r5)
+			 : "r6", "r8", "r9", "r10", "r11");
 }
 
 #ifdef CONFIG_USE_SWITCH
