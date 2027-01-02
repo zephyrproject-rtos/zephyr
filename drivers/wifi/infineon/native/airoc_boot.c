@@ -182,8 +182,11 @@ static int airoc_download(const struct device *dev)
 			ret = airoc_bp_write32(dev, AIROC_SOCRAM_CORE + AIROC_SOCRAM_PDA, 0);
 		}
 	}
-	/* The header of a bootloader image has the length to load in its second word. */
-	if (AIROC_BOOTLOADER) {
+	/*
+	 * The header of a bootloader image has the length to load in its second
+	 * word. A build without firmware never gets here.
+	 */
+	if (AIROC_BOOTLOADER && sizeof(airoc_fw) >= 8U) {
 		len = MIN(len, sys_get_le32(&airoc_fw[4]));
 	}
 	if (ret == 0) {

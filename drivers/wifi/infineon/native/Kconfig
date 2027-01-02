@@ -38,9 +38,10 @@ config WIFI_AIROC_HOST_WPA_AUTO
 	select WIFI_AIROC_HOST_JOIN_PARAMS
 	help
 	  Accept joins with WIFI_SECURITY_TYPE_WPA_AUTO_PERSONAL. The driver
-	  scans for the network first and joins with the security most of
-	  its access points advertise: WPA3-SAE (not on CYW55500), WPA2-PSK
-	  or WPA-PSK, on the strongest of those access points. Only access
+	  scans for the network first and joins with the strongest security
+	  any of its access points advertises: WPA3-SAE (not on CYW55500),
+	  then WPA2-PSK, then WPA-PSK, on the strongest of those access
+	  points. Only access
 	  points with the BSSID and channel of the request count. Without it
 	  such a join fails with -ENOTSUP.
 
