@@ -118,6 +118,31 @@ The LPC55S36 SoC has 8 FLEXCOMM interfaces for serial
 communication. One is configured as USART for the console and the
 remaining are not used.
 
+External NOR flash
+==================
+
+The board devicetree describes the onboard 64 MiB Macronix MX25UM51345G, but
+leaves it disabled because it is disconnected in the default jumper configuration.
+With the board powered off, follow Table 20 in the `LPCXpresso55S36 User Manual`_
+to select the 1.9 V target supply and connect the FlexSPI signals. Restore the
+default flash jumper settings before returning the target to 3.3 V to avoid
+damaging the flash.
+
+From the Zephyr repository root, build the flash shell with the optional overlay:
+
+.. code-block:: console
+
+   west build -b lpcxpresso55s36 samples/drivers/flash_shell -- \
+     -DEXTRA_DTC_OVERLAY_FILE="$PWD/boards/nxp/lpcxpresso55s36/octal_flash.overlay"
+
+With :kconfig:option:`CONFIG_FLASH` enabled, applications can erase, read, and
+write the ``octal_nor`` devicetree device through the flash API. The board
+defaults to Octal Peripheral Interface single transfer rate (OPI STR). The
+``ext_storage_partition`` spans all 64 MiB of external NOR and is separate
+from the internal ``storage_partition``. The overlay disables the default PWM
+output because it shares PIO0_3 with FlexSPI. The application still boots from
+internal flash; the external flash is for data only.
+
 Programming and Debugging
 *************************
 
