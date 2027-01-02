@@ -193,6 +193,9 @@
 		snps,perfect-filter-entries = <5>;
 		rockchip,grf = <&sys_grf>;
 		rockchip,php-grf = <&php_grf>;
+		snps,aal;
+		snps,pbl = <4>;
+		snps,fixed-burst;
 		status = "disabled";
 
 		mdio0: mdio {
@@ -224,6 +227,9 @@
 		snps,perfect-filter-entries = <5>;
 		rockchip,grf = <&sys_grf>;
 		rockchip,php-grf = <&php_grf>;
+		snps,aal;
+		snps,pbl = <4>;
+		snps,fixed-burst;
 		status = "disabled";
 
 		mdio1: mdio {

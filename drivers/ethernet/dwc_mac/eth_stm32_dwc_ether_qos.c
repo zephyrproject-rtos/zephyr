@@ -50,11 +50,8 @@ LOG_MODULE_REGISTER(dwmac_plat, CONFIG_ETHERNET_LOG_LEVEL);
 
 #if defined(DMA_HAS_AXI4_BUS)
 #define ETH_STM32_DMA_SYSBUS_MODE                                                                  \
-	(DMA_SYSBUS_MODE_AAL | DMA_SYSBUS_MODE_FB |                                                \
-	 DMA_SYSBUS_MODE_BLEN16 | DMA_SYSBUS_MODE_BLEN8 | DMA_SYSBUS_MODE_BLEN4 |                  \
+	(DMA_SYSBUS_MODE_BLEN16 | DMA_SYSBUS_MODE_BLEN8 | DMA_SYSBUS_MODE_BLEN4 |                  \
 	 FIELD_PREP(DMA_SYSBUS_MODE_RD_OSR_LMT, 3) | FIELD_PREP(DMA_SYSBUS_MODE_WR_OSR_LMT, 3))
-#else
-#define ETH_STM32_DMA_SYSBUS_MODE (DMA_SYSBUS_MODE_AAL | DMA_SYSBUS_MODE_FB)
 #endif
 
 DWMAC_ASSERT_BUFFER_ALIGNMENT(DATA_BUS_WIDTH);
@@ -343,7 +340,9 @@ int dwmac_platform_init(const struct device *dev)
 
 	/* basic configuration for this platform */
 	DWMAC_REG_WRITE(MAC_CONF, MAC_CONF_PS | MAC_CONF_FES | MAC_CONF_DM);
+#if defined(ETH_STM32_DMA_SYSBUS_MODE)
 	DWMAC_REG_WRITE(DMA_SYSBUS_MODE, ETH_STM32_DMA_SYSBUS_MODE);
+#endif
 
 	return cfg->platform_init(dev);
 }
