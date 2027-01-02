@@ -62,7 +62,7 @@
 };
 
 &port_irq1 {
-	interrupts = <28 12>;
+	interrupts = <26 12>;
 	status = "okay";
 };
 
