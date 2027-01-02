@@ -374,6 +374,32 @@ struct lll_sync_iso_stream *ull_sync_iso_stream_get(uint16_t handle)
 	return &stream_pool[handle];
 }
 
+struct lll_sync_iso_stream *ull_sync_iso_stream_allocated_get(uint16_t handle)
+{
+	const struct ll_sync_iso_set *sync_iso;
+	const struct lll_sync_iso *lll;
+	uint8_t stream_count;
+
+	/* A free stream in the pool has no valid BIG handle, its memory holds
+	 * the free list. Return the stream only when it is one of the streams
+	 * of the BIG sync that its BIG handle names.
+	 */
+	sync_iso = ull_sync_iso_by_stream_get(handle);
+	if (!sync_iso || !sync_iso->sync) {
+		return NULL;
+	}
+
+	lll = &sync_iso->lll;
+	stream_count = (uint8_t)MIN(lll->stream_count, ARRAY_SIZE(lll->stream_handle));
+	for (uint8_t i = 0U; i < stream_count; i++) {
+		if (lll->stream_handle[i] == handle) {
+			return &stream_pool[handle];
+		}
+	}
+
+	return NULL;
+}
+
 struct lll_sync_iso_stream *ull_sync_iso_lll_stream_get(uint16_t handle)
 {
 	return ull_sync_iso_stream_get(handle);

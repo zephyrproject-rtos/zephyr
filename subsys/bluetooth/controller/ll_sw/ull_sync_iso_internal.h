@@ -8,6 +8,7 @@ int ull_sync_iso_init(void);
 int ull_sync_iso_reset(void);
 struct ll_sync_iso_set *ull_sync_iso_by_stream_get(uint16_t handle);
 struct lll_sync_iso_stream *ull_sync_iso_stream_get(uint16_t handle);
+struct lll_sync_iso_stream *ull_sync_iso_stream_allocated_get(uint16_t handle);
 void ull_sync_iso_stream_release(struct ll_sync_iso_set *sync_iso);
 void ull_sync_iso_setup(struct ll_sync_iso_set *sync_iso,
 			struct node_rx_pdu *node_rx,

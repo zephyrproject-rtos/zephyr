@@ -50,6 +50,18 @@ tests:
       tests_scripts:
         - tests_scripts/broadcast_iso_ll_interface.sh
 
+  bluetooth.controller.bis.two_bigs:
+    platform_allow:
+      - nrf52_bsim/native
+      - nrf5340bsim/nrf5340/cpunet
+    extra_overlay_confs:
+      - overlay-two_bigs.conf
+    harness_config:
+      fixture: bsim_multi_test
+      bsim_exe_name: tests_bsim_bluetooth_ll_bis_prj_conf_overlay-two_bigs_conf
+      tests_scripts:
+        - tests_scripts/broadcast_iso_two_bigs.sh
+
   bluetooth.controller.bis.ticker_expire_info:
     sysbuild: true
     platform_allow:
