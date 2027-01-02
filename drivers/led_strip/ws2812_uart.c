@@ -164,6 +164,33 @@ static inline void ws2812_reset_delay(uint16_t delay)
 	k_usleep(delay);
 }
 
+/*
+ * Send the first buf_len bytes of the UART buffer and latch them.
+ * The caller holds the driver lock.
+ */
+static int ws2812_uart_write(const struct ws2812_uart_cfg *cfg, struct ws2812_uart_data *data,
+			     size_t buf_len)
+{
+	int ret;
+
+	/*
+	 * Start the non-blocking transfer. The uart_tx function will return
+	 * immediately. The callback will signal completion via the semaphore.
+	 */
+	ret = uart_tx(cfg->uart_dev, cfg->px_buf, buf_len, SYS_FOREVER_US);
+	if (ret != 0) {
+		return ret;
+	}
+
+	/* Wait for the transfer to complete. */
+	k_sem_take(&data->tx_done_sem, K_FOREVER);
+
+	/* Latch the data and reset the strip */
+	ws2812_reset_delay(cfg->reset_delay);
+
+	return 0;
+}
+
 static int ws2812_strip_update_rgb(const struct device *dev, struct led_rgb *pixels,
 				   size_t num_pixels)
 {
@@ -214,24 +241,44 @@ static int ws2812_strip_update_rgb(const struct device *dev, struct led_rgb *pix
 		}
 	}
 
-	/*
-	 * Start the non-blocking transfer. The uart_tx function will return
-	 * immediately. The callback will signal completion via the semaphore.
-	 */
-	ret = uart_tx(cfg->uart_dev, px_buf, buf_len, SYS_FOREVER_US);
-	if (ret) {
-		k_mutex_unlock(&data->lock);
-		return ret;
-	}
-
-	/* Wait for the transfer to complete. */
-	k_sem_take(&data->tx_done_sem, K_FOREVER);
-
-	/* Latch the data and reset the strip */
-	ws2812_reset_delay(cfg->reset_delay);
+	ret = ws2812_uart_write(cfg, data, buf_len);
 	k_mutex_unlock(&data->lock);
 
-	return 0;
+	return ret;
+}
+
+static int ws2812_strip_update_channels(const struct device *dev, uint8_t *channels,
+					size_t num_channels)
+{
+	const struct ws2812_uart_cfg *cfg = dev->config;
+	struct ws2812_uart_data *data = dev->data;
+	const size_t buf_len =
+		WS2812_UART_CALC_BUFSZ(num_channels, 1, cfg->bits_per_symbol, cfg->uart_frame_bits);
+	uint8_t *current_buf = cfg->px_buf;
+	uint8_t frame_bit_pos = 0;
+	int ret;
+
+	if (num_channels > cfg->length * cfg->num_colors) {
+		return -ERANGE;
+	}
+
+	k_mutex_lock(&data->lock, K_FOREVER);
+
+	/* memset to 0xFF is correct for inverted signal logic */
+	memset(cfg->px_buf, 0xFF, buf_len);
+
+	/*
+	 * Convert channel data into a packed bitstream for the UART. The channels
+	 * are already in on-wire order, so the color mapping is not consulted.
+	 */
+	for (size_t i = 0; i < num_channels; i++) {
+		ws2812_uart_ser(channels[i], cfg, &frame_bit_pos, &current_buf);
+	}
+
+	ret = ws2812_uart_write(cfg, data, buf_len);
+	k_mutex_unlock(&data->lock);
+
+	return ret;
 }
 
 static size_t ws2812_strip_length(const struct device *dev)
@@ -279,6 +326,7 @@ static int ws2812_uart_init(const struct device *dev)
 
 static DEVICE_API(led_strip, ws2812_uart_api) = {
 	.update_rgb = ws2812_strip_update_rgb,
+	.update_channels = ws2812_strip_update_channels,
 	.length = ws2812_strip_length,
 };
 
