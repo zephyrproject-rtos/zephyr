@@ -11,7 +11,6 @@
 #define DT_DRV_COMPAT gpio_i2c_switch
 
 #define GPIO_I2C_TOGGLE_DELAY_US 1
-#define GPIO_I2C_LOCK_TIMEOUT_US (GPIO_I2C_TOGGLE_DELAY_US * 2 + 100)
 
 #include <zephyr/kernel.h>
 #include <zephyr/device.h>
@@ -46,24 +45,37 @@ static int gpio_i2c_switch_transfer(const struct device *dev, struct i2c_msg *ms
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
 	int res;
+	int disable_res;
 	struct gpio_i2c_switch_data *data = dev->data;
 	const struct gpio_i2c_switch_config *config = dev->config;
 
-	res = k_mutex_lock(&data->lock, K_USEC(GPIO_I2C_LOCK_TIMEOUT_US));
+	res = k_mutex_lock(&data->lock, K_FOREVER);
 	if (res != 0) {
 		return res;
 	}
 
 	/* enable switch */
-	gpio_pin_set_dt(&config->gpio, 1);
+	res = gpio_pin_set_dt(&config->gpio, 1);
+	if (res != 0) {
+		k_mutex_unlock(&data->lock);
+		LOG_ERR("Failed to enable switch GPIO pin: %d", res);
+		return res;
+	}
 	k_busy_wait(GPIO_I2C_TOGGLE_DELAY_US);
 
 	res = i2c_transfer(config->bus, msgs, num_msgs, addr);
 
 	/* disable switch */
-	gpio_pin_set_dt(&config->gpio, 0);
+	disable_res = gpio_pin_set_dt(&config->gpio, 0);
 	k_busy_wait(GPIO_I2C_TOGGLE_DELAY_US);
 	k_mutex_unlock(&data->lock);
+
+	if (disable_res != 0) {
+		LOG_ERR("Failed to disable switch GPIO pin: %d", disable_res);
+		if (res == 0) {
+			res = disable_res;
+		}
+	}
 
 	return res;
 }
@@ -83,6 +95,16 @@ static int gpio_i2c_switch_init(const struct device *dev)
 	const struct gpio_i2c_switch_config *config = dev->config;
 	struct gpio_i2c_switch_data *data = dev->data;
 
+	if (!device_is_ready(config->bus)) {
+		LOG_ERR("I2C bus %s not ready", config->bus->name);
+		return -ENODEV;
+	}
+
+	if (!gpio_is_ready_dt(&config->gpio)) {
+		LOG_ERR("GPIO %s not ready", config->gpio.port->name);
+		return -ENODEV;
+	}
+
 	k_mutex_init(&data->lock);
 
 	return gpio_pin_configure_dt(&config->gpio, GPIO_OUTPUT_INACTIVE);
@@ -97,9 +119,9 @@ static int gpio_i2c_switch_init(const struct device *dev)
 		.gpio = GPIO_DT_SPEC_GET(DT_DRV_INST(inst), gpios),                                \
 	};                                                                                         \
                                                                                                    \
-	I2C_DEVICE_DT_INST_DEFINE(inst, gpio_i2c_switch_init, NULL,                                \
-				  &gpio_i2c_switch_dev_data_##inst,                                \
-				  &gpio_i2c_switch_dev_cfg_##inst, POST_KERNEL,                    \
-				  CONFIG_I2C_INIT_PRIORITY, &gpio_i2c_switch_api_funcs);
+	I2C_DEVICE_DT_INST_DEFINE(                                                                 \
+		inst, gpio_i2c_switch_init, NULL, &gpio_i2c_switch_dev_data_##inst,                \
+		&gpio_i2c_switch_dev_cfg_##inst, POST_KERNEL,                                      \
+		CONFIG_GPIO_I2C_SWITCH_INIT_PRIORITY, &gpio_i2c_switch_api_funcs);
 
 DT_INST_FOREACH_STATUS_OKAY(DEFINE_GPIO_I2C_SWITCH)
