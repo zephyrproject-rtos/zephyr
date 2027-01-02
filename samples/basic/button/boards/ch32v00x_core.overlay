@@ -1,0 +1,26 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/input/input-event-codes.h>
+#include <zephyr/dt-bindings/pinctrl/ch32v00x-pinctrl.h>
+
+&pinctrl {
+	tkey_default: tkey_default {
+		group1 {
+			pinmux = <ADC1_A0_PA2>;
+		};
+	};
+};
+
+&tkey1 {
+	pinctrl-0 = <&tkey_default>;
+	pinctrl-names = "default";
+	status = "okay";
+
+	touch0: touch0 {
+		channel = <0>;
+		zephyr,code = <INPUT_KEY_1>;
+	};
+};
