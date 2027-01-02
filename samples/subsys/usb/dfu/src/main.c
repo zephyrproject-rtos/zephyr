@@ -218,7 +218,7 @@ static void switch_to_dfu_mode(struct usbd_context *const ctx)
 		return;
 	}
 
-	if (usbd_caps_speed(&dfu_usbd) == USBD_SPEED_HS) {
+	if (USBD_SUPPORTS_HIGH_SPEED && usbd_caps_speed(&dfu_usbd) == USBD_SPEED_HS) {
 		err = usbd_add_configuration(&dfu_usbd, USBD_SPEED_HS, &sample_hs_config);
 		if (err) {
 			LOG_ERR("Failed to add High-Speed configuration");
