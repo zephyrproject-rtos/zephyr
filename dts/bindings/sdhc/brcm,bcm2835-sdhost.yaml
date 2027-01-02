@@ -1,13 +1,16 @@
 # Copyright (c) 2026 Jonathan Elliot Peace <jep@alphabetiq.com>
 # SPDX-License-Identifier: Apache-2.0
 
-description: |
-  Broadcom BCM283x legacy SD Host Controller.
+title: Broadcom BCM283x SDHost (legacy SD Host Controller)
 
-  Non-Arasan SD controller on the BCM283x SoCs, with a proprietary
-  Broadcom register layout (SDCMD/SDARG/SDHSTS/SDEDM/SDDATA/SDCDIV
-  at offsets 0x00..0x50), distinct from the Arasan SDHCI block on the
-  same SoC. The pins come from pinctrl-0.
+description: |
+  SD host controller with a proprietary Broadcom register layout
+  (SDCMD/SDARG/SDHSTS/SDEDM/SDDATA/SDCDIV at offsets 0x00..0x50), not
+  SDHCI-spec.
+
+  The command path supports R1/R1b/R2/R3/R6/R7 (busy responses wait
+  on DAT0 via the controller's SDCMD_BUSYWAIT); the data path uses a
+  CPU-paced FIFO with no IRQ or DMA.
 
 compatible: "brcm,bcm2835-sdhost"
 
@@ -17,13 +20,8 @@ properties:
   reg:
     required: true
 
-  clock-frequency:
-    type: int
+  clocks:
     required: true
-    description: |
-      Frequency in Hz of the VPU core clock feeding the SDHost
-      reference. The driver scales this down to the bus SD clock
-      via SDCDIV.
 
   bus-width:
     type: int
