@@ -28,12 +28,24 @@ bool z_sched_slice_keeps_current(struct k_thread *curr)
 {
 	struct k_thread *next = runq_best();
 
-	/* _current is not in the run queue; the slice restarts when there
-	 * is no other thread to run.
+	/* _current is not in the run queue and has just yielded: it keeps
+	 * the CPU unless a thread of equal or higher priority is ready.
 	 */
-	ARG_UNUSED(curr);
+	return (next == NULL) || z_is_idle_thread_object(next) ||
+	       (z_sched_prio_cmp(curr, next) > 0);
+}
 
-	return (next == NULL) || z_is_idle_thread_object(next);
+/* z_time_slice() rotated _current and left the rearm to a switch. A
+ * wakeup or z_reschedule() later in the same interrupt clears swap_ok,
+ * so this also stands for the yield.
+ */
+static ALWAYS_INLINE bool slice_rearm_is_pending(void)
+{
+#ifdef CONFIG_TIMESLICING
+	return z_time_slice_rearm_is_pending();
+#else
+	return false;
+#endif /* CONFIG_TIMESLICING */
 }
 
 static ALWAYS_INLINE struct k_thread *next_up(void)
@@ -75,13 +87,14 @@ static ALWAYS_INLINE struct k_thread *next_up(void)
 
 	if (active) {
 		int32_t cmp = z_sched_prio_cmp(_current, thread);
+		bool yielded = (_current_cpu->swap_ok != 0U) || slice_rearm_is_pending();
 
 		/* Ties only switch if state says we yielded */
-		if ((cmp > 0) || ((cmp == 0) && !_current_cpu->swap_ok)) {
+		if ((cmp > 0) || ((cmp == 0) && !yielded)) {
 			thread = _current;
 		}
 
-		if (!should_preempt(thread, _current_cpu->swap_ok)) {
+		if (!should_preempt(thread, yielded)) {
 			thread = _current;
 		}
 	}
@@ -116,6 +129,15 @@ static ALWAYS_INLINE struct k_thread *next_up(void)
 	}
 
 	_current_cpu->swap_ok = false;
+
+#ifdef CONFIG_TIMESLICING
+	/* Another CPU may have taken the thread z_time_slice() expected
+	 * this CPU to switch to.
+	 */
+	if ((thread == _current) && slice_rearm_is_pending()) {
+		z_time_slice_reset(thread);
+	}
+#endif /* CONFIG_TIMESLICING */
 
 	/* If this CPU consumed a different thread, preserve coverage for the
 	 * runnable thread covered by this CPU's reservation.
