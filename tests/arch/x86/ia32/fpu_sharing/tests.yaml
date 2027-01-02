@@ -1,0 +1,11 @@
+common:
+  tags:
+    - arch
+    - fpu
+    - userspace
+tests:
+  arch.x86.ia32.fpu_sharing.float_enable_options:
+    platform_allow:
+      - qemu_x86
+    integration_platforms:
+      - qemu_x86
