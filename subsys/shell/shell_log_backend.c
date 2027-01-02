@@ -186,6 +186,18 @@ static void process_log_msg(const struct shell *sh,
 		flags |= LOG_OUTPUT_FLAG_COLORS;
 	}
 
+	if (locked && k_is_in_isr() && sh->ctx->lock_mtx.lock_count > 0U) {
+		/*
+		 * The ISR may have interrupted a thread that is printing on the shell.
+		 * Redrawing the prompt would corrupt the print buffer of that thread, so
+		 * only print the message.
+		 */
+		key = irq_lock();
+		log_output_msg_process(log_output, &msg->log, flags);
+		irq_unlock(key);
+		return;
+	}
+
 	if (locked) {
 		/*
 		 * If running in the thread context, lock the shell mutex to synchronize with
