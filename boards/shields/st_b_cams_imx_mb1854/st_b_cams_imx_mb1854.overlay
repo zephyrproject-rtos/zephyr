@@ -18,6 +18,19 @@
 		clock-frequency = <24000000>;
 		#clock-cells = <0>;
 	};
+
+	/*
+	 * XCLR is release through diode and pulled up to 1V8. VIH (0.8 x OVDD)
+	 * is reached after 2.06 after release at worst.
+	 */
+	imx335_xclr: imx335-xclr {
+		compatible = "zephyr,gpio-delay";
+		gpio-controller;
+		#gpio-cells = <2>;
+		gpios = <&csi_connector CSI_IO0 0>; /* polarity set by the consumer */
+		rise-delays-us = <2060>;
+		fall-delays-us = <0>;
+	};
 };
 
 &csi_interface {
@@ -39,7 +52,7 @@
 		compatible = "sony,imx335";
 		reg = <0x1a>;
 		clocks = <&imx335_input_clock>;
-		reset-gpios = <&csi_connector CSI_IO0 GPIO_ACTIVE_LOW>;
+		reset-gpios = <&imx335_xclr 0 GPIO_ACTIVE_LOW>;
 
 		port {
 			imx335_ep_out: endpoint {

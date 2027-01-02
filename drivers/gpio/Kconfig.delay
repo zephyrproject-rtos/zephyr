@@ -1,0 +1,22 @@
+# Copyright (c) 2026 Lubor Witkowski
+# SPDX-License-Identifier: Apache-2.0
+
+config GPIO_DELAY
+	bool "GPIO delay controller"
+	default y
+	depends on DT_HAS_ZEPHYR_GPIO_DELAY_ENABLED
+	help
+	  Forwards GPIO lines and, after each write, waits for the
+	  delay specified in the devicetree to allow the board's line to
+	  reach its new level.
+
+if GPIO_DELAY
+
+config GPIO_DELAY_INIT_PRIORITY
+	int "Init priority"
+	default 51
+	help
+	  Device driver initialization priority. Must be after the GPIO
+	  controllers of the forwarded lines and before their consumers.
+
+endif
