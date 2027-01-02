@@ -1,0 +1,682 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/pinctrl/amlogic-meson-g12a-pinctrl.h>
+
+/* Boards can override the group properties to set bias and drive strength. */
+&periphs_pinctrl {
+	/omit-if-no-ref/ bt656_a_pins: bt656-a {
+		group1 {
+			pinmux = <MESON_G12A_BT565_A_CLK>,
+				 <MESON_G12A_BT565_A_DIN0>,
+				 <MESON_G12A_BT565_A_DIN1>,
+				 <MESON_G12A_BT565_A_DIN2>,
+				 <MESON_G12A_BT565_A_DIN3>,
+				 <MESON_G12A_BT565_A_DIN4>,
+				 <MESON_G12A_BT565_A_DIN5>,
+				 <MESON_G12A_BT565_A_DIN6>,
+				 <MESON_G12A_BT565_A_DIN7>;
+		};
+	};
+
+	/omit-if-no-ref/ bt656_a_sync_pins: bt656-a-sync {
+		group1 {
+			pinmux = <MESON_G12A_BT565_A_HS>,
+				 <MESON_G12A_BT565_A_VS>;
+		};
+	};
+
+	/omit-if-no-ref/ emmc_ctrl_pins: emmc-ctrl {
+		group1 {
+			pinmux = <MESON_G12A_EMMC_CMD>;
+		};
+
+		group2 {
+			pinmux = <MESON_G12A_EMMC_CLK>;
+		};
+	};
+
+	/omit-if-no-ref/ emmc_data_4b_pins: emmc-data-4b {
+		group1 {
+			pinmux = <MESON_G12A_EMMC_NAND_D0>,
+				 <MESON_G12A_EMMC_NAND_D1>,
+				 <MESON_G12A_EMMC_NAND_D2>,
+				 <MESON_G12A_EMMC_NAND_D3>;
+		};
+	};
+
+	/omit-if-no-ref/ emmc_data_8b_pins: emmc-data-8b {
+		group1 {
+			pinmux = <MESON_G12A_EMMC_NAND_D0>,
+				 <MESON_G12A_EMMC_NAND_D1>,
+				 <MESON_G12A_EMMC_NAND_D2>,
+				 <MESON_G12A_EMMC_NAND_D3>,
+				 <MESON_G12A_EMMC_NAND_D4>,
+				 <MESON_G12A_EMMC_NAND_D5>,
+				 <MESON_G12A_EMMC_NAND_D6>,
+				 <MESON_G12A_EMMC_NAND_D7>;
+		};
+	};
+
+	/omit-if-no-ref/ eth_pins: eth {
+		group1 {
+			pinmux = <MESON_G12A_ETH_MDIO>,
+				 <MESON_G12A_ETH_MDC>,
+				 <MESON_G12A_ETH_RGMII_RX_CLK>,
+				 <MESON_G12A_ETH_RX_DV>,
+				 <MESON_G12A_ETH_RXD0>,
+				 <MESON_G12A_ETH_RXD1>,
+				 <MESON_G12A_ETH_TXEN>,
+				 <MESON_G12A_ETH_TXD0>,
+				 <MESON_G12A_ETH_TXD1>;
+		};
+	};
+
+	/omit-if-no-ref/ eth_leds_pins: eth-leds {
+		group1 {
+			pinmux = <MESON_G12A_ETH_LINK_LED>,
+				 <MESON_G12A_ETH_ACT_LED>;
+		};
+	};
+
+	/omit-if-no-ref/ eth_rgmii_pins: eth-rgmii {
+		group1 {
+			pinmux = <MESON_G12A_ETH_RXD2_RGMII>,
+				 <MESON_G12A_ETH_RXD3_RGMII>,
+				 <MESON_G12A_ETH_RGMII_TX_CLK>,
+				 <MESON_G12A_ETH_TXD2_RGMII>,
+				 <MESON_G12A_ETH_TXD3_RGMII>;
+		};
+	};
+
+	/omit-if-no-ref/ hdmitx_ddc_pins: hdmitx-ddc {
+		group1 {
+			pinmux = <MESON_G12A_HDMITX_SDA>,
+				 <MESON_G12A_HDMITX_SCK>;
+		};
+	};
+
+	/omit-if-no-ref/ i2c0_c_pins: i2c0-c {
+		group1 {
+			pinmux = <MESON_G12A_I2C0_SCK_C>,
+				 <MESON_G12A_I2C0_SDA_C>;
+		};
+	};
+
+	/omit-if-no-ref/ i2c0_z0_1_pins: i2c0-z0-1 {
+		group1 {
+			pinmux = <MESON_G12A_I2C0_SCK_Z1>,
+				 <MESON_G12A_I2C0_SDA_Z0>;
+		};
+	};
+
+	/omit-if-no-ref/ i2c0_z7_8_pins: i2c0-z7-8 {
+		group1 {
+			pinmux = <MESON_G12A_I2C0_SCK_Z8>,
+				 <MESON_G12A_I2C0_SDA_Z7>;
+		};
+	};
+
+	/omit-if-no-ref/ i2c1_h2_3_pins: i2c1-h2-3 {
+		group1 {
+			pinmux = <MESON_G12A_I2C1_SCK_H3>,
+				 <MESON_G12A_I2C1_SDA_H2>;
+		};
+	};
+
+	/omit-if-no-ref/ i2c1_h6_7_pins: i2c1-h6-7 {
+		group1 {
+			pinmux = <MESON_G12A_I2C1_SCK_H7>,
+				 <MESON_G12A_I2C1_SDA_H6>;
+		};
+	};
+
+	/omit-if-no-ref/ i2c1_x_pins: i2c1-x {
+		group1 {
+			pinmux = <MESON_G12A_I2C1_SCK_X>,
+				 <MESON_G12A_I2C1_SDA_X>;
+		};
+	};
+
+	/omit-if-no-ref/ i2c2_x_pins: i2c2-x {
+		group1 {
+			pinmux = <MESON_G12A_I2C2_SCK_X>,
+				 <MESON_G12A_I2C2_SDA_X>;
+		};
+	};
+
+	/omit-if-no-ref/ i2c2_z_pins: i2c2-z {
+		group1 {
+			pinmux = <MESON_G12A_I2C2_SCK_Z>,
+				 <MESON_G12A_I2C2_SDA_Z>;
+		};
+	};
+
+	/omit-if-no-ref/ i2c3_a_pins: i2c3-a {
+		group1 {
+			pinmux = <MESON_G12A_I2C3_SCK_A>,
+				 <MESON_G12A_I2C3_SDA_A>;
+		};
+	};
+
+	/omit-if-no-ref/ i2c3_h_pins: i2c3-h {
+		group1 {
+			pinmux = <MESON_G12A_I2C3_SCK_H>,
+				 <MESON_G12A_I2C3_SDA_H>;
+		};
+	};
+
+	/omit-if-no-ref/ iso7816_c_pins: iso7816-c {
+		group1 {
+			pinmux = <MESON_G12A_ISO7816_CLK_C>,
+				 <MESON_G12A_ISO7816_DATA_C>;
+		};
+	};
+
+	/omit-if-no-ref/ iso7816_h_pins: iso7816-h {
+		group1 {
+			pinmux = <MESON_G12A_ISO7816_CLK_H>,
+				 <MESON_G12A_ISO7816_DATA_H>;
+		};
+	};
+
+	/omit-if-no-ref/ iso7816_x_pins: iso7816-x {
+		group1 {
+			pinmux = <MESON_G12A_ISO7816_CLK_X>,
+				 <MESON_G12A_ISO7816_DATA_X>;
+		};
+	};
+
+	/omit-if-no-ref/ iso7816_z_pins: iso7816-z {
+		group1 {
+			pinmux = <MESON_G12A_ISO7816_CLK_Z>,
+				 <MESON_G12A_ISO7816_DATA_Z>;
+		};
+	};
+
+	/omit-if-no-ref/ jtag_b_pins: jtag-b {
+		group1 {
+			pinmux = <MESON_G12A_JTAG_B_CLK>,
+				 <MESON_G12A_JTAG_B_TMS>,
+				 <MESON_G12A_JTAG_B_TDI>,
+				 <MESON_G12A_JTAG_B_TDO>;
+		};
+	};
+
+	/* NAND shares the eight data pads described by emmc_data_8b_pins. */
+	/omit-if-no-ref/ nand_ctrl_pins: nand-ctrl {
+		group1 {
+			pinmux = <MESON_G12A_NAND_ALE>,
+				 <MESON_G12A_NAND_CLE>,
+				 <MESON_G12A_NAND_CE0>,
+				 <MESON_G12A_NAND_WEN_CLK>,
+				 <MESON_G12A_NAND_REN_WR>,
+				 <MESON_G12A_NAND_RB0>;
+		};
+	};
+
+	/omit-if-no-ref/ nor_pins: nor {
+		group1 {
+			pinmux = <MESON_G12A_NOR_D>,
+				 <MESON_G12A_NOR_Q>,
+				 <MESON_G12A_NOR_C>,
+				 <MESON_G12A_NOR_CS>;
+		};
+	};
+
+	/omit-if-no-ref/ nor_hold_wp_pins: nor-hold-wp {
+		group1 {
+			pinmux = <MESON_G12A_NOR_HOLD>,
+				 <MESON_G12A_NOR_WP>;
+		};
+	};
+
+	/omit-if-no-ref/ pdm_a_pins: pdm-a {
+		group1 {
+			pinmux = <MESON_G12A_PDM_DCLK_A>,
+				 <MESON_G12A_PDM_DIN0_A>,
+				 <MESON_G12A_PDM_DIN1_A>,
+				 <MESON_G12A_PDM_DIN2_A>,
+				 <MESON_G12A_PDM_DIN3_A>;
+		};
+	};
+
+	/omit-if-no-ref/ pdm_c_pins: pdm-c {
+		group1 {
+			pinmux = <MESON_G12A_PDM_DCLK_C>,
+				 <MESON_G12A_PDM_DIN0_C>,
+				 <MESON_G12A_PDM_DIN1_C>,
+				 <MESON_G12A_PDM_DIN2_C>,
+				 <MESON_G12A_PDM_DIN3_C>;
+		};
+	};
+
+	/omit-if-no-ref/ pdm_x_pins: pdm-x {
+		group1 {
+			pinmux = <MESON_G12A_PDM_DCLK_X>,
+				 <MESON_G12A_PDM_DIN0_X>,
+				 <MESON_G12A_PDM_DIN1_X>,
+				 <MESON_G12A_PDM_DIN2_X>,
+				 <MESON_G12A_PDM_DIN3_X>;
+		};
+	};
+
+	/omit-if-no-ref/ pdm_z_pins: pdm-z {
+		group1 {
+			pinmux = <MESON_G12A_PDM_DCLK_Z>,
+				 <MESON_G12A_PDM_DIN0_Z>,
+				 <MESON_G12A_PDM_DIN1_Z>,
+				 <MESON_G12A_PDM_DIN2_Z>,
+				 <MESON_G12A_PDM_DIN3_Z>;
+		};
+	};
+
+	/omit-if-no-ref/ sdcard_c_pins: sdcard-c {
+		group1 {
+			pinmux = <MESON_G12A_SDCARD_D0_C>,
+				 <MESON_G12A_SDCARD_D1_C>,
+				 <MESON_G12A_SDCARD_D2_C>,
+				 <MESON_G12A_SDCARD_D3_C>,
+				 <MESON_G12A_SDCARD_CMD_C>;
+		};
+
+		group2 {
+			pinmux = <MESON_G12A_SDCARD_CLK_C>;
+		};
+	};
+
+	/omit-if-no-ref/ sdcard_z_pins: sdcard-z {
+		group1 {
+			pinmux = <MESON_G12A_SDCARD_D0_Z>,
+				 <MESON_G12A_SDCARD_D1_Z>,
+				 <MESON_G12A_SDCARD_D2_Z>,
+				 <MESON_G12A_SDCARD_D3_Z>,
+				 <MESON_G12A_SDCARD_CMD_Z>;
+		};
+
+		group2 {
+			pinmux = <MESON_G12A_SDCARD_CLK_Z>;
+		};
+	};
+
+	/omit-if-no-ref/ sdio_pins: sdio {
+		group1 {
+			pinmux = <MESON_G12A_SDIO_D0>,
+				 <MESON_G12A_SDIO_D1>,
+				 <MESON_G12A_SDIO_D2>,
+				 <MESON_G12A_SDIO_D3>,
+				 <MESON_G12A_SDIO_CMD>;
+		};
+
+		group2 {
+			pinmux = <MESON_G12A_SDIO_CLK>;
+		};
+	};
+
+	/omit-if-no-ref/ spi0_c_pins: spi0-c {
+		group1 {
+			pinmux = <MESON_G12A_SPI0_MOSI_C>,
+				 <MESON_G12A_SPI0_MISO_C>,
+				 <MESON_G12A_SPI0_CLK_C>;
+		};
+	};
+
+	/omit-if-no-ref/ spi0_x_pins: spi0-x {
+		group1 {
+			pinmux = <MESON_G12A_SPI0_MOSI_X>,
+				 <MESON_G12A_SPI0_MISO_X>,
+				 <MESON_G12A_SPI0_CLK_X>;
+		};
+	};
+
+	/omit-if-no-ref/ spi1_pins: spi1 {
+		group1 {
+			pinmux = <MESON_G12A_SPI1_MOSI>,
+				 <MESON_G12A_SPI1_MISO>,
+				 <MESON_G12A_SPI1_CLK>;
+		};
+	};
+
+	/*
+	 * Select the clock mode and data lanes independently for each TDM bus.
+	 * Full-width input and output groups are alternatives on shared pads.
+	 */
+	/omit-if-no-ref/ tdm_a_clk_pins: tdm-a-clk {
+		group1 {
+			pinmux = <MESON_G12A_TDM_A_SCLK>,
+				 <MESON_G12A_TDM_A_FS>;
+		};
+	};
+
+	/omit-if-no-ref/ tdm_a_din_pins: tdm-a-din {
+		group1 {
+			pinmux = <MESON_G12A_TDM_A_DIN0>,
+				 <MESON_G12A_TDM_A_DIN1>;
+		};
+	};
+
+	/omit-if-no-ref/ tdm_a_dout_pins: tdm-a-dout {
+		group1 {
+			pinmux = <MESON_G12A_TDM_A_DOUT0>,
+				 <MESON_G12A_TDM_A_DOUT1>;
+		};
+	};
+
+	/omit-if-no-ref/ tdm_a_slv_clk_pins: tdm-a-slv-clk {
+		group1 {
+			pinmux = <MESON_G12A_TDM_A_SLV_SCLK>,
+				 <MESON_G12A_TDM_A_SLV_FS>;
+		};
+	};
+
+	/omit-if-no-ref/ tdm_b_clk_pins: tdm-b-clk {
+		group1 {
+			pinmux = <MESON_G12A_TDM_B_SCLK>,
+				 <MESON_G12A_TDM_B_FS>;
+		};
+	};
+
+	/omit-if-no-ref/ tdm_b_din_a_pins: tdm-b-din-a {
+		group1 {
+			pinmux = <MESON_G12A_TDM_B_DIN0>,
+				 <MESON_G12A_TDM_B_DIN1>,
+				 <MESON_G12A_TDM_B_DIN2>,
+				 <MESON_G12A_TDM_B_DIN3_A>;
+		};
+	};
+
+	/omit-if-no-ref/ tdm_b_din_h_pins: tdm-b-din-h {
+		group1 {
+			pinmux = <MESON_G12A_TDM_B_DIN0>,
+				 <MESON_G12A_TDM_B_DIN1>,
+				 <MESON_G12A_TDM_B_DIN2>,
+				 <MESON_G12A_TDM_B_DIN3_H>;
+		};
+	};
+
+	/omit-if-no-ref/ tdm_b_dout0_din1_pins: tdm-b-dout0-din1 {
+		group1 {
+			pinmux = <MESON_G12A_TDM_B_DOUT0>,
+				 <MESON_G12A_TDM_B_DIN1>;
+		};
+	};
+
+	/omit-if-no-ref/ tdm_b_dout_a_pins: tdm-b-dout-a {
+		group1 {
+			pinmux = <MESON_G12A_TDM_B_DOUT0>,
+				 <MESON_G12A_TDM_B_DOUT1>,
+				 <MESON_G12A_TDM_B_DOUT2>,
+				 <MESON_G12A_TDM_B_DOUT3_A>;
+		};
+	};
+
+	/omit-if-no-ref/ tdm_b_dout_h_pins: tdm-b-dout-h {
+		group1 {
+			pinmux = <MESON_G12A_TDM_B_DOUT0>,
+				 <MESON_G12A_TDM_B_DOUT1>,
+				 <MESON_G12A_TDM_B_DOUT2>,
+				 <MESON_G12A_TDM_B_DOUT3_H>;
+		};
+	};
+
+	/omit-if-no-ref/ tdm_b_slv_clk_pins: tdm-b-slv-clk {
+		group1 {
+			pinmux = <MESON_G12A_TDM_B_SLV_SCLK>,
+				 <MESON_G12A_TDM_B_SLV_FS>;
+		};
+	};
+
+	/omit-if-no-ref/ tdm_c_a_clk_pins: tdm-c-a-clk {
+		group1 {
+			pinmux = <MESON_G12A_TDM_C_SCLK_A>,
+				 <MESON_G12A_TDM_C_FS_A>;
+		};
+	};
+
+	/omit-if-no-ref/ tdm_c_a_din_pins: tdm-c-a-din {
+		group1 {
+			pinmux = <MESON_G12A_TDM_C_DIN0_A>,
+				 <MESON_G12A_TDM_C_DIN1_A>,
+				 <MESON_G12A_TDM_C_DIN2_A>,
+				 <MESON_G12A_TDM_C_DIN3_A>;
+		};
+	};
+
+	/omit-if-no-ref/ tdm_c_a_dout_pins: tdm-c-a-dout {
+		group1 {
+			pinmux = <MESON_G12A_TDM_C_DOUT0_A>,
+				 <MESON_G12A_TDM_C_DOUT1_A>,
+				 <MESON_G12A_TDM_C_DOUT2_A>,
+				 <MESON_G12A_TDM_C_DOUT3_A>;
+		};
+	};
+
+	/omit-if-no-ref/ tdm_c_a_slv_clk_pins: tdm-c-a-slv-clk {
+		group1 {
+			pinmux = <MESON_G12A_TDM_C_SLV_SCLK_A>,
+				 <MESON_G12A_TDM_C_SLV_FS_A>;
+		};
+	};
+
+	/omit-if-no-ref/ tdm_c_z_clk_pins: tdm-c-z-clk {
+		group1 {
+			pinmux = <MESON_G12A_TDM_C_SCLK_Z>,
+				 <MESON_G12A_TDM_C_FS_Z>;
+		};
+	};
+
+	/omit-if-no-ref/ tdm_c_z_din_pins: tdm-c-z-din {
+		group1 {
+			pinmux = <MESON_G12A_TDM_C_DIN0_Z>,
+				 <MESON_G12A_TDM_C_DIN1_Z>,
+				 <MESON_G12A_TDM_C_DIN2_Z>,
+				 <MESON_G12A_TDM_C_DIN3_Z>;
+		};
+	};
+
+	/omit-if-no-ref/ tdm_c_z_dout_pins: tdm-c-z-dout {
+		group1 {
+			pinmux = <MESON_G12A_TDM_C_DOUT0_Z>,
+				 <MESON_G12A_TDM_C_DOUT1_Z>,
+				 <MESON_G12A_TDM_C_DOUT2_Z>,
+				 <MESON_G12A_TDM_C_DOUT3_Z>;
+		};
+	};
+
+	/omit-if-no-ref/ tdm_c_z_slv_clk_pins: tdm-c-z-slv-clk {
+		group1 {
+			pinmux = <MESON_G12A_TDM_C_SLV_SCLK_Z>,
+				 <MESON_G12A_TDM_C_SLV_FS_Z>;
+		};
+	};
+
+	/omit-if-no-ref/ tsin_a_pins: tsin-a {
+		group1 {
+			pinmux = <MESON_G12A_TSIN_A_CLK>,
+				 <MESON_G12A_TSIN_A_SOP>,
+				 <MESON_G12A_TSIN_A_VALID>,
+				 <MESON_G12A_TSIN_A_DIN0>;
+		};
+	};
+
+	/* Additional data lanes for the parallel TSIN B route. */
+	/omit-if-no-ref/ tsin_b_data_z_pins: tsin-b-data-z {
+		group1 {
+			pinmux = <MESON_G12A_TSIN_B_DIN1>,
+				 <MESON_G12A_TSIN_B_DIN2>,
+				 <MESON_G12A_TSIN_B_DIN3>,
+				 <MESON_G12A_TSIN_B_DIN4>,
+				 <MESON_G12A_TSIN_B_DIN5>,
+				 <MESON_G12A_TSIN_B_DIN6>,
+				 <MESON_G12A_TSIN_B_DIN7>;
+		};
+	};
+
+	/omit-if-no-ref/ tsin_b_x_pins: tsin-b-x {
+		group1 {
+			pinmux = <MESON_G12A_TSIN_B_CLK_X>,
+				 <MESON_G12A_TSIN_B_SOP_X>,
+				 <MESON_G12A_TSIN_B_VALID_X>,
+				 <MESON_G12A_TSIN_B_DIN0_X>;
+		};
+	};
+
+	/omit-if-no-ref/ tsin_b_z_pins: tsin-b-z {
+		group1 {
+			pinmux = <MESON_G12A_TSIN_B_CLK_Z>,
+				 <MESON_G12A_TSIN_B_SOP_Z>,
+				 <MESON_G12A_TSIN_B_VALID_Z>,
+				 <MESON_G12A_TSIN_B_DIN0_Z>;
+		};
+	};
+
+	/omit-if-no-ref/ uart_a_pins: uart-a {
+		group1 {
+			pinmux = <MESON_G12A_UART_A_TX>,
+				 <MESON_G12A_UART_A_RX>;
+		};
+	};
+
+	/omit-if-no-ref/ uart_a_cts_rts_pins: uart-a-cts-rts {
+		group1 {
+			pinmux = <MESON_G12A_UART_A_CTS>,
+				 <MESON_G12A_UART_A_RTS>;
+		};
+	};
+
+	/omit-if-no-ref/ uart_ao_a_c_pins: uart-ao-a-c {
+		group1 {
+			pinmux = <MESON_G12A_UART_AO_A_TX_C>,
+				 <MESON_G12A_UART_AO_A_RX_C>;
+		};
+	};
+
+	/omit-if-no-ref/ uart_b_pins: uart-b {
+		group1 {
+			pinmux = <MESON_G12A_UART_B_TX>,
+				 <MESON_G12A_UART_B_RX>;
+		};
+	};
+
+	/omit-if-no-ref/ uart_c_pins: uart-c {
+		group1 {
+			pinmux = <MESON_G12A_UART_C_TX>,
+				 <MESON_G12A_UART_C_RX>;
+		};
+	};
+
+	/omit-if-no-ref/ uart_c_cts_rts_pins: uart-c-cts-rts {
+		group1 {
+			pinmux = <MESON_G12A_UART_C_CTS>,
+				 <MESON_G12A_UART_C_RTS>;
+		};
+	};
+};
+
+&ao_pinctrl {
+	/omit-if-no-ref/ i2c_ao_pins: i2c-ao {
+		group1 {
+			pinmux = <MESON_G12A_I2C_AO_SCK>,
+				 <MESON_G12A_I2C_AO_SDA>;
+		};
+	};
+
+	/omit-if-no-ref/ i2c_ao_e_pins: i2c-ao-e {
+		group1 {
+			pinmux = <MESON_G12A_I2C_AO_SCK_E>,
+				 <MESON_G12A_I2C_AO_SDA_E>;
+		};
+	};
+
+	/omit-if-no-ref/ i2c_ao_slave_pins: i2c-ao-slave {
+		group1 {
+			pinmux = <MESON_G12A_I2C_AO_SLAVE_SCK>,
+				 <MESON_G12A_I2C_AO_SLAVE_SDA>;
+		};
+	};
+
+	/omit-if-no-ref/ jtag_a_pins: jtag-a {
+		group1 {
+			pinmux = <MESON_G12A_JTAG_A_CLK>,
+				 <MESON_G12A_JTAG_A_TMS>,
+				 <MESON_G12A_JTAG_A_TDI>,
+				 <MESON_G12A_JTAG_A_TDO>;
+		};
+	};
+
+	/omit-if-no-ref/ tdm_ao_b_clk_pins: tdm-ao-b-clk {
+		group1 {
+			pinmux = <MESON_G12A_TDM_AO_B_SCLK>,
+				 <MESON_G12A_TDM_AO_B_FS>;
+		};
+	};
+
+	/omit-if-no-ref/ tdm_ao_b_din_pins: tdm-ao-b-din {
+		group1 {
+			pinmux = <MESON_G12A_TDM_AO_B_DIN0>,
+				 <MESON_G12A_TDM_AO_B_DIN1>,
+				 <MESON_G12A_TDM_AO_B_DIN2>;
+		};
+	};
+
+	/omit-if-no-ref/ tdm_ao_b_dout_pins: tdm-ao-b-dout {
+		group1 {
+			pinmux = <MESON_G12A_TDM_AO_B_DOUT0>,
+				 <MESON_G12A_TDM_AO_B_DOUT1>,
+				 <MESON_G12A_TDM_AO_B_DOUT2>;
+		};
+	};
+
+	/omit-if-no-ref/ tdm_ao_b_slv_clk_pins: tdm-ao-b-slv-clk {
+		group1 {
+			pinmux = <MESON_G12A_TDM_AO_B_SLV_SCLK>,
+				 <MESON_G12A_TDM_AO_B_SLV_FS>;
+		};
+	};
+
+	/omit-if-no-ref/ tsin_ao_a_pins: tsin-ao-a {
+		group1 {
+			pinmux = <MESON_G12A_TSIN_AO_ACLK>,
+				 <MESON_G12A_TSIN_AO_ASOP>,
+				 <MESON_G12A_TSIN_AO_A_VALID>,
+				 <MESON_G12A_TSIN_AO_ADIN0>;
+		};
+	};
+
+	/omit-if-no-ref/ uart_ao_a_pins: uart-ao-a {
+		group1 {
+			pinmux = <MESON_G12A_UART_AO_A_TX>,
+				 <MESON_G12A_UART_AO_A_RX>;
+		};
+	};
+
+	/omit-if-no-ref/ uart_ao_a_cts_rts_pins: uart-ao-a-cts-rts {
+		group1 {
+			pinmux = <MESON_G12A_UART_AO_A_CTS>,
+				 <MESON_G12A_UART_AO_A_RTS>;
+		};
+	};
+
+	/omit-if-no-ref/ uart_ao_b_2_3_pins: uart-ao-b-2-3 {
+		group1 {
+			pinmux = <MESON_G12A_UART_AO_B_TX_2>,
+				 <MESON_G12A_UART_AO_B_RX_3>;
+		};
+	};
+
+	/omit-if-no-ref/ uart_ao_b_8_9_pins: uart-ao-b-8-9 {
+		group1 {
+			pinmux = <MESON_G12A_UART_AO_B_TX_8>,
+				 <MESON_G12A_UART_AO_B_RX_9>;
+		};
+	};
+
+	/omit-if-no-ref/ uart_ao_b_cts_rts_pins: uart-ao-b-cts-rts {
+		group1 {
+			pinmux = <MESON_G12A_UART_AO_B_CTS>,
+				 <MESON_G12A_UART_AO_B_RTS>;
+		};
+	};
+};

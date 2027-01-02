@@ -1,0 +1,63 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+description: Amlogic Meson G12A/G12B Ethernet MAC with external RGMII PHY
+
+compatible: "amlogic,meson-g12a-dwmac"
+
+include:
+  - name: snps,dwmac.yaml
+  - name: pinctrl-device.yaml
+
+properties:
+  reg:
+    required: true
+
+  reg-names:
+    required: true
+    description: Register regions named "mac" and "interface" in that order.
+
+  interrupts:
+    required: true
+
+  clocks:
+    required: true
+    description: MAC bus, RGMII reference source and PHY multiplexer bus clocks.
+
+  clock-names:
+    required: true
+    description: Clock inputs named "stmmaceth", "clkin0" and "phy_mux".
+
+  amlogic,hhi:
+    type: phandle
+    required: true
+    target-compatibles: ["syscon"]
+    description: System controller containing the Ethernet SRAM power control.
+
+  amlogic,phy-mux:
+    type: phandle
+    required: true
+    target-compatibles: ["syscon"]
+    description: System controller selecting the external or internal Ethernet PHY.
+
+  phy-handle:
+    required: true
+
+  pinctrl-0:
+    required: true
+
+  pinctrl-names:
+    required: true
+
+  phy-connection-type:
+    required: true
+    description: RGMII PHY interface mode.
+
+  tx-internal-delay-ps:
+    enum: [0, 2000, 4000, 6000]
+    default: 0
+
+  rx-internal-delay-ps:
+    enum: [0, 200, 400, 600, 800, 1000, 1200, 1400,
+           1600, 1800, 2000, 2200, 2400, 2600, 2800, 3000]
+    default: 0
