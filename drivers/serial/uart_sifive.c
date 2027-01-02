@@ -196,6 +196,40 @@ static int uart_sifive_fifo_read(const struct device *dev,
 	return i;
 }
 
+#ifndef CONFIG_RISCV_ISA_EXT_ZAAMO
+static struct k_spinlock uart_sifive_irq_lock;
+#endif
+
+/* SiFive interrupt-enable registers support 32-bit logical AMOs. */
+static inline void uart_sifive_irq_update(const struct device *dev, uint32_t mask, bool enable)
+{
+	mm_reg_t reg = DEVICE_MMIO_GET(dev) + UART_SIFIVE_IE;
+
+#ifdef CONFIG_RISCV_ISA_EXT_ZAAMO
+	if (enable) {
+		__asm__ volatile("amoor.w.aqrl zero, %1, %0"
+				 : "+A"(*(volatile uint32_t *)reg)
+				 : "r"(mask)
+				 : "memory");
+	} else {
+		__asm__ volatile("amoand.w.aqrl zero, %1, %0"
+				 : "+A"(*(volatile uint32_t *)reg)
+				 : "r"(~mask)
+				 : "memory");
+	}
+#else
+	k_spinlock_key_t key = k_spin_lock(&uart_sifive_irq_lock);
+
+	if (enable) {
+		sys_set_bits(reg, mask);
+	} else {
+		sys_clear_bits(reg, mask);
+	}
+
+	k_spin_unlock(&uart_sifive_irq_lock, key);
+#endif
+}
+
 /**
  * @brief Enable TX interrupt in ie register
  *
@@ -203,7 +237,7 @@ static int uart_sifive_fifo_read(const struct device *dev,
  */
 static void uart_sifive_irq_tx_enable(const struct device *dev)
 {
-	sys_set_bits(DEVICE_MMIO_GET(dev) + UART_SIFIVE_IE, IE_TXWM);
+	uart_sifive_irq_update(dev, IE_TXWM, true);
 }
 
 /**
@@ -213,7 +247,7 @@ static void uart_sifive_irq_tx_enable(const struct device *dev)
  */
 static void uart_sifive_irq_tx_disable(const struct device *dev)
 {
-	sys_clear_bits(DEVICE_MMIO_GET(dev) + UART_SIFIVE_IE, IE_TXWM);
+	uart_sifive_irq_update(dev, IE_TXWM, false);
 }
 
 /**
@@ -251,7 +285,7 @@ static int uart_sifive_irq_tx_complete(const struct device *dev)
  */
 static void uart_sifive_irq_rx_enable(const struct device *dev)
 {
-	sys_set_bits(DEVICE_MMIO_GET(dev) + UART_SIFIVE_IE, IE_RXWM);
+	uart_sifive_irq_update(dev, IE_RXWM, true);
 }
 
 /**
@@ -261,7 +295,7 @@ static void uart_sifive_irq_rx_enable(const struct device *dev)
  */
 static void uart_sifive_irq_rx_disable(const struct device *dev)
 {
-	sys_clear_bits(DEVICE_MMIO_GET(dev) + UART_SIFIVE_IE, IE_RXWM);
+	uart_sifive_irq_update(dev, IE_RXWM, false);
 }
 
 /**
