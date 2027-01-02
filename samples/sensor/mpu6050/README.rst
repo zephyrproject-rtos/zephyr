@@ -25,12 +25,11 @@ control the sensor.
 Building and Running
 ********************
 
-After providing a devicetree overlay that specifies the sensor location,
-build this sample app using:
+The :zephyr:board:`armfly_stm32h743xih6` has the sensor on board:
 
 .. zephyr-app-commands::
    :zephyr-app: samples/sensor/mpu6050
-   :board: nrf52dk/nrf52832
+   :board: armfly_stm32h743xih6
    :goals: build flash
 
 Sample Output

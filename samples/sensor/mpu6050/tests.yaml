@@ -9,7 +9,7 @@ sample:
 tests:
   sample.sensor.mpu6050:
     build_only: true
-    platform_allow: nrf52dk/nrf52832
+    platform_allow: armfly_stm32h743xih6
     tags: sensors
     integration_platforms:
-      - nrf52dk/nrf52832
+      - armfly_stm32h743xih6
