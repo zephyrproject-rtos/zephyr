@@ -35,7 +35,8 @@ tests:
     min_ram: 32
     platform_allow: titanium_ti60_f225
     depends_on: gpio
-    extra_args: DTC_OVERLAY_FILE="efinix_sapphire.overlay"
+    extra_dtc_overlay_files:
+      - efinix_sapphire.overlay
 
   drivers.gpio.build.altera_pio:
     min_ram: 32
@@ -43,7 +44,8 @@ tests:
       - niosv_m
       - niosv_g
     depends_on: gpio
-    extra_args: DTC_OVERLAY_FILE="altera.overlay"
+    extra_dtc_overlay_files:
+      - altera.overlay
 
   drivers.gpio.build.adc_ads1x4s0x_gpio:
     min_ram: 32
@@ -58,8 +60,8 @@ tests:
       - gpio
       - adc
       - spi
-    extra_args:
-      - DTC_OVERLAY_FILE="adc_ads1x4s0x_gpio.overlay"
+    extra_dtc_overlay_files:
+      - adc_ads1x4s0x_gpio.overlay
     extra_configs:
       - CONFIG_ADC=y
       - CONFIG_ADC_INIT_PRIORITY=80
@@ -74,8 +76,8 @@ tests:
       - gpio
       - adc
       - spi
-    extra_args:
-      - DTC_OVERLAY_FILE="adc_lmp90xxx_gpio.overlay"
+    extra_dtc_overlay_files:
+      - adc_lmp90xxx_gpio.overlay
     extra_configs:
       - CONFIG_ADC=y
       - CONFIG_ADC_INIT_PRIORITY=80
@@ -84,14 +86,16 @@ tests:
   drivers.gpio.build.iproc:
     platform_allow: qemu_cortex_m3
     depends_on: gpio
-    extra_args: DTC_OVERLAY_FILE="iproc.overlay"
+    extra_dtc_overlay_files:
+      - iproc.overlay
 
   drivers.gpio.build.nrf54l15_cpuflpr:
     platform_allow:
       - nrf54l15dk/nrf54l15/cpuflpr
       - nrf54l15dk/nrf54l15/cpuflpr/xip
     depends_on: gpio
-    extra_args: DTC_OVERLAY_FILE="nrf54l15dk_nrf54l15_cpuflpr.overlay"
+    extra_dtc_overlay_files:
+      - nrf54l15dk_nrf54l15_cpuflpr.overlay
 
   drivers.gpio.build.virtio:
     platform_allow:
@@ -99,4 +103,5 @@ tests:
       - qemu_riscv64
     integration_platforms:
       - qemu_cortex_a53
-    extra_args: DTC_OVERLAY_FILE="virtio.overlay"
+    extra_dtc_overlay_files:
+      - virtio.overlay

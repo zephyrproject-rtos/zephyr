@@ -12,5 +12,5 @@ common:
 tests:
   soc.nxp.imxrt266x.trdc.defaults: {}
   soc.nxp.imxrt266x.trdc.overrides:
-    extra_args:
-      - DTC_OVERLAY_FILE=overrides.overlay
+    extra_dtc_overlay_files:
+      - overrides.overlay

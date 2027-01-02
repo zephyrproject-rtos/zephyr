@@ -11,7 +11,6 @@ tests:
       - qemu_cortex_a53
       - qemu_cortex_a53/qemu_cortex_a53/smp
     extra_args:
-      - platform:qemu_cortex_a53/qemu_cortex_a53/smp:DTC_OVERLAY_FILE=boards/qemu_cortex_a53.overlay
       - platform:qemu_cortex_a53/qemu_cortex_a53/smp:EXTRA_CONF_FILE=boards/qemu_cortex_a53.conf
     tags:
       - kernel

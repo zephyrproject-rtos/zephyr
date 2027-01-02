@@ -18,7 +18,8 @@ tests:
       - settings
       - fcb
   settings.functional.fcb.chosen:
-    extra_args: DTC_OVERLAY_FILE=./chosen.overlay
+    extra_dtc_overlay_files:
+      - chosen.overlay
     platform_allow:
       - native_sim
       - native_sim/native/64

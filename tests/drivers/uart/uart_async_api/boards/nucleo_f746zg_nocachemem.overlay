@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include "nucleo_f746zg.overlay"
 #include <zephyr/dt-bindings/memory-attr/memory-attr-arm.h>
 
 / {

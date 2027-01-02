@@ -55,7 +55,8 @@ tests:
       - frdm_mcxe247
     extra_args:
       - EXTRA_CONF_FILE="app_ewm.conf"
-      - DTC_OVERLAY_FILE="boards/app_ewm_no_wdog.overlay"
+    extra_dtc_overlay_files:
+      - overlays/app_ewm_no_wdog.overlay
     extra_configs:
       - CONFIG_TEST_WDT_MAX_WINDOW_TIME=254
       - CONFIG_TEST_WDT_SLEEP_TIME=68
@@ -69,7 +70,8 @@ tests:
       - mimxrt1170_evk@A/mimxrt1176/cm7
     extra_args:
       - EXTRA_CONF_FILE="app_ewm.conf"
-      - DTC_OVERLAY_FILE="boards/nxp_rt11xx.overlay"
+    extra_dtc_overlay_files:
+      - overlays/nxp_rt11xx.overlay
     extra_configs:
       - CONFIG_TEST_WDT_MAX_WINDOW_TIME=254
       - CONFIG_TEST_WDT_SLEEP_TIME=68
@@ -83,7 +85,8 @@ tests:
       - rtl8752h_evb/rtl8752hjl
       - rtl8752h_evb/rtl8752hkf
       - rtl8752h_evb/rtl8752hmf
-    extra_args: DTC_OVERLAY_FILE="boards/realtek_bee_core_wdt.overlay"
+    extra_dtc_overlay_files:
+      - overlays/realtek_bee_core_wdt.overlay
     extra_configs:
       - CONFIG_TEST_WDT_SETUP_FLAGS=0
   drivers.watchdog.reset_none.renesas_ra_iwdt:

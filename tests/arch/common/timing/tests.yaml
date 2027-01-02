@@ -12,9 +12,9 @@ tests:
       - arch
     extra_args:
       - platform:nrf54h20:CONFIG_DEBUG_DRIVER=y
-      - platform:nrf54h20:DTC_OVERLAY_FILE=nrf_coresight.overlay
+      - platform:nrf54h20:FILE_SUFFIX=coresight
       - platform:nrf92:CONFIG_DEBUG_DRIVER=y
-      - platform:nrf92:DTC_OVERLAY_FILE=nrf_coresight.overlay
+      - platform:nrf92:FILE_SUFFIX=coresight
   arch.common.timing.smp:
     integration_platforms:
       - intel_adl_crb

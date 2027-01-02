@@ -11,7 +11,8 @@ tests:
   net.ethernet.build.spi:
     depends_on:
       - eth
-    extra_args: DTC_OVERLAY_FILE="spi_devices.overlay"
+    extra_dtc_overlay_files:
+      - spi_devices.overlay
     extra_configs:
       - CONFIG_SPI=y
       - CONFIG_NET_L2_ETHERNET=y
@@ -68,7 +69,8 @@ tests:
   net.ethernet.build.uart:
     depends_on:
       - eth
-    extra_args: DTC_OVERLAY_FILE="uart_devices.overlay"
+    extra_dtc_overlay_files:
+      - uart_devices.overlay
     extra_configs:
       - CONFIG_SERIAL=y
       - CONFIG_NET_L2_ETHERNET=y

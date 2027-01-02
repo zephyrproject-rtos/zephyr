@@ -7,12 +7,22 @@ common:
     - nucleo_g564re
 tests:
   drivers.clock.stm32_clock_configuration.g5.sysclksrc_hse24:
-    extra_args: DTC_OVERLAY_FILE="dts/clear_clocks.overlay;dts/hse24.overlay"
+    extra_dtc_overlay_files:
+      - dts/clear_clocks.overlay
+      - dts/hse24.overlay
   drivers.clock.stm32_clock_configuration.g5.sysclksrc_hsi_64:
-    extra_args: DTC_OVERLAY_FILE="dts/clear_clocks.overlay;dts/hsi_64.overlay"
+    extra_dtc_overlay_files:
+      - dts/clear_clocks.overlay
+      - dts/hsi_64.overlay
   drivers.clock.stm32_clock_configuration.g5.pll_hse24_160:
-    extra_args: DTC_OVERLAY_FILE="dts/clear_clocks.overlay;dts/pll_hse24_160.overlay"
+    extra_dtc_overlay_files:
+      - dts/clear_clocks.overlay
+      - dts/pll_hse24_160.overlay
   drivers.clock.stm32_clock_configuration.g5.pll_hse24_100:
-    extra_args: DTC_OVERLAY_FILE="dts/clear_clocks.overlay;dts/pll_hse24_100.overlay"
+    extra_dtc_overlay_files:
+      - dts/clear_clocks.overlay
+      - dts/pll_hse24_100.overlay
   drivers.clock.stm32_clock_configuration.g5.pll_hse24_ahb_2_80:
-    extra_args: DTC_OVERLAY_FILE="dts/clear_clocks.overlay;dts/pll_hse24_ahb_2_80.overlay"
+    extra_dtc_overlay_files:
+      - dts/clear_clocks.overlay
+      - dts/pll_hse24_ahb_2_80.overlay

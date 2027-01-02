@@ -11,15 +11,18 @@ common:
     - qemu_x86
 tests:
   logging.backend.uart.single:
-    extra_args: DTC_OVERLAY_FILE="./single.overlay"
+    extra_dtc_overlay_files:
+      - single.overlay
     extra_configs:
       - CONFIG_CBPRINTF_REDUCED_INTEGRAL=y
   logging.backend.uart.multi:
-    extra_args: DTC_OVERLAY_FILE="./multi.overlay"
+    extra_dtc_overlay_files:
+      - multi.overlay
     extra_configs:
       - CONFIG_CBPRINTF_REDUCED_INTEGRAL=y
   logging.backend.uart.pm_device_runtime_sync:
-    extra_args: DTC_OVERLAY_FILE="./single.overlay"
+    extra_dtc_overlay_files:
+      - single.overlay
     extra_configs:
       - CONFIG_CBPRINTF_REDUCED_INTEGRAL=y
       - CONFIG_PM_DEVICE=y

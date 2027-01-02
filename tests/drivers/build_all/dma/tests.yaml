@@ -6,7 +6,9 @@ common:
 tests:
   drivers.dma.adi_axi_dmac.build:
     platform_allow: qemu_cortex_m3
-    extra_args: DTC_OVERLAY_FILE=adi_axi_dmac.overlay
+    extra_dtc_overlay_files:
+      - adi_axi_dmac.overlay
   drivers.dma.adi_axi_dmac.no_irq.build:
     platform_allow: native_sim
-    extra_args: DTC_OVERLAY_FILE=adi_axi_dmac_no_irq.overlay
+    extra_dtc_overlay_files:
+      - adi_axi_dmac_no_irq.overlay

@@ -30,8 +30,8 @@ tests:
       - nrf5340dk/nrf5340/cpunet
     integration_platforms:
       - nrf52840dk/nrf52840
-    extra_args: "DTC_OVERLAY_FILE=boards/nrf52840dk_nrf52840.overlay;\
-                 boards/nrf52840dk_nrf52840_sense_edge.overlay"
+    extra_dtc_overlay_files:
+      - overlays/nrf_sense_edge.overlay
 
   drivers.gpio.nrf_sense_edge.bsim:
     platform_allow:
@@ -41,8 +41,8 @@ tests:
       - nrf54l15bsim/nrf54l15/cpuapp
     integration_platforms:
       - nrf52_bsim
-    extra_args: "DTC_OVERLAY_FILE=boards/nrf52840dk_nrf52840.overlay;\
-                 boards/nrf52840dk_nrf52840_sense_edge.overlay"
+    extra_dtc_overlay_files:
+      - overlays/nrf_sense_edge.overlay
     harness_config: {} # The GPIO loopback is set programmatically at runtime in the test
 
   drivers.gpio.nrf_sense_edge.nrf54l:
@@ -53,7 +53,8 @@ tests:
 
   drivers.gpio.mr_canhubk3_wkpu:
     platform_allow: mr_canhubk3
-    extra_args: "DTC_OVERLAY_FILE=boards/mr_canhubk3_wkpu.overlay"
+    extra_args:
+      - FILE_SUFFIX=wkpu
 
   drivers.gpio.2pin_ke17z_fgpio:
     min_flash: 34
@@ -61,7 +62,8 @@ tests:
     platform_allow:
       - frdm_ke17z
       - frdm_ke17z512
-    extra_args: "DTC_OVERLAY_FILE=boards/frdm_ke17z_fgpio.overlay"
+    extra_args:
+      - FILE_SUFFIX=fgpio
     harness_config:
       fixture: fgpio_loopback
 
@@ -69,7 +71,8 @@ tests:
     min_flash: 34
     platform_allow:
       - frdm_ke15z
-    extra_args: "DTC_OVERLAY_FILE=boards/frdm_ke15z_fgpio.overlay"
+    extra_args:
+      - FILE_SUFFIX=fgpio
     harness_config:
       fixture: fgpio_loopback
 
@@ -81,7 +84,8 @@ tests:
     filter: >
       dt_compat_enabled("test-gpio-basic-api") and dt_compat_enabled("arduino-header-r3")
       and not CONFIG_SOC_FAMILY_STM32
-    extra_args: "DTC_OVERLAY_FILE=arduino_D2D3.overlay"
+    extra_dtc_overlay_files:
+      - arduino_D2D3.overlay
     extra_configs:
       - CONFIG_SKIP_PULL_TEST=y
       - CONFIG_GPIO_TEST_READ_DELAY=10
@@ -153,7 +157,8 @@ tests:
     filter: >
       dt_compat_enabled("test-gpio-basic-api") and dt_compat_enabled("arduino-header-r3")
       and CONFIG_SOC_FAMILY_STM32
-    extra_args: "DTC_OVERLAY_FILE=arduino_D9D10.overlay"
+    extra_dtc_overlay_files:
+      - arduino_D9D10.overlay
     integration_platforms:
       - disco_l475_iot1
     platform_exclude:
@@ -176,20 +181,22 @@ tests:
   drivers.gpio.2pin_siwx91x_uulp:
     platform_allow:
       - siwx917_rb4338a
-    extra_args: "DTC_OVERLAY_FILE=boards/siwx917_rb4338a-uulp.overlay"
+    extra_args:
+      - FILE_SUFFIX=uulp
   drivers.gpio.2pin.nrf54h20_cpurad_gpiote0:
     harness_config:
       fixture: i2s_loopback # Loopback includes the pin pair needed for that test
     platform_allow:
       - nrf54h20dk/nrf54h20/cpurad
     extra_args:
-      - DTC_OVERLAY_FILE="boards/nrf54h20dk_nrf54h20_cpurad_gpiote0.overlay"
+      - FILE_SUFFIX=gpiote0
   drivers.gpio.2pin_hsgpio:
     min_flash: 34
     filter: dt_compat_enabled("test-gpio-basic-api")
     platform_allow:
       - frdm_rw612
-    extra_args: "DTC_OVERLAY_FILE=boards/frdm_rw612_hsgpio.overlay"
+    extra_args:
+      - FILE_SUFFIX=hsgpio
     harness_config:
       fixture: hsgpio_loopback
   drivers.gpio.device_runtime_pm:

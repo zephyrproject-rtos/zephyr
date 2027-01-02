@@ -10,7 +10,7 @@ common:
 tests:
   drivers.stepper.stepper.adi_tmc2209:
     extra_args:
-      - platform:native_sim/native/64:DTC_OVERLAY_FILE="boards/native_sim_adi_tmc2209.overlay"
+      - FILE_SUFFIX=adi_tmc2209
     extra_configs:
       - CONFIG_MICRO_STEP_RESOLUTION=16
       - CONFIG_MICRO_STEP_RESOLUTION_M0=1
@@ -19,7 +19,7 @@ tests:
       - native_sim/native/64
   drivers.stepper.stepper.allegro_a4979:
     extra_args:
-      - platform:native_sim/native/64:DTC_OVERLAY_FILE="boards/native_sim_allegro_a4979.overlay"
+      - FILE_SUFFIX=allegro_a4979
     extra_configs:
       - CONFIG_MICRO_STEP_RESOLUTION=16
       - CONFIG_MICRO_STEP_RESOLUTION_M0=1
@@ -28,7 +28,7 @@ tests:
       - native_sim/native/64
   drivers.stepper.stepper.drv84xx:
     extra_args:
-      - platform:native_sim/native/64:DTC_OVERLAY_FILE="boards/native_sim_ti_drv84xx.overlay"
+      - FILE_SUFFIX=ti_drv84xx
     extra_configs:
       - CONFIG_MICRO_STEP_RESOLUTION=8
       - CONFIG_MICRO_STEP_RESOLUTION_M0=1

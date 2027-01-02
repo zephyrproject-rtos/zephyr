@@ -6,7 +6,8 @@ tests:
       - qemu_x86
       - mps2/an385
   keyvalstorage.nvs.0x00:
-    extra_args: DTC_OVERLAY_FILE=boards/qemu_x86_ev_0x00.overlay
+    extra_args:
+      - FILE_SUFFIX=ev_0x00
     platform_allow: qemu_x86
   keyvalstorage.nvs.sim.no_erase:
     extra_args: CONFIG_FLASH_SIMULATOR_EXPLICIT_ERASE=n
@@ -29,8 +30,10 @@ tests:
       - CONFIG_NVS_LOOKUP_CACHE_SIZE=64
     platform_allow: native_sim
   keyvalstorage.nvs.64kb_erase_block:
-    extra_args: DTC_OVERLAY_FILE=boards/native_sim_64kb_erase_block.overlay
+    extra_args:
+      - FILE_SUFFIX=64kb_erase_block
     platform_allow: native_sim
   filesystem.nvs.gc_pack:
-    extra_args: DTC_OVERLAY_FILE=boards/native_sim_gc_pack.overlay
+    extra_args:
+      - FILE_SUFFIX=gc_pack
     platform_allow: native_sim

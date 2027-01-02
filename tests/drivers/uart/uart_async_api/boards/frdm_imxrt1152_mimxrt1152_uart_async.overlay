@@ -5,7 +5,9 @@
  */
 
 dut: &lpuart8 {
-	status = "okay";
 	current-speed = <115200>;
 	nxp,loopback;
+	status = "okay";
 };
+
+#include "../nxp/enable_edma0.overlay"

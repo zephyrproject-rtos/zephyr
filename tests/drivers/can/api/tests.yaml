@@ -20,13 +20,15 @@ tests:
     extra_configs:
       - CONFIG_CAN_ACCEPT_RTR=y
   drivers.can.api.twai:
-    extra_args: DTC_OVERLAY_FILE=twai-enable.overlay
+    extra_dtc_overlay_files:
+      - twai-enable.overlay
     platform_allow:
       - esp32s3_devkitc/esp32s3/procpu
       - xiao_esp32s3/esp32s3/procpu
       - esp32h2_devkitm
   drivers.can.api.twaifd:
-    extra_args: DTC_OVERLAY_FILE=twaifd-enable.overlay
+    extra_dtc_overlay_files:
+      - twaifd-enable.overlay
     platform_allow:
       - esp32c5_devkitc/esp32c5/hpcore
   drivers.can.api.nxp_s32_canxl.non_rx_fifo:

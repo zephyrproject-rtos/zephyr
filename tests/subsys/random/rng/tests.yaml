@@ -37,8 +37,9 @@ tests:
     filter: CONFIG_BUILD_WITH_TFM
     arch_exclude: posix
     extra_args:
-      - DTC_OVERLAY_FILE=./entropy_psa_crypto.overlay
       - CONF_FILE=prj_hw_random_psa_crypto.conf
+    extra_dtc_overlay_files:
+      - entropy_psa_crypto.overlay
     tags:
       - psa-crypto
     integration_platforms:

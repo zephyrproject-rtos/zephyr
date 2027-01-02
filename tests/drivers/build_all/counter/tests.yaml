@@ -9,7 +9,8 @@ tests:
     extra_configs:
       - CONFIG_COUNTER_XLNX_AXI_TIMER=y
   drivers.counter.build.i2c:
-    extra_args: DTC_OVERLAY_FILE="i2c_devices.overlay"
+    extra_dtc_overlay_files:
+      - i2c_devices.overlay
     extra_configs:
       - CONFIG_I2C=y
     platform_allow:
@@ -27,7 +28,8 @@ tests:
       - lpcxpresso55s36
       - mimxrt595_evk/mimxrt595s/cm33
   drivers.counter.build.mcux_qtmr.capture:
-    extra_args: DTC_OVERLAY_FILE="qtmr_capture.overlay"
+    extra_dtc_overlay_files:
+      - qtmr_capture.overlay
     extra_configs:
       - CONFIG_COUNTER_CAPTURE=y
     platform_allow:

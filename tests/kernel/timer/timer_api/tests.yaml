@@ -39,8 +39,8 @@ tests:
       - native_sim
     integration_platforms:
       - native_sim
-    extra_args:
-      - DTC_OVERLAY_FILE=pm.overlay
+    extra_dtc_overlay_files:
+      - pm.overlay
     extra_configs:
       - CONFIG_SYSTEM_CLOCK_SLOPPY_IDLE=y
       - CONFIG_TEST_PROVIDE_PM_HOOKS=y

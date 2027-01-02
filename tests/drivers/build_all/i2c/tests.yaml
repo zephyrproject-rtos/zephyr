@@ -17,4 +17,5 @@ tests:
       - qemu_riscv64
     integration_platforms:
       - qemu_cortex_a53
-    extra_args: DTC_OVERLAY_FILE="virtio.overlay"
+    extra_dtc_overlay_files:
+      - virtio.overlay

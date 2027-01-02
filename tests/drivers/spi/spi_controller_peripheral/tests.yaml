@@ -216,7 +216,8 @@ tests:
       - ophelia4ev/nrf54l15/cpuapp
 
   drivers.spi.spi_fast:
-    extra_args: DTC_OVERLAY_FILE="boards/nrf54h20dk_nrf54h20_cpuapp_fast.overlay"
+    extra_args:
+      - FILE_SUFFIX=fast
     platform_exclude:
       - apard32690/max32690/m4
       - nrf52840dk/nrf52840
@@ -238,7 +239,8 @@ tests:
     # SPIS120 instance occupies P6 which is not available on nRF54H20 DK pin headers
     # It is added only to check the compilation.
     build_only: true
-    extra_args: DTC_OVERLAY_FILE="boards/nrf54h20dk_nrf54h20_cpuapp_fast_spis.overlay"
+    extra_args:
+      - FILE_SUFFIX=fast_spis
     platform_exclude:
       - apard32690/max32690/m4
       - nrf52840dk/nrf52840
@@ -263,6 +265,8 @@ tests:
     filter: CONFIG_SOC_FAMILY_NORDIC_NRF
 
   drivers.spi.spi_cross_domain:
+    extra_args:
+      - FILE_SUFFIX=cross_domain
     harness_config:
       fixture: spi_p1_p2_loopback
     extra_configs:
@@ -270,7 +274,6 @@ tests:
       - CONFIG_NRF_SYS_EVENT=y
       - CONFIG_SOC_NRF_FORCE_CONSTLAT=y
       - CONFIG_POWER_DOMAIN=n
-    extra_args: DTC_OVERLAY_FILE="boards/nrf54l15dk_nrf54l15_cpuapp_cross_domain.overlay"
     platform_exclude:
       - apard32690/max32690/m4
       - nrf52840dk/nrf52840
@@ -321,10 +324,9 @@ tests:
       - CONFIG_SPI_STM32_INTERRUPT=y
     filter: CONFIG_SOC_FAMILY_STM32
     extra_args:
-      - platform:nucleo_f429zi/stm32f429xx:DTC_OVERLAY_FILE="boards/nucleo_f429zi_half_duplex.overlay"
-      - platform:nucleo_g474re/stm32g474xx:DTC_OVERLAY_FILE="boards/nucleo_g474re_half_duplex.overlay"
-      - platform:nucleo_u385rg_q@D/stm32u385xx:DTC_OVERLAY_FILE="boards/nucleo_u385rg_q_half_duplex.overlay"
-      - platform:nucleo_u385rg_q@D/stm32u385xx:EXTRA_CONF_FILE="boards/nucleo_u385rg_q_half_duplex.conf"
+      - platform:nucleo_f429zi/stm32f429xx:FILE_SUFFIX=half_duplex
+      - platform:nucleo_g474re/stm32g474xx:FILE_SUFFIX=half_duplex
+      - platform:nucleo_u385rg_q@D/stm32u385xx:FILE_SUFFIX=half_duplex
     platform_allow:
       - nucleo_f429zi/stm32f429xx
       - nucleo_g474re/stm32g474xx

@@ -13,8 +13,10 @@ common:
     - native_sim
 tests:
   drivers.relay.gpio:
-    extra_args: DTC_OVERLAY_FILE="gpio.overlay"
+    extra_dtc_overlay_files:
+      - gpio.overlay
     filter: dt_compat_enabled("zephyr,gpio-relay")
   drivers.relay.pwm:
-    extra_args: DTC_OVERLAY_FILE="pwm.overlay"
+    extra_dtc_overlay_files:
+      - pwm.overlay
     filter: dt_compat_enabled("zephyr,pwm-relay")

@@ -17,31 +17,30 @@ tests:
   # HL7800 variant tests
   drivers.modem.hl78xx.compile.hl7800.default:
     extra_args:
-      - DTC_OVERLAY_FILE=boards/native_sim_hl7800.overlay
-
+      - FILE_SUFFIX=hl7800
   drivers.modem.hl78xx.compile.hl7800.at_shell:
     extra_args:
-      - DTC_OVERLAY_FILE=boards/native_sim_hl7800.overlay
+      - FILE_SUFFIX=hl7800
     extra_configs:
       - CONFIG_SHELL=y
       - CONFIG_MODEM_HL78XX_AT_SHELL=y
 
   drivers.modem.hl78xx.compile.hl7800.stay_in_boot_mode_for_roaming:
     extra_args:
-      - DTC_OVERLAY_FILE=boards/native_sim_hl7800.overlay
+      - FILE_SUFFIX=hl7800
     extra_configs:
       - CONFIG_MODEM_HL78XX_STAY_IN_BOOT_MODE_FOR_ROAMING=y
 
   drivers.modem.hl78xx.compile.hl7800.low_power.psm:
     extra_args:
-      - DTC_OVERLAY_FILE=boards/native_sim_hl7800.overlay
+      - FILE_SUFFIX=hl7800
     extra_configs:
       - CONFIG_MODEM_HL78XX_LOW_POWER_MODE=y
       - CONFIG_MODEM_HL78XX_PSM=y
 
   drivers.modem.hl78xx.compile.hl7800.gnss.low_power.psm.request_mode:
     extra_args:
-      - DTC_OVERLAY_FILE=boards/native_sim_hl7800.overlay
+      - FILE_SUFFIX=hl7800
     extra_configs:
       - CONFIG_HL78XX_GNSS=y
       - CONFIG_HL78XX_GNSS_SOURCE_NMEA=y
@@ -52,14 +51,14 @@ tests:
 
   drivers.modem.hl78xx.compile.hl7800.low_power.edrx:
     extra_args:
-      - DTC_OVERLAY_FILE=boards/native_sim_hl7800.overlay
+      - FILE_SUFFIX=hl7800
     extra_configs:
       - CONFIG_MODEM_HL78XX_LOW_POWER_MODE=y
       - CONFIG_MODEM_HL78XX_EDRX=y
 
   drivers.modem.hl78xx.compile.hl7800.low_power.power_down.delay:
     extra_args:
-      - DTC_OVERLAY_FILE=boards/native_sim_hl7800.overlay
+      - FILE_SUFFIX=hl7800
     extra_configs:
       - CONFIG_MODEM_HL78XX_LOW_POWER_MODE=y
       - CONFIG_MODEM_HL78XX_POWER_DOWN=y
@@ -67,7 +66,7 @@ tests:
 
   drivers.modem.hl78xx.compile.hl7800.low_power.power_down.active_time:
     extra_args:
-      - DTC_OVERLAY_FILE=boards/native_sim_hl7800.overlay
+      - FILE_SUFFIX=hl7800
     extra_configs:
       - CONFIG_MODEM_HL78XX_LOW_POWER_MODE=y
       - CONFIG_MODEM_HL78XX_POWER_DOWN=y
@@ -80,7 +79,7 @@ tests:
       - hl78xx
       - gnss
     extra_args:
-      - DTC_OVERLAY_FILE=boards/native_sim_hl7800.overlay
+      - FILE_SUFFIX=hl7800
     extra_configs:
       - CONFIG_HL78XX_GNSS=y
       - CONFIG_GNSS_SATELLITES=y
@@ -100,7 +99,7 @@ tests:
       - hl78xx
       - gnss
     extra_args:
-      - DTC_OVERLAY_FILE=boards/native_sim_hl7800.overlay
+      - FILE_SUFFIX=hl7800
     extra_configs:
       - CONFIG_HL78XX_GNSS=y
       - CONFIG_HL78XX_GNSS_SOURCE_LOC=y
@@ -113,14 +112,14 @@ tests:
       - hl78xx
       - gnss
     extra_args:
-      - DTC_OVERLAY_FILE=boards/native_sim_hl7800.overlay
+      - FILE_SUFFIX=hl7800
     extra_configs:
       - CONFIG_HL78XX_GNSS=y
       - CONFIG_HL78XX_GNSS_SOURCE_LOC=y
 
   drivers.modem.hl78xx.compile.hl7800.autobaud:
     extra_args:
-      - DTC_OVERLAY_FILE=boards/native_sim_hl7800.overlay
+      - FILE_SUFFIX=hl7800
     extra_configs:
       - CONFIG_MODEM_HL78XX_AUTO_BAUDRATE=y
       - CONFIG_MODEM_HL78XX_TARGET_BAUDRATE_921600=y
@@ -132,7 +131,7 @@ tests:
       - hl78xx
       - socket
     extra_args:
-      - DTC_OVERLAY_FILE=boards/native_sim_hl7800.overlay
+      - FILE_SUFFIX=hl7800
     extra_configs:
       - CONFIG_MODEM_HL78XX_ADVANCED_SOCKET_CONFIG=y
       - CONFIG_MODEM_HL78XX_SOCKET_RESTORE_ON_BOOT=y
@@ -141,39 +140,39 @@ tests:
 
   drivers.modem.hl78xx.compile.hl7800.apn.kconfig:
     extra_args:
-      - DTC_OVERLAY_FILE=boards/native_sim_hl7800.overlay
+      - FILE_SUFFIX=hl7800
     extra_configs:
       - CONFIG_MODEM_HL78XX_APN_SOURCE_KCONFIG=y
       - CONFIG_MODEM_HL78XX_APN="internet"
 
   drivers.modem.hl78xx.compile.hl7800.apn.iccid:
     extra_args:
-      - DTC_OVERLAY_FILE=boards/native_sim_hl7800.overlay
+      - FILE_SUFFIX=hl7800
     extra_configs:
       - CONFIG_MODEM_HL78XX_APN_SOURCE_ICCID=y
 
   drivers.modem.hl78xx.compile.hl7800.apn.imsi:
     extra_args:
-      - DTC_OVERLAY_FILE=boards/native_sim_hl7800.overlay
+      - FILE_SUFFIX=hl7800
     extra_configs:
       - CONFIG_MODEM_HL78XX_APN_SOURCE_IMSI=y
 
   drivers.modem.hl78xx.compile.hl7800.rat.nb1:
     extra_args:
-      - DTC_OVERLAY_FILE=boards/native_sim_hl7800.overlay
+      - FILE_SUFFIX=hl7800
     extra_configs:
       - CONFIG_MODEM_HL78XX_AUTORAT=n
       - CONFIG_MODEM_HL78XX_RAT_NB1=y
 
   drivers.modem.hl78xx.compile.hl7800.network_reg_reports:
     extra_args:
-      - DTC_OVERLAY_FILE=boards/native_sim_hl7800.overlay
+      - FILE_SUFFIX=hl7800
     extra_configs:
       - CONFIG_MODEM_HL78XX_DISABLE_NETWORK_STATUS_URC_REPORT=y
 
   drivers.modem.hl78xx.compile.hl7800.airvantage:
     extra_args:
-      - DTC_OVERLAY_FILE=boards/native_sim_hl7800.overlay
+      - FILE_SUFFIX=hl7800
     extra_configs:
       - CONFIG_MODEM_HL78XX_AIRVANTAGE=y
       - CONFIG_MODEM_HL78XX_AIRVANTAGE_USER_AGREEMENT=y
@@ -183,38 +182,37 @@ tests:
   # HL7812 variant tests
   drivers.modem.hl78xx.compile.hl7812.default:
     extra_args:
-      - DTC_OVERLAY_FILE=boards/native_sim_hl7812.overlay
-
+      - FILE_SUFFIX=hl7812
   drivers.modem.hl78xx.compile.hl7812.stay_in_boot_mode_for_roaming:
     extra_args:
-      - DTC_OVERLAY_FILE=boards/native_sim_hl7812.overlay
+      - FILE_SUFFIX=hl7812
     extra_configs:
       - CONFIG_MODEM_HL78XX_STAY_IN_BOOT_MODE_FOR_ROAMING=y
 
   drivers.modem.hl78xx.compile.hl7812.at_shell:
     extra_args:
-      - DTC_OVERLAY_FILE=boards/native_sim_hl7812.overlay
+      - FILE_SUFFIX=hl7812
     extra_configs:
       - CONFIG_SHELL=y
       - CONFIG_MODEM_HL78XX_AT_SHELL=y
 
   drivers.modem.hl78xx.compile.hl7812.low_power.psm:
     extra_args:
-      - DTC_OVERLAY_FILE=boards/native_sim_hl7812.overlay
+      - FILE_SUFFIX=hl7812
     extra_configs:
       - CONFIG_MODEM_HL78XX_LOW_POWER_MODE=y
       - CONFIG_MODEM_HL78XX_PSM=y
 
   drivers.modem.hl78xx.compile.hl7812.low_power.edrx:
     extra_args:
-      - DTC_OVERLAY_FILE=boards/native_sim_hl7812.overlay
+      - FILE_SUFFIX=hl7812
     extra_configs:
       - CONFIG_MODEM_HL78XX_LOW_POWER_MODE=y
       - CONFIG_MODEM_HL78XX_EDRX=y
 
   drivers.modem.hl78xx.compile.hl7812.low_power.power_down.delay:
     extra_args:
-      - DTC_OVERLAY_FILE=boards/native_sim_hl7812.overlay
+      - FILE_SUFFIX=hl7812
     extra_configs:
       - CONFIG_MODEM_HL78XX_LOW_POWER_MODE=y
       - CONFIG_MODEM_HL78XX_POWER_DOWN=y
@@ -222,7 +220,7 @@ tests:
 
   drivers.modem.hl78xx.compile.hl7812.low_power.power_down.active_time:
     extra_args:
-      - DTC_OVERLAY_FILE=boards/native_sim_hl7812.overlay
+      - FILE_SUFFIX=hl7812
     extra_configs:
       - CONFIG_MODEM_HL78XX_LOW_POWER_MODE=y
       - CONFIG_MODEM_HL78XX_POWER_DOWN=y
@@ -235,7 +233,7 @@ tests:
       - hl78xx
       - gnss
     extra_args:
-      - DTC_OVERLAY_FILE=boards/native_sim_hl7812.overlay
+      - FILE_SUFFIX=hl7812
     extra_configs:
       - CONFIG_HL78XX_GNSS=y
       - CONFIG_GNSS_SATELLITES=y
@@ -255,7 +253,7 @@ tests:
       - hl78xx
       - gnss
     extra_args:
-      - DTC_OVERLAY_FILE=boards/native_sim_hl7812.overlay
+      - FILE_SUFFIX=hl7812
     extra_configs:
       - CONFIG_HL78XX_GNSS=y
       - CONFIG_HL78XX_GNSS_SOURCE_LOC=y
@@ -263,7 +261,7 @@ tests:
 
   drivers.modem.hl78xx.compile.hl7812.gnss.low_power.psm.request_mode:
     extra_args:
-      - DTC_OVERLAY_FILE=boards/native_sim_hl7812.overlay
+      - FILE_SUFFIX=hl7812
     extra_configs:
       - CONFIG_HL78XX_GNSS=y
       - CONFIG_HL78XX_GNSS_SOURCE_NMEA=y
@@ -279,7 +277,7 @@ tests:
       - hl78xx
       - gnss
     extra_args:
-      - DTC_OVERLAY_FILE=boards/native_sim_hl7812.overlay
+      - FILE_SUFFIX=hl7812
     extra_configs:
       - CONFIG_HL78XX_GNSS=y
       - CONFIG_HL78XX_GNSS_SOURCE_LOC=y
@@ -291,7 +289,7 @@ tests:
       - hl78xx
       - gnss
     extra_args:
-      - DTC_OVERLAY_FILE=boards/native_sim_hl7812.overlay
+      - FILE_SUFFIX=hl7812
     extra_configs:
       - CONFIG_HL78XX_GNSS=y
       - CONFIG_HL78XX_GNSS_SOURCE_NMEA=y
@@ -300,7 +298,7 @@ tests:
 
   drivers.modem.hl78xx.compile.hl7812.autobaud:
     extra_args:
-      - DTC_OVERLAY_FILE=boards/native_sim_hl7812.overlay
+      - FILE_SUFFIX=hl7812
     extra_configs:
       - CONFIG_MODEM_HL78XX_AUTO_BAUDRATE=y
       - CONFIG_MODEM_HL78XX_TARGET_BAUDRATE_3000000=y
@@ -312,7 +310,7 @@ tests:
       - hl78xx
       - socket
     extra_args:
-      - DTC_OVERLAY_FILE=boards/native_sim_hl7812.overlay
+      - FILE_SUFFIX=hl7812
     extra_configs:
       - CONFIG_MODEM_HL78XX_ADVANCED_SOCKET_CONFIG=y
       - CONFIG_MODEM_HL78XX_SOCKET_RESTORE_ON_BOOT=y
@@ -321,40 +319,40 @@ tests:
 
   drivers.modem.hl78xx.compile.hl7812.apn.kconfig:
     extra_args:
-      - DTC_OVERLAY_FILE=boards/native_sim_hl7812.overlay
+      - FILE_SUFFIX=hl7812
     extra_configs:
       - CONFIG_MODEM_HL78XX_APN_SOURCE_KCONFIG=y
       - CONFIG_MODEM_HL78XX_APN="internet"
 
   drivers.modem.hl78xx.compile.hl7812.apn.iccid:
     extra_args:
-      - DTC_OVERLAY_FILE=boards/native_sim_hl7812.overlay
+      - FILE_SUFFIX=hl7812
     extra_configs:
       - CONFIG_MODEM_HL78XX_APN_SOURCE_ICCID=y
 
   drivers.modem.hl78xx.compile.hl7812.apn.imsi:
     extra_args:
-      - DTC_OVERLAY_FILE=boards/native_sim_hl7812.overlay
+      - FILE_SUFFIX=hl7812
     extra_configs:
       - CONFIG_MODEM_HL78XX_APN_SOURCE_IMSI=y
 
   drivers.modem.hl78xx.compile.hl7812.rat.nb1:
     extra_args:
-      - DTC_OVERLAY_FILE=boards/native_sim_hl7812.overlay
+      - FILE_SUFFIX=hl7812
     extra_configs:
       - CONFIG_MODEM_HL78XX_AUTORAT=n
       - CONFIG_MODEM_HL78XX_RAT_NB1=y
 
   drivers.modem.hl78xx.compile.hl7812.rat.gsm:
     extra_args:
-      - DTC_OVERLAY_FILE=boards/native_sim_hl7812.overlay
+      - FILE_SUFFIX=hl7812
     extra_configs:
       - CONFIG_MODEM_HL78XX_AUTORAT=n
       - CONFIG_MODEM_HL78XX_RAT_GSM=y
 
   drivers.modem.hl78xx.compile.hl7812.rat.nbntn:
     extra_args:
-      - DTC_OVERLAY_FILE=boards/native_sim_hl7812.overlay
+      - FILE_SUFFIX=hl7812
     extra_configs:
       - CONFIG_MODEM_HL78XX_12_FW_R6=y
       - CONFIG_MODEM_HL78XX_AUTORAT=n
@@ -362,7 +360,7 @@ tests:
 
   drivers.modem.hl78xx.compile.hl7812.rat.nbntn.manual_position:
     extra_args:
-      - DTC_OVERLAY_FILE=boards/native_sim_hl7812.overlay
+      - FILE_SUFFIX=hl7812
     extra_configs:
       - CONFIG_MODEM_HL78XX_12_FW_R6=y
       - CONFIG_MODEM_HL78XX_AUTORAT=n
@@ -374,13 +372,13 @@ tests:
 
   drivers.modem.hl78xx.compile.hl7812.network_reg_reports:
     extra_args:
-      - DTC_OVERLAY_FILE=boards/native_sim_hl7812.overlay
+      - FILE_SUFFIX=hl7812
     extra_configs:
       - CONFIG_MODEM_HL78XX_ENABLE_NETWORK_STATUS_URC_REPORT_WITH_LOCATION_AND_CAUSE=y
 
   drivers.modem.hl78xx.compile.hl7812.airvantage:
     extra_args:
-      - DTC_OVERLAY_FILE=boards/native_sim_hl7812.overlay
+      - FILE_SUFFIX=hl7812
     extra_configs:
       - CONFIG_MODEM_HL78XX_AIRVANTAGE=y
       - CONFIG_MODEM_HL78XX_AIRVANTAGE_USER_AGREEMENT=y
