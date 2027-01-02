@@ -10,4 +10,6 @@ config SOC_SERIES_SAME51
 	select CPU_CORTEX_M_HAS_DWT
 	select CPU_HAS_ARM_MPU
 	select CPU_HAS_FPU
+	select CPU_HAS_ICACHE
 	select SOC_RESET_HOOK
+	select SOC_EARLY_INIT_HOOK
