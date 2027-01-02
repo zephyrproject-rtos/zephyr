@@ -1,0 +1,6 @@
+tests:
+  subsys.tracing.ram_backend.circular:
+    tags: tracing
+    integration_platforms:
+      - qemu_x86
+      - qemu_riscv32

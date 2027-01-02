@@ -575,20 +575,75 @@ the tracing data::
 The resulting CTF output can be visualized using babeltrace or TraceCompass
 by pointing the tool to the ``data`` directory with the metadata and trace files.
 
+.. _tracing_ram_backend:
+
 Using RAM backend
 =================
 
-For devices that do not have available I/O for tracing such as USB or UART but have
-enough RAM to collect trace data, the ram backend can be enabled with configuration
-:kconfig:option:`CONFIG_TRACING_BACKEND_RAM`.
-Adjust :kconfig:option:`CONFIG_RAM_TRACING_BUFFER_SIZE` to be able to record enough traces for your needs.
-Then thanks to a runtime debugger such as gdb this buffer can be fetched from the target
-to an host computer::
+For devices without tracing I/O such as USB or UART, the RAM backend stores tracing data in
+``ram_tracing`` for retrieval with a debugger. Enable it with
+:kconfig:option:`CONFIG_TRACING_BACKEND_RAM` and set
+:kconfig:option:`CONFIG_RAM_TRACING_BUFFER_SIZE` for the required capture duration.
 
-    (gdb) dump binary memory data/channel0_0 <ram_tracing_start> <ram_tracing_end>
+The backend supports two capture modes:
 
-The resulting channel0_0 file have to be placed in a directory with the ``metadata``
-file like the other backend.
+* :kconfig:option:`CONFIG_TRACING_BACKEND_RAM_MODE_LINEAR` appends CTF data until the buffer is
+  full, then discards subsequent data. This is the default mode.
+* :kconfig:option:`CONFIG_TRACING_BACKEND_RAM_MODE_CIRCULAR` evicts the oldest complete records
+  when space is needed, retaining the most recent tracing data. This mode requires
+  :kconfig:option:`CONFIG_TRACING_SYNC`.
+
+The :zephyr_file:`samples/subsys/tracing/ram_backend_profile` sample runs semaphore, mutex,
+and scheduler workloads to exercise both modes. Its ``ram_trace_capture_ready`` function provides
+a debugger breakpoint after tracing has completed.
+
+For linear mode, dump the data buffer directly to the CTF channel file::
+
+    (gdb) dump binary memory data/channel0_0 &ram_tracing \
+          ((char *)&ram_tracing) + sizeof(ram_tracing)
+
+Place ``channel0_0`` in a directory with the ``metadata`` file from
+``subsys/tracing/ctf/tsdl/metadata`` before opening it with babeltrace or TraceCompass.
+
+Circular RAM captures
+---------------------
+
+Circular mode adds a 2-byte little-endian payload length before each CTF record. A zero length
+is a padding marker when the next record wraps to offset zero. If fewer than two bytes remain at
+the physical end, those bytes are implicit padding.
+
+The debugger-visible ``ram_tracing_state`` structure describes the live data:
+
+* ``magic`` is ``0x31525452`` (``RTR1``). Host tools use it to validate the state dump and detect
+  the target byte order.
+* ``size`` is the size of ``ram_tracing``.
+* ``head`` is the offset where the next record will be written.
+* ``tail`` is the offset of the oldest live record.
+* ``used`` includes live record framing and physical-end padding.
+* ``wrapped`` is set after the write position has wrapped to offset zero.
+
+Dump the buffer and inspect or save its state with GDB::
+
+    (gdb) dump binary memory ram_tracing.bin &ram_tracing \
+          ((char *)&ram_tracing) + sizeof(ram_tracing)
+    (gdb) print ram_tracing_state
+    (gdb) dump binary memory ram_tracing_state.bin &ram_tracing_state \
+          ((char *)&ram_tracing_state) + sizeof(ram_tracing_state)
+
+Pass both dumps to one of the CTF host tools. They validate ``magic``, detect the target byte order,
+remove the circular framing, and process records in chronological order::
+
+    ./scripts/tracing/parse_ctf.py -t ram_tracing.bin \
+        --ram-state ram_tracing_state.bin
+
+    ./scripts/tracing/trace_viewer.py ram_tracing.bin \
+        --ram-state ram_tracing_state.bin
+
+    ./scripts/tracing/ctf2perfetto.py ram_tracing.bin \
+        --ram-state ram_tracing_state.bin -o trace.json
+
+Use ``--metadata`` to select the metadata produced by the build when the tools cannot locate it
+automatically.
 
 Future LTTng Inspiration
 ************************
