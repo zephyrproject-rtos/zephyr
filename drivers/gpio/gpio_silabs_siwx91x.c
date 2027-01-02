@@ -462,8 +462,6 @@ static DEVICE_API(gpio, gpio_siwx91x_api) = {
 		    gpio_siwx91x_isr, DEVICE_DT_GET(node_id), 0);                                  \
 	irq_enable(DT_IRQ_BY_IDX(node_id, idx, irq));
 
-static DEVICE_API(gpio, gpio_siwx91x_common_api) = {};
-
 #define GPIO_CONTROLLER_INIT(idx)                                                                  \
 	const struct device *ports_##idx[DT_INST_CHILD_NUM(idx)];                                  \
 	static const struct gpio_siwx91x_common_config gpio_siwx91x_config##idx = {                \
@@ -493,8 +491,7 @@ static DEVICE_API(gpio, gpio_siwx91x_common_api) = {};
 	PM_DEVICE_DT_INST_DEFINE(idx, gpio_siwx91x_pm_action);                                     \
 	DEVICE_DT_INST_DEFINE(idx, gpio_siwx91x_init_controller_##idx, PM_DEVICE_DT_INST_GET(idx), \
 			      &gpio_siwx91x_data##idx, &gpio_siwx91x_config##idx, PRE_KERNEL_1,    \
-			      CONFIG_GPIO_SILABS_SIWX91X_COMMON_INIT_PRIORITY,                     \
-			      &gpio_siwx91x_common_api);
+			      CONFIG_GPIO_SILABS_SIWX91X_COMMON_INIT_PRIORITY, NULL);
 
 DT_INST_FOREACH_STATUS_OKAY(GPIO_CONTROLLER_INIT)
 

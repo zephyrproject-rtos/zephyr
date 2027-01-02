@@ -3,6 +3,8 @@
 
 # Common fields for GPIO controllers
 
+class: gpio
+
 properties:
   "gpio-controller":
     type: boolean

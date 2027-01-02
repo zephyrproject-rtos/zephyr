@@ -6,3 +6,5 @@ description: Properties for fake deferred driver.
 compatible: "fakedeferdriver"
 
 include: base.yaml
+
+class: gpio
