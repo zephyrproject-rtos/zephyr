@@ -4,6 +4,8 @@ find_program(GEN_KOBJECT_LIST NAMES gen_kobject_list gen_kobject_list.py PATHS $
 message(STATUS "Found gen_kobject_list: ${GEN_KOBJECT_LIST}")
 if(GEN_KOBJECT_LIST MATCHES "\.py$")
   set(GEN_KOBJECT_LIST_INTERPRETER ${PYTHON_EXECUTABLE})
+  # Number of processes the script analyzes the DWARF compile units with
+  set(GEN_KOBJECT_LIST_JOBS_ARG --jobs 4)
 endif()
 
 # Invokes gen_kobject_list.py with the given SCRIPT_ARGS, creating a TARGET that depends on the
@@ -46,6 +48,7 @@ function(gen_kobject_list_gperf)
     SCRIPT_ARGS
       --kernel $<TARGET_FILE:${arg_KERNEL_TARGET}>
       --gperf-output ${arg_OUTPUT}
+      ${GEN_KOBJECT_LIST_JOBS_ARG}
     INCLUDES ${arg_INCLUDES}
     DEPENDS
       ${arg_DEPENDS}
