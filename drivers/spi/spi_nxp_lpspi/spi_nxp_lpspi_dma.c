@@ -434,6 +434,44 @@ static bool lpspi_rx_bufs_on(const struct spi_buf_set *rx_bufs)
 	return false;
 }
 
+/* Setting up the DMA takes longer than a few bytes take on the bus: those are for the CPU. */
+static bool lpspi_is_short_write(const struct device *dev, const struct spi_config *spi_cfg,
+				 const struct spi_buf_set *tx_bufs)
+{
+	const struct lpspi_config *config = dev->config;
+	size_t len = 0;
+
+	if (tx_bufs == NULL || SPI_WORD_SIZE_GET(spi_cfg->operation) != BITS_PER_BYTE) {
+		return false;
+	}
+
+	for (size_t i = 0; i < tx_bufs->count; i++) {
+		len += tx_bufs->buffers[i].len;
+	}
+
+	/* The two TCR writes take a FIFO entry each */
+	return len > 0 && len + 2 <= config->tx_fifo_size &&
+	       (uint64_t)len * BITS_PER_BYTE * USEC_PER_SEC <=
+		       (uint64_t)spi_cfg->frequency * CONFIG_SPI_NXP_LPSPI_DMA_SHORT_WRITE_US;
+}
+
+static int lpspi_short_write(const struct device *dev, const struct spi_buf_set *tx_bufs)
+{
+	LPSPI_Type *base = (LPSPI_Type *)DEVICE_MMIO_NAMED_GET(dev, reg_base);
+
+	for (size_t i = 0; i < tx_bufs->count; i++) {
+		const uint8_t *buf = tx_bufs->buffers[i].buf;
+
+		for (size_t k = 0; k < tx_bufs->buffers[i].len; k++) {
+			base->TDR = buf != NULL ? buf[k] : 0U;
+		}
+	}
+
+	spi_mcux_issue_TCR(dev);
+
+	return lpspi_wait_transfer_complete(dev);
+}
+
 static int transceive_dma(const struct device *dev, const struct spi_config *spi_cfg,
 			  const struct spi_buf_set *tx_bufs, const struct spi_buf_set *rx_bufs,
 			  bool asynchronous, spi_callback_t cb, void *userdata)
@@ -475,6 +513,14 @@ static int transceive_dma(const struct device *dev, const struct spi_config *spi
 			tcr |= LPSPI_TCR_RXMSK_MASK;
 		}
 		base->TCR = tcr;
+	}
+
+	if (dma_data->rx_masked && rx_bufs == NULL && !asynchronous &&
+	    lpspi_is_short_write(dev, spi_cfg, tx_bufs)) {
+		spi_context_cs_control(ctx, true);
+		ret = lpspi_short_write(dev, tx_bufs);
+		spi_context_cs_control(ctx, false);
+		goto out;
 	}
 
 	/* Please set both watermarks as 0 because there are some synchronize requirements
