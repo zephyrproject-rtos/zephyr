@@ -120,8 +120,17 @@ halts the system with :c:func:`k_fatal_halt()`.
 Applications are free to implement their own error handling policy by
 overriding the implementation of :c:func:`k_sys_fatal_error_handler()`.
 If the implementation returns, the faulting thread will be aborted and
-the system will otherwise continue to function. See the documentation for
-this function for additional details and constraints.
+the system will otherwise continue to function. A kernel panic and a fatal
+error in interrupt context are not recoverable: if the implementation returns
+for either of them, the kernel halts the system. A spurious interrupt
+(``K_ERR_SPURIOUS_IRQ``) is always handled as an error in interrupt context.
+Other errors in interrupt context are only identified on architectures that
+select :kconfig:option:`CONFIG_ARCH_HAS_NESTED_EXCEPTION_DETECTION`, and only
+when the architecture reports them with an exception frame. A stack check
+failure (``K_ERR_STACK_CHK_FAIL``) with :kconfig:option:`CONFIG_STACK_SENTINEL`
+enabled is the exception: the sentinel is checked on behalf of the current
+thread when an interrupt exits, so that thread is aborted. See the
+documentation for this function for additional details and constraints.
 
 API Reference
 *************
