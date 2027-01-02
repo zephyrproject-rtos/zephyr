@@ -131,11 +131,9 @@ INTC_PLIC_STATIC_INLINE uint32_t local_irq_to_reg_offset(uint32_t local_irq)
 	return local_irq_to_reg_index(local_irq) * sizeof(uint32_t);
 }
 
-static inline uint32_t get_plic_enabled_size(const struct device *dev)
+INTC_PLIC_STATIC_INLINE uint32_t plic_enable_reg_count(uint32_t nr_irqs)
 {
-	const struct plic_config *config = dev->config;
-
-	return local_irq_to_reg_index(config->nr_irqs) + 1;
+	return DIV_ROUND_UP(nr_irqs, PLIC_REG_SIZE);
 }
 
 static ALWAYS_INLINE uint32_t get_hart_context(const struct device *dev, uint32_t hartid)
@@ -674,6 +672,7 @@ static int plic_init(const struct device *dev)
 
 	const struct plic_config *config = dev->config;
 	mem_addr_t en_addr, thres_prio_addr;
+	const uint32_t enable_regs = plic_enable_reg_count(config->nr_irqs);
 #if !defined(CONFIG_PLIC_WARM_BOOT)
 	mem_addr_t prio_addr = config->prio;
 #endif
@@ -684,7 +683,7 @@ static int plic_init(const struct device *dev)
 		thres_prio_addr = get_threshold_priority_addr(dev, cpu_num);
 
 		/* Ensure that all interrupts are disabled initially */
-		for (uint32_t i = 0; i < get_plic_enabled_size(dev); i++) {
+		for (uint32_t i = 0U; i < enable_regs; i++) {
 			sys_write32(0U, en_addr + (i * sizeof(uint32_t)));
 		}
 
