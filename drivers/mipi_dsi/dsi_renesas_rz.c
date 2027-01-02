@@ -381,7 +381,7 @@ BUILD_ASSERT(IS_EMPTY(LCD_TIMINGS_NODE) == false,
 		.fsp_cfg = &g_mipi_dsi##id##_cfg,                                                  \
 	};                                                                                         \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(id, &mipi_dsi_renesas_rz_init, NULL, &rz_data_##id, &rz_config_##id, \
+	DEVICE_DT_INST_DEFINE(id, mipi_dsi_renesas_rz_init, NULL, &rz_data_##id, &rz_config_##id,  \
 			      POST_KERNEL, CONFIG_MIPI_DSI_INIT_PRIORITY, &mipi_dsi_api);
 
 DT_INST_FOREACH_STATUS_OKAY(RENESAS_MIPI_DSI_DEVICE)

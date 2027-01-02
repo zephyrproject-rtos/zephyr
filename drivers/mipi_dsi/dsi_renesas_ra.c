@@ -404,7 +404,7 @@ static int mipi_dsi_renesas_ra_init(const struct device *dev)
 			},                                                                         \
 	};                                                                                         \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(id, &mipi_dsi_renesas_ra_init, NULL, &ra_data_##id, &ra_config_##id, \
+	DEVICE_DT_INST_DEFINE(id, mipi_dsi_renesas_ra_init, NULL, &ra_data_##id, &ra_config_##id,  \
 			      POST_KERNEL, CONFIG_MIPI_DSI_INIT_PRIORITY, &mipi_dsi_api);
 
 DT_INST_FOREACH_STATUS_OKAY(RENESAS_MIPI_DSI_DEVICE)

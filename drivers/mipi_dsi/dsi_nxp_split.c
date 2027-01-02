@@ -434,7 +434,7 @@ static int nxp_mipi_dsi_init(const struct device *dev)
 											\
 	static struct nxp_mipi_dsi_data mipi_dsi_data_##id;				\
 	DEVICE_DT_INST_DEFINE(id,							\
-			    &nxp_mipi_dsi_init,						\
+			    nxp_mipi_dsi_init,						\
 			    NULL,							\
 			    &mipi_dsi_data_##id,					\
 			    &mipi_dsi_config_##id,					\
