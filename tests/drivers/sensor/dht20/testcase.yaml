@@ -1,0 +1,9 @@
+tests:
+  drivers.sensor.dht20.init:
+    tags:
+      - drivers
+      - sensor
+    platform_allow:
+      - native_sim/native
+    integration_platforms:
+      - native_sim/native
