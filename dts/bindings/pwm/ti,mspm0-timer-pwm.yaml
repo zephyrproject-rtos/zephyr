@@ -66,6 +66,21 @@ properties:
     description: |
       Time period in TIMCLK cycle for Capture mode or PWM output.
 
+  ti,deadband-rise:
+    type: int
+    description: |
+      TIMA only. Rising edge delay in TIMCLK cycles, 0 to 4095. When this or
+      ti,deadband-fall is set every output channel of the instance is
+      routed through the dead band generator, which makes the complementary
+      output (the CCPxN pin in pinctrl) switch with a delay from the
+      main output.
+
+  ti,deadband-fall:
+    type: int
+    description: |
+      TIMA only. Falling edge delay in TIMCLK cycles, 0 to 4095. See
+      ti,deadband-rise.
+
 pwm-cells:
   - channel
   - period

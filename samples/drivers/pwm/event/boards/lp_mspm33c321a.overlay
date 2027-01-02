@@ -1,0 +1,29 @@
+/*
+ * Copyright (c) 2026 Texas Instruments Incorporated
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * TIMA0_0 CCP0 on PA8. The output changes between 50 % duty and idle every
+ * 5 periods.
+ */
+
+/ {
+	aliases {
+		pwm-0 = &pwma0_0;
+	};
+};
+
+&tima0_0 {
+	status = "okay";
+};
+
+&pwma0_0 {
+	pinctrl-0 = <&tima0_0_ccp0_pa8>;
+	pinctrl-names = "default";
+	ti,cc-index = <0>;
+	ti,pwm-mode = "EDGE_ALIGN";
+	ti,period = <1000>;
+	status = "okay";
+};

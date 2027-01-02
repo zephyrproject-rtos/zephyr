@@ -13,7 +13,7 @@ description: |
 
 compatible: "ti,mspm0-timer-counter"
 
-include: base.yaml
+include: [base.yaml, pinctrl-device.yaml]
 
 properties:
   resolution:
@@ -25,4 +25,8 @@ properties:
   channels:
     type: int
     required: true
-    description: Number of alarm channels available on this timer instance.
+    description: Number of capture/compare channels available on this timer instance.
+
+counter-capture-cells:
+  - channel
+  - flags

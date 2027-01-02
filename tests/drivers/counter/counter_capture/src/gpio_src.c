@@ -35,7 +35,7 @@ int trigger_src_setup(size_t idx)
 		return -ENODEV;
 	}
 
-	return gpio_pin_configure_dt(&capture_tester_gpios[idx], GPIO_OUTPUT_LOW);
+	return gpio_pin_configure_dt(&capture_tester_gpios[idx], GPIO_OUTPUT_LOW | GPIO_INPUT);
 }
 
 int trigger_src_get(size_t idx)

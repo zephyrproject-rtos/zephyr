@@ -12,6 +12,8 @@ tests:
     timeout: 600
     platform_exclude:
       - frdm_mcxw71
+      - lp_mspm0l2228
+      - lp_mspm33c321a
   # Platforms whose capture input can only be driven through an external wire
   # between two header pins. The pins are documented in the board overlay.
   drivers.counter.capture.wire_loopback:
@@ -23,6 +25,8 @@ tests:
     filter: dt_compat_enabled("test-counter-capture")
     platform_allow:
       - frdm_mcxw71
+      - lp_mspm0l2228
+      - lp_mspm33c321a
     min_ram: 16
     timeout: 600
     harness_config:
