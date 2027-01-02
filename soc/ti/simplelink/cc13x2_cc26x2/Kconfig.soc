@@ -39,6 +39,13 @@ config SOC_CC2652R
 	help
 	  CC2652R
 
+config SOC_CC2652RB
+	bool
+	select SOC_SERIES_CC13X2_CC26X2
+	select CC13X2_CC26X2_HF_CLOCK_HPOSC
+	help
+	  CC2652RB
+
 config SOC_SERIES
 	default "cc13x2_cc26x2" if SOC_SERIES_CC13X2_CC26X2
 
@@ -48,3 +55,4 @@ config SOC
 	default "cc1352r" if SOC_CC1352R
 	default "cc2652p" if SOC_CC2652P
 	default "cc2652r" if SOC_CC2652R
+	default "cc2652rb" if SOC_CC2652RB

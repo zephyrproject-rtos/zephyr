@@ -22,6 +22,11 @@
 #define SET_CCFG_BL_CONFIG_BL_ENABLE 0x00
 #endif /* CONFIG_CC13X2_CC26X2_BOOTLOADER_BACKDOOR_ENABLE */
 
+#if defined(CONFIG_CC13X2_CC26X2_HF_CLOCK_HPOSC)
+#define SET_CCFG_MODE_CONF_XOSC_FREQ    0x1
+#define SET_CCFG_MODE_CONF_XOSC_CAP_MOD 0x1
+#endif
+
 #if defined(CONFIG_SOC_CC1352P) || defined(CONFIG_SOC_CC2652P)
 /* Workaround required to be able to establish links between P and R devices,
  * see SimpleLink(TM) cc13xx_cc26xx SDK 6.20+ Release Notes, Known Issues:
