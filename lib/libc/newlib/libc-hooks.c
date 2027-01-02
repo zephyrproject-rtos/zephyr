@@ -105,16 +105,16 @@ int _getpid(void);
 		#define HEAP_BASE		USED_RAM_END_ADDR
 	#endif
 
-	/* End of the malloc arena is the end of physical memory */
-	#if defined(CONFIG_XTENSA)
-		/* TODO: Why is xtensa a special case? */
+	/* End of the malloc arena is the end of physical memory or the heap_sentry */
+	#if defined(CONFIG_XTENSA) || defined(CONFIG_LIBC_HEAP_SENTRY)
+		/* TODO: Make xtensa socs select CONFIG_LIBC_HEAP_SENTRY and remove xtensa case */
 		extern char _heap_sentry[];
 		#define MAX_HEAP_SIZE	(POINTER_TO_UINT(&_heap_sentry) - \
 					 HEAP_BASE)
 	#else
 		#define MAX_HEAP_SIZE	(DT_CHOSEN_SRAM_SIZE - (HEAP_BASE - \
 					 DT_CHOSEN_SRAM_ADDR))
-	#endif /* CONFIG_XTENSA */
+	#endif /* CONFIG_XTENSA || CONFIG_LIBC_HEAP_SENTRY */
 #endif
 
 static int malloc_prepare(void)

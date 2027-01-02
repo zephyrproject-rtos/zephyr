@@ -142,3 +142,10 @@ config ERRNO_IN_TLS
 	help
 	  Use thread local storage to store errno instead of storing it in
 	  the kernel thread struct. This avoids a syscall if userspace is enabled.
+
+config LIBC_HEAP_SENTRY
+	bool
+	help
+	  Hidden option selected when the linker script provides _heap_sentry,
+	  the end address of the RAM usable by the libc heap. Otherwise, the
+	  heap can extend to the end of the zephyr,sram node.
