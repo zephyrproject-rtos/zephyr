@@ -17,6 +17,9 @@
 #include <zephyr/sys/util.h>
 #include <zephyr/sys/sys_io.h>
 #include <soc.h>
+#include <zephyr/pm/device.h>
+#include <zephyr/pm/device_runtime.h>
+#include <zephyr/pm/policy.h>
 
 #include "i2c-priv.h"
 
@@ -384,6 +387,47 @@ static inline uint8_t i2c_receive_controller_data(mm_reg_t base)
 	return (uint8_t)(sys_read32(base + I2C_REG_CRXDATA) & I2C_CRXDATA_VALUE_MASK);
 }
 
+#if defined(CONFIG_PM_DEVICE)
+static int i2c_mspm0_pm_action(const struct device *dev, enum pm_device_action action)
+{
+	int err;
+	const struct i2c_mspm0_config *config = dev->config;
+	const mm_reg_t base = config->base;
+	i2c_clock_config_t clock_config = config->clock_config;
+
+	switch (action) {
+	case PM_DEVICE_ACTION_RESUME:
+		/* Set pins to active state */
+		err = pinctrl_apply_state(config->pinctrl, PINCTRL_STATE_DEFAULT);
+		if (err < 0) {
+			return err;
+		}
+
+		/* Restore the parent clock selection. */
+		i2c_set_clock_config(base, &clock_config);
+
+		break;
+
+	case PM_DEVICE_ACTION_SUSPEND:
+		/* Move pins to sleep state */
+		err = pinctrl_apply_state(config->pinctrl, PINCTRL_STATE_SLEEP);
+		if ((err < 0) && (err != -ENOENT)) {
+			return err;
+		}
+
+		/* Unselect all parent clocks to gate the peripheral clock. */
+		clock_config.clock_sel = 0;
+		i2c_set_clock_config(base, &clock_config);
+
+		break;
+	default:
+		return -ENOTSUP;
+	}
+
+	return 0;
+}
+#endif
+
 /* Multi-byte FIFO operations */
 static uint16_t i2c_fill_controller_tx_fifo(mm_reg_t base, const uint8_t *buffer, uint16_t count)
 {
@@ -643,6 +687,11 @@ static int i2c_mspm0_configure(const struct device *dev, uint32_t dev_config)
 		return -ENODEV;
 	}
 
+	ret = pm_device_runtime_get(dev);
+	if (ret < 0) {
+		return ret;
+	}
+
 	k_sem_take(&data->i2c_lock, K_FOREVER);
 
 	/* Config I2C speed */
@@ -714,6 +763,7 @@ static int i2c_mspm0_configure(const struct device *dev, uint32_t dev_config)
 
 sem_give:
 	k_sem_give(&data->i2c_lock);
+	pm_device_runtime_put(dev);
 	return ret;
 }
 
@@ -758,7 +808,16 @@ static int i2c_mspm0_init(const struct device *dev)
 	/* Enable interrupts */
 	config->irq_config_func(dev);
 
+#ifdef CONFIG_PM_DEVICE
+	ret = i2c_mspm0_pm_action(dev, PM_DEVICE_ACTION_SUSPEND);
+	if (ret < 0) {
+		return ret;
+	}
+
+	return pm_device_driver_init(dev, i2c_mspm0_pm_action);
+#else
 	return 0;
+#endif
 }
 
 static int i2c_mspm0_get_config(const struct device *dev, uint32_t *dev_config)
@@ -856,7 +915,13 @@ static int i2c_mspm0_transfer(const struct device *dev, struct i2c_msg *msgs, ui
 	uint32_t dev_config;
 	int ret;
 
+	ret = pm_device_runtime_get(dev);
+	if (ret < 0) {
+		return ret;
+	}
+
 	k_sem_take(&data->i2c_lock, K_FOREVER);
+	pm_policy_device_power_lock_get(dev);
 
 	data->msgs = msgs;
 	data->num_msgs = num_msgs;
@@ -893,7 +958,10 @@ static int i2c_mspm0_transfer(const struct device *dev, struct i2c_msg *msgs, ui
 		i2c_mspm0_configure(dev, dev_config);
 	}
 
+	pm_policy_device_power_lock_put(dev);
 	k_sem_give(&data->i2c_lock);
+
+	pm_device_runtime_put(dev);
 	return ret;
 }
 
@@ -903,13 +971,23 @@ static int i2c_mspm0_target_register(const struct device *dev, struct i2c_target
 	const struct i2c_mspm0_config *config = dev->config;
 	struct i2c_mspm0_data *data = dev->data;
 	const mm_reg_t base = config->base;
+	int ret;
+
+	k_sem_take(&data->i2c_lock, K_FOREVER);
 
 	/* Device is already registered as target */
 	if (data->is_target || data->target_config == cfg) {
+		k_sem_give(&data->i2c_lock);
 		return -EBUSY;
 	}
 
-	k_sem_take(&data->i2c_lock, K_FOREVER);
+	ret = pm_device_runtime_get(dev);
+	if (ret < 0) {
+		k_sem_give(&data->i2c_lock);
+		return ret;
+	}
+
+	pm_policy_device_power_lock_get(dev);
 
 	data->target_config = cfg;
 	data->target_callbacks = cfg->callbacks;
@@ -947,11 +1025,12 @@ static int i2c_mspm0_target_unregister(const struct device *dev, struct i2c_targ
 	struct i2c_mspm0_data *data = dev->data;
 	const mm_reg_t base = config->base;
 
+	k_sem_take(&data->i2c_lock, K_FOREVER);
+
 	if (data->is_target == false) {
+		k_sem_give(&data->i2c_lock);
 		return 0;
 	}
-
-	k_sem_take(&data->i2c_lock, K_FOREVER);
 
 	data->target_config = NULL;
 	data->is_target = false;
@@ -959,7 +1038,11 @@ static int i2c_mspm0_target_unregister(const struct device *dev, struct i2c_targ
 	i2c_disable_target(base);
 	i2c_disable_interrupt(base, TI_MSPM0_TARGET_INTERRUPTS);
 
+	pm_policy_device_power_lock_put(dev);
 	k_sem_give(&data->i2c_lock);
+
+	pm_device_runtime_put(dev);
+
 	return 0;
 }
 
@@ -998,7 +1081,7 @@ static int i2c_mspm0_reset_target(const struct device *dev)
 	return 0;
 }
 
-static void i2c_mspm0_isr_target(const struct device *dev)
+static void i2c_mspm0_isr_target(const struct device *dev, uint32_t irq)
 {
 	const struct i2c_mspm0_config *config = dev->config;
 	struct i2c_mspm0_data *data = dev->data;
@@ -1007,7 +1090,7 @@ static void i2c_mspm0_isr_target(const struct device *dev)
 	uint8_t tx_byte;
 	uint8_t rx_byte;
 
-	switch (i2c_get_pending_interrupt(base)) {
+	switch (irq) {
 	case I2C_CPU_INT_IIDX_STAT_TSTARTFG:
 		data->state = I2C_MSPM0_TARGET_STARTED;
 		/* Flush TX FIFO to clear out any stale data */
@@ -1256,13 +1339,19 @@ static inline void i2c_mspm0_isr(const struct device *dev)
 		 * TIMEOUT_A is shared; when a controller transfer is active
 		 * treat it as a controller interrupt.
 		 */
-		uint32_t mis =
-			i2c_get_enabled_interrupt_status(base, TI_MSPM0_CONTROLLER_INTERRUPTS_ALL);
+		uint32_t mis = i2c_get_enabled_interrupt_status(
+			base, TI_MSPM0_CONTROLLER_INTERRUPTS_ALL | I2C_CPU_INT_IMASK_TSTART_SET);
 
-		if (mis != 0) {
+		if ((mis & TI_MSPM0_CONTROLLER_INTERRUPTS_ALL) != 0U) {
 			i2c_mspm0_isr_controller(dev);
+		} else if ((mis & I2C_CPU_INT_IMASK_TSTART_SET) != 0U) {
+			/* Wakeup latency can leave START and data pending together.
+			 * Handle START before IIDX selects and clears a data event.
+			 */
+			i2c_clear_interrupt_status(base, I2C_CPU_INT_IMASK_TSTART_SET);
+			i2c_mspm0_isr_target(dev, I2C_CPU_INT_IIDX_STAT_TSTARTFG);
 		} else {
-			i2c_mspm0_isr_target(dev);
+			i2c_mspm0_isr_target(dev, i2c_get_pending_interrupt(base));
 		}
 		return;
 	}
@@ -1319,8 +1408,9 @@ static DEVICE_API(i2c, i2c_mspm0_driver_api) = {
 			.divide_ratio = I2C_CLKDIV_RATIO_DIVIDE_BY_1,                              \
 		}};                                                                                \
 	static struct i2c_mspm0_data i2c_mspm0_data_##index;                                       \
-	I2C_DEVICE_DT_INST_DEFINE(index, i2c_mspm0_init, NULL, &i2c_mspm0_data_##index,            \
-				  &i2c_mspm0_cfg_##index, POST_KERNEL, CONFIG_I2C_INIT_PRIORITY,   \
-				  &i2c_mspm0_driver_api);
+	PM_DEVICE_DT_INST_DEFINE(index, i2c_mspm0_pm_action);                                      \
+	I2C_DEVICE_DT_INST_DEFINE(index, i2c_mspm0_init, PM_DEVICE_DT_INST_GET(index),             \
+				  &i2c_mspm0_data_##index, &i2c_mspm0_cfg_##index, POST_KERNEL,    \
+				  CONFIG_I2C_INIT_PRIORITY, &i2c_mspm0_driver_api);
 
 DT_INST_FOREACH_STATUS_OKAY(MSP_I2C_INIT_FN)
