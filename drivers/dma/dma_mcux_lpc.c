@@ -29,6 +29,7 @@ struct dma_mcux_lpc_config {
 	uint32_t otrig_base_address;
 	uint32_t itrig_base_address;
 	uint8_t num_of_channels;
+	uint8_t num_of_allocated_channels;
 	uint8_t num_of_otrigs;
 	void (*irq_config_func)(const struct device *dev);
 };
@@ -466,6 +467,11 @@ static int dma_mcux_lpc_configure(const struct device *dev, uint32_t channel,
 
 	/* If needed, allocate a slot to store dma channel data */
 	if (dma_data->channel_index[channel] == -1) {
+		if (dma_data->num_channels_used >= dev_config->num_of_allocated_channels) {
+			LOG_ERR("No free DMA channels available");
+			return -ENOMEM;
+		}
+
 		dma_data->channel_index[channel] = dma_data->num_channels_used;
 		dma_data->num_channels_used++;
 		/* Get the slot number that has the dma channel data */
@@ -727,11 +733,35 @@ static int dma_mcux_lpc_configure(const struct device *dev, uint32_t channel,
 	return 0;
 }
 
+/* -ENOENT identifies a valid hardware channel without an allocated slot. */
+static int dma_mcux_lpc_get_channel_index(const struct device *dev, uint32_t channel)
+{
+	const struct dma_mcux_lpc_config *config = dev->config;
+	struct dma_mcux_lpc_dma_data *dev_data = dev->data;
+	int8_t virtual_channel;
+
+	if (channel >= config->num_of_channels) {
+		return -EINVAL;
+	}
+
+	virtual_channel = dev_data->channel_index[channel];
+	if (virtual_channel < 0) {
+		return -ENOENT;
+	}
+
+	return virtual_channel;
+}
+
 static int dma_mcux_lpc_start(const struct device *dev, uint32_t channel)
 {
-	struct dma_mcux_lpc_dma_data *dev_data = dev->data;
-	int8_t virtual_channel = dev_data->channel_index[channel];
-	struct channel_data *data = DEV_CHANNEL_DATA(dev, virtual_channel);
+	int virtual_channel = dma_mcux_lpc_get_channel_index(dev, channel);
+	struct channel_data *data;
+
+	if (virtual_channel < 0) {
+		return -EINVAL;
+	}
+
+	data = DEV_CHANNEL_DATA(dev, virtual_channel);
 
 	LOG_DBG("START TRANSFER");
 	LOG_DBG("DMA CTRL 0x%x", DEV_BASE(dev)->CTRL);
@@ -742,9 +772,18 @@ static int dma_mcux_lpc_start(const struct device *dev, uint32_t channel)
 
 static int dma_mcux_lpc_stop(const struct device *dev, uint32_t channel)
 {
-	struct dma_mcux_lpc_dma_data *dev_data = dev->data;
-	int8_t virtual_channel = dev_data->channel_index[channel];
-	struct channel_data *data = DEV_CHANNEL_DATA(dev, virtual_channel);
+	int virtual_channel = dma_mcux_lpc_get_channel_index(dev, channel);
+	struct channel_data *data;
+
+	if (virtual_channel == -ENOENT) {
+		/* An unconfigured channel has no transfer to stop. */
+		return 0;
+	}
+	if (virtual_channel < 0) {
+		return -EINVAL;
+	}
+
+	data = DEV_CHANNEL_DATA(dev, virtual_channel);
 
 	if (!data->busy) {
 		return 0;
@@ -759,10 +798,15 @@ static int dma_mcux_lpc_stop(const struct device *dev, uint32_t channel)
 static int dma_mcux_lpc_reload(const struct device *dev, uint32_t channel,
 			       uint32_t src, uint32_t dst, size_t size)
 {
-	struct dma_mcux_lpc_dma_data *dev_data = dev->data;
-	int8_t virtual_channel = dev_data->channel_index[channel];
-	struct channel_data *data = DEV_CHANNEL_DATA(dev, virtual_channel);
+	int virtual_channel = dma_mcux_lpc_get_channel_index(dev, channel);
+	struct channel_data *data;
 	uint32_t xfer_config = 0U;
+
+	if (virtual_channel < 0) {
+		return -EINVAL;
+	}
+
+	data = DEV_CHANNEL_DATA(dev, virtual_channel);
 
 	/* DMA controller requires that the address be aligned to transfer size */
 	assert(src == ROUND_UP(src, data->width));
@@ -801,17 +845,16 @@ static int dma_mcux_lpc_reload(const struct device *dev, uint32_t channel,
 static int dma_mcux_lpc_get_status(const struct device *dev, uint32_t channel,
 				   struct dma_status *status)
 {
-	const struct dma_mcux_lpc_config *config = dev->config;
-	struct dma_mcux_lpc_dma_data *dev_data = dev->data;
-	int8_t virtual_channel = dev_data->channel_index[channel];
-	struct channel_data *data = DEV_CHANNEL_DATA(dev, virtual_channel);
+	int virtual_channel = dma_mcux_lpc_get_channel_index(dev, channel);
+	struct channel_data *data;
 
-	if (channel > config->num_of_channels) {
+	if (virtual_channel < 0) {
 		return -EINVAL;
 	}
 
-	/* If channel is actually busy or the virtual channel is just not set up */
-	if (data->busy && (virtual_channel != -1)) {
+	data = DEV_CHANNEL_DATA(dev, virtual_channel);
+
+	if (data->busy) {
 		status->busy = true;
 		status->pending_length = DMA_GetRemainingBytes(DEV_BASE(dev), channel);
 	} else {
@@ -887,6 +930,7 @@ static const struct dma_driver_api dma_mcux_lpc_api = {
 static const struct dma_mcux_lpc_config dma_##n##_config = {		\
 	.base = (DMA_Type *)DT_INST_REG_ADDR(n),			\
 	.num_of_channels = DT_INST_PROP(n, dma_channels),		\
+	.num_of_allocated_channels = DMA_MCUX_LPC_NUM_USED_CHANNELS(n),	\
 	.num_of_otrigs = DT_INST_PROP_OR(n, nxp_dma_num_of_otrigs, 0),			\
 	.otrig_base_address = DT_INST_PROP_OR(n, nxp_dma_otrig_base_address, 0x0),	\
 	.itrig_base_address = DT_INST_PROP_OR(n, nxp_dma_itrig_base_address, 0x0),	\
