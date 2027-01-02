@@ -28,6 +28,7 @@ FAKE_VOID_FUNC(show_lwm2m_observe, enum lwm2m_observe_event);
 
 static int next_event;
 static struct lwm2m_ctx ctx;
+static struct lwm2m_message timed_out_msg;
 
 bool expect_lwm2m_rd_client_event(uint8_t expected_val)
 {
@@ -257,10 +258,48 @@ ZTEST(lwm2m_rd_client, test_timeout_resume_registration)
 	zassert_true(expect_lwm2m_rd_client_event(LWM2M_RD_CLIENT_EVENT_REGISTRATION_COMPLETE),
 		     NULL);
 
-	zassert(lwm2m_rd_client_timeout(&ctx) == 0, "");
+	timed_out_msg.ctx = &ctx;
+	timed_out_msg.suspend_count = lwm2m_rd_client_suspend_count();
+	zassert(lwm2m_rd_client_timeout(&timed_out_msg) == 0, "");
 	zassert_true(expect_lwm2m_rd_client_event(LWM2M_RD_CLIENT_EVENT_REGISTRATION_COMPLETE),
 		     NULL);
 
+}
+
+ZTEST(lwm2m_rd_client, test_timeout_after_suspend_keeps_registration)
+{
+	(void)memset(&ctx, 0x0, sizeof(ctx));
+
+	lwm2m_rd_client_init();
+	test_lwm2m_engine_start_service();
+	wait_for_service(1);
+
+	coap_find_options_fake.custom_fake = coap_find_options_do_registration_reply_cb_ok;
+	zassert_true(lwm2m_rd_client_start(&ctx, "Test", 0, lwm2m_event_cb, lwm2m_observe_cb) == 0,
+		     NULL);
+	test_prepare_pending_message_cb(&message_reply_cb_default);
+	zassert_true(expect_lwm2m_rd_client_event(LWM2M_RD_CLIENT_EVENT_REGISTRATION_COMPLETE),
+		     NULL);
+
+	/* Made before the suspend */
+	timed_out_msg.ctx = &ctx;
+	timed_out_msg.suspend_count = lwm2m_rd_client_suspend_count();
+
+	zassert_true(lwm2m_rd_client_pause() == 0, NULL);
+	zassert_true(expect_lwm2m_rd_client_event(LWM2M_RD_CLIENT_EVENT_ENGINE_SUSPENDED), NULL);
+	zassert_true(lwm2m_rd_client_resume() == 0, NULL);
+	zassert_true(expect_lwm2m_rd_client_event(LWM2M_RD_CLIENT_EVENT_REG_UPDATE_COMPLETE), NULL);
+
+	zassert_equal(lwm2m_rd_client_timeout(&timed_out_msg), 0);
+	zassert_false(expect_lwm2m_rd_client_event(LWM2M_RD_CLIENT_EVENT_REGISTRATION_COMPLETE),
+		      NULL);
+	zassert_true(lwm2m_rd_client_is_registred(&ctx), NULL);
+
+	/* Made after the resume */
+	timed_out_msg.suspend_count = lwm2m_rd_client_suspend_count();
+	zassert_equal(lwm2m_rd_client_timeout(&timed_out_msg), 0);
+	zassert_true(expect_lwm2m_rd_client_event(LWM2M_RD_CLIENT_EVENT_REGISTRATION_COMPLETE),
+		     NULL);
 }
 
 ZTEST(lwm2m_rd_client, test_start_registration_timeout)
@@ -649,7 +688,8 @@ ZTEST(lwm2m_rd_client, test_no_context)
 	zassert_equal(lwm2m_rd_client_pause(), -EPERM);
 	zassert_equal(lwm2m_rd_client_resume(), -EPERM);
 	zassert_equal(lwm2m_rd_client_connection_resume(&ctx), -EPERM);
-	zassert_equal(lwm2m_rd_client_timeout(&ctx), -EPERM);
+	timed_out_msg.ctx = &ctx;
+	zassert_equal(lwm2m_rd_client_timeout(&timed_out_msg), -EPERM);
 }
 
 ZTEST(lwm2m_rd_client, test_engine_trigger_bootstrap)
