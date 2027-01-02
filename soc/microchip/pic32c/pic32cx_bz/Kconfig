@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Microchip Technology Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+if SOC_FAMILY_MICROCHIP_PIC32CX_BZ6
+
+config SOC_VENDOR_MICROCHIP_ENABLE_PMU_BUCK_MODE
+	bool "PMU Buck Mode support"
+
+rsource "Kconfig.image_header"
+rsource "Kconfig.system_config"
+
+rsource "*/Kconfig"
+
+endif # SOC_FAMILY_MICROCHIP_PIC32CX_BZ6

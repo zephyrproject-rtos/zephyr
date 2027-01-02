@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Microchip Technology Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+menuconfig SOC_VENDOR_MICROCHIP_IMAGE_HEADER
+	bool "PIC32CX-BZ image header settings"
+	depends on SOC_FAMILY_MICROCHIP_PIC32CX_BZ6
+	default y
+
+if SOC_VENDOR_MICROCHIP_IMAGE_HEADER
+
+config SOC_VENDOR_MICROCHIP_IMAGE_HEADER_MD_SEQ_NUM
+	hex "Metadata sequence number"
+	default 0xfffffffe
+
+config SOC_VENDOR_MICROCHIP_IMAGE_HEADER_AUTH_MTHD
+	int "Metadata authentication method"
+	range 0 0
+	default 0
+	help
+	  0: None
+
+config SOC_VENDOR_MICROCHIP_IMAGE_HEADER_FW_IMG_REV
+	hex "Firmware image revision"
+	default 0x01000000
+	help
+	  Sets the 32-bit firmware image revision stored in the image header.
+	  The value is stored in little-endian format.
+
+endif # SOC_VENDOR_MICROCHIP_IMAGE_HEADER
