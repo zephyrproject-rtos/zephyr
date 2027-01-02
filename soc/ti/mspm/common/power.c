@@ -10,39 +10,69 @@
 #include <zephyr/init.h>
 #include <zephyr/kernel.h>
 #include <zephyr/pm/pm.h>
-#include <zephyr/drivers/clock_control.h>
-#include <zephyr/drivers/clock_control/mspm0_clock_control.h>
-#include <zephyr/drivers/syscon.h>
 #include <zephyr/logging/log.h>
+#include <zephyr/sys/sys_io.h>
+#include <zephyr/sys/util.h>
 
 #include <soc_sysctl.h>
 
 LOG_MODULE_DECLARE(soc, CONFIG_SOC_LOG_LEVEL);
 
-static const struct device *const sysctl_dev = DEVICE_DT_GET(DT_NODELABEL(sysctl));
+#define MSPM_SYSCTL_ADDR DT_REG_ADDR(DT_NODELABEL(sysctl))
+
+#define PM_CLK_WAIT_RETRIES 1000U
+
+static inline void sysctl_update(uint32_t offset, uint32_t mask, uint32_t val)
+{
+	mm_reg_t addr = MSPM_SYSCTL_ADDR + offset;
+
+	sys_write32((sys_read32(addr) & ~mask) | (val & mask), addr);
+}
+
+static inline void sysctl_wait_clkstatus(uint32_t mask, uint32_t expect)
+{
+	mm_reg_t addr = MSPM_SYSCTL_ADDR + SYSCTL_CLKSTATUS_OFFSET;
+	uint32_t retries = PM_CLK_WAIT_RETRIES;
+
+	while (((sys_read32(addr) & mask) != expect) && (retries > 0U)) {
+		retries--;
+	}
+}
 
 #if !defined(CONFIG_SOC_SERIES_MSPM33C)
-static const struct device *const ckm_dev = DEVICE_DT_GET(DT_NODELABEL(ckm));
+#define MCLK_FROM_HSCLK DT_SAME_NODE(DT_CLOCKS_CTLR(DT_NODELABEL(mclk)), DT_NODELABEL(hsclk))
 
-static int mclk_set_source(enum mspm0_clock_source source)
+static inline void sysosc_enable(void)
 {
-	struct mspm0_sys_clock mclk = {.clk = MSPM0_CLOCK_MCLK};
-
-	return clock_control_configure(ckm_dev, (clock_control_subsys_t)&mclk, &source);
+	sysctl_update(SYSCTL_SYSOSCCFG_OFFSET, SYSCTL_SYSOSCCFG_DISABLE, 0);
 }
 
-static int sysosc_enable(void)
+static inline void sysosc_disable(void)
 {
-	struct mspm0_sys_clock sysosc = {.clk = MSPM0_CLOCK_SYSOSC};
-
-	return clock_control_on(ckm_dev, (clock_control_subsys_t)&sysosc);
+	sysctl_update(SYSCTL_SYSOSCCFG_OFFSET, SYSCTL_SYSOSCCFG_DISABLE, SYSCTL_SYSOSCCFG_DISABLE);
 }
 
-static int sysosc_disable(void)
+/* MCLK from LFCLK. SYSOSC must be left enabled or disabled by the caller. */
+static inline void mclk_to_lfclk(void)
 {
-	struct mspm0_sys_clock sysosc = {.clk = MSPM0_CLOCK_SYSOSC};
+	sysctl_update(SYSCTL_MCLKCFG_OFFSET, SYSCTL_MCLKCFG_USEHSCLK, 0);
+	sysctl_wait_clkstatus(SYSCTL_CLKSTATUS_HSCLKMUX, 0);
 
-	return clock_control_off(ckm_dev, (clock_control_subsys_t)&sysosc);
+	sysctl_update(SYSCTL_MCLKCFG_OFFSET, SYSCTL_MCLKCFG_USELFCLK, SYSCTL_MCLKCFG_USELFCLK);
+	sysctl_wait_clkstatus(SYSCTL_CLKSTATUS_CURMCLKSEL, SYSCTL_CLKSTATUS_CURMCLKSEL);
+}
+
+/* MCLK back to the boot time source. SYSOSC must already be enabled. */
+static inline void mclk_restore(void)
+{
+	sysctl_update(SYSCTL_MCLKCFG_OFFSET, SYSCTL_MCLKCFG_USELFCLK, 0);
+	sysctl_wait_clkstatus(SYSCTL_CLKSTATUS_CURMCLKSEL, 0);
+
+	if (MCLK_FROM_HSCLK) {
+		sysctl_update(SYSCTL_MCLKCFG_OFFSET, SYSCTL_MCLKCFG_USEHSCLK,
+			      SYSCTL_MCLKCFG_USEHSCLK);
+		sysctl_wait_clkstatus(SYSCTL_CLKSTATUS_HSCLKMUX, SYSCTL_CLKSTATUS_HSCLKMUX);
+	}
 }
 #endif /* !CONFIG_SOC_SERIES_MSPM33C */
 
@@ -72,20 +102,14 @@ static void set_mode_run(uint8_t state)
 	switch (state) {
 	case MSPM0_RUN_SLEEP0:
 		sysosc_enable();
-
-		/* restore based on boot time configuration */
-		if (DT_SAME_NODE(DT_CLOCKS_CTLR(DT_NODELABEL(mclk)), DT_NODELABEL(hsclk))) {
-			mclk_set_source(MSPM0_CLOCK_SRC_HSCLK);
-		} else {
-			mclk_set_source(MSPM0_CLOCK_SRC_SYSOSC);
-		}
+		mclk_restore();
 		break;
 	case MSPM0_RUN_SLEEP1:
 		sysosc_enable();
-		mclk_set_source(MSPM0_CLOCK_SRC_LFCLK);
+		mclk_to_lfclk();
 		break;
 	case MSPM0_RUN_SLEEP2:
-		mclk_set_source(MSPM0_CLOCK_SRC_LFCLK);
+		mclk_to_lfclk();
 		sysosc_disable();
 		break;
 	default:
@@ -98,7 +122,7 @@ static void set_mode_run(uint8_t state)
 
 static void set_mode_stop(uint8_t state)
 {
-	syscon_write_reg(sysctl_dev, SYSCTL_PMODECFG_OFFSET, SYSCTL_PMODECFG_DSLEEP_VAL_STOP);
+	sys_write32(SYSCTL_PMODECFG_DSLEEP_VAL_STOP, MSPM_SYSCTL_ADDR + SYSCTL_PMODECFG_OFFSET);
 	SCB->SCR |= SCB_SCR_SLEEPDEEP_Msk;
 
 #if defined(CONFIG_SOC_SERIES_MSPM33C)
@@ -107,18 +131,18 @@ static void set_mode_stop(uint8_t state)
 #else
 	switch (state) {
 	case MSPM0_STOP0:
-		syscon_update_bits(sysctl_dev, SYSCTL_SYSOSCCFG_OFFSET,
-				   SYSCTL_SYSOSCCFG_USE4MHZSTOP | SYSCTL_SYSOSCCFG_DISABLESTOP, 0);
+		sysctl_update(SYSCTL_SYSOSCCFG_OFFSET,
+			      SYSCTL_SYSOSCCFG_USE4MHZSTOP | SYSCTL_SYSOSCCFG_DISABLESTOP, 0);
 		break;
 	case MSPM0_STOP1:
-		syscon_update_bits(sysctl_dev, SYSCTL_SYSOSCCFG_OFFSET,
-				   SYSCTL_SYSOSCCFG_USE4MHZSTOP | SYSCTL_SYSOSCCFG_DISABLESTOP,
-				   SYSCTL_SYSOSCCFG_USE4MHZSTOP);
+		sysctl_update(SYSCTL_SYSOSCCFG_OFFSET,
+			      SYSCTL_SYSOSCCFG_USE4MHZSTOP | SYSCTL_SYSOSCCFG_DISABLESTOP,
+			      SYSCTL_SYSOSCCFG_USE4MHZSTOP);
 		break;
 	case MSPM0_STOP2:
-		syscon_update_bits(sysctl_dev, SYSCTL_SYSOSCCFG_OFFSET,
-				   SYSCTL_SYSOSCCFG_USE4MHZSTOP | SYSCTL_SYSOSCCFG_DISABLESTOP,
-				   SYSCTL_SYSOSCCFG_DISABLESTOP);
+		sysctl_update(SYSCTL_SYSOSCCFG_OFFSET,
+			      SYSCTL_SYSOSCCFG_USE4MHZSTOP | SYSCTL_SYSOSCCFG_DISABLESTOP,
+			      SYSCTL_SYSOSCCFG_DISABLESTOP);
 		break;
 	default:
 		return;
@@ -128,17 +152,16 @@ static void set_mode_stop(uint8_t state)
 
 static void set_mode_standby(uint8_t state)
 {
-	syscon_write_reg(sysctl_dev, SYSCTL_PMODECFG_OFFSET, SYSCTL_PMODECFG_DSLEEP_VAL_STANDBY);
+	sys_write32(SYSCTL_PMODECFG_DSLEEP_VAL_STANDBY, MSPM_SYSCTL_ADDR + SYSCTL_PMODECFG_OFFSET);
 	SCB->SCR |= SCB_SCR_SLEEPDEEP_Msk;
 
 	switch (state) {
 	case MSPM0_STANDBY0:
-		syscon_update_bits(sysctl_dev, SYSCTL_MCLKCFG_OFFSET, SYSCTL_MCLKCFG_STOPCLKSTBY,
-				   0);
+		sysctl_update(SYSCTL_MCLKCFG_OFFSET, SYSCTL_MCLKCFG_STOPCLKSTBY, 0);
 		break;
 	case MSPM0_STANDBY1:
-		syscon_update_bits(sysctl_dev, SYSCTL_MCLKCFG_OFFSET, SYSCTL_MCLKCFG_STOPCLKSTBY,
-				   SYSCTL_MCLKCFG_STOPCLKSTBY);
+		sysctl_update(SYSCTL_MCLKCFG_OFFSET, SYSCTL_MCLKCFG_STOPCLKSTBY,
+			      SYSCTL_MCLKCFG_STOPCLKSTBY);
 		break;
 	default:
 		return;
