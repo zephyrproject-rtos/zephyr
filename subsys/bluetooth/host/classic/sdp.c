@@ -575,7 +575,8 @@ static uint16_t parse_service_search_pattern(struct net_buf *buf, struct net_buf
 
 /* @brief Match service search pattern in the specific SDP record
  *
- * Match service search pattern in the specific SDP record
+ * The record matches if its attribute values contain every UUID in the pattern
+ * (Core 7.0 Vol 3 Part B, 2.5.2).
  *
  * @param buf Service search pattern
  * @param record SDP record to match against
@@ -598,6 +599,9 @@ static bool service_search_pattern_matched(struct net_buf_simple *buf, struct bt
 	net_buf_simple_save(buf, &state);
 
 	while (buf->len > 0) {
+		/* The record has to contain this UUID too */
+		found = false;
+
 		res = parse_data_elem(buf, &data_elem);
 		if (res != 0) {
 			break;
@@ -627,23 +631,18 @@ static bool service_search_pattern_matched(struct net_buf_simple *buf, struct bt
 		} else {
 			LOG_WRN("Invalid UUID len %u in service search pattern",
 				data_elem.data_size);
-			net_buf_simple_pull(buf, data_elem.data_size);
-			continue;
+			break;
 		}
 
-		for (size_t index = 0; index < record->attr_count; index++) {
-			struct bt_sdp_attribute *attr;
+		for (size_t index = 0; index < record->attr_count && !found; index++) {
+			(void)search_uuid(&record->attrs[index].val, &u.uuid, &found, 1);
+		}
 
-			attr = &record->attrs[index];
-
-			(void)search_uuid(&attr->val, &u.uuid, &found, 1);
-			if (found) {
-				goto matched;
-			}
+		if (!found) {
+			break;
 		}
 	}
 
-matched:
 	net_buf_simple_restore(buf, &state);
 
 	return found;
