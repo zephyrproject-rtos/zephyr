@@ -148,7 +148,7 @@ static DEVICE_API(dac, api_sam0_driver_api) = {
 		.refsel = UTIL_CAT(SAM0_DAC_REFSEL_, SAM0_DAC_REFSEL(n)),	\
 	};									\
 										\
-	DEVICE_DT_INST_DEFINE(n, &dac_sam0_init, NULL, NULL,			\
+	DEVICE_DT_INST_DEFINE(n, dac_sam0_init, NULL, NULL,			\
 			    &dac_sam0_cfg_##n, POST_KERNEL,			\
 			    CONFIG_DAC_INIT_PRIORITY,				\
 			    &api_sam0_driver_api)

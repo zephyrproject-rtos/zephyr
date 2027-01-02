@@ -159,7 +159,7 @@ static DEVICE_API(dac, dac_esp32_driver_api) = {
 	};											\
 												\
 	DEVICE_DT_INST_DEFINE(id,								\
-		&dac_esp32_init,								\
+		dac_esp32_init,									\
 		NULL,										\
 		NULL,										\
 		&dac_esp32_config_##id,								\

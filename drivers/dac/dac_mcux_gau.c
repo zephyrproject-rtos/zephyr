@@ -123,7 +123,7 @@ static int nxp_gau_dac_init(const struct device *dev)
 			_NXP_MAP_OUTPUT_RANGE(DT_INST_ENUM_IDX(inst,		\
 			nxp_output_voltage_range)),				\
 	};									\
-	DEVICE_DT_INST_DEFINE(inst, &nxp_gau_dac_init, NULL,			\
+	DEVICE_DT_INST_DEFINE(inst, nxp_gau_dac_init, NULL,			\
 		NULL,								\
 		&nxp_gau_dac_##inst##_config,					\
 		POST_KERNEL, CONFIG_DAC_INIT_PRIORITY,				\

@@ -463,7 +463,7 @@ static DEVICE_API(dac, dac_ifx_autanalog_api) = {
 		CTDAC_PERI_CLOCK_INIT(n),                                                          \
 		.pdl_ch_cfg = dac_ifx_pdl_ch_cfg_##n,                                              \
 	};                                                                                         \
-	DEVICE_DT_INST_DEFINE(n, &dac_ifx_autanalog_init, NULL, &dac_ifx_autanalog_data_##n,       \
+	DEVICE_DT_INST_DEFINE(n, dac_ifx_autanalog_init, NULL, &dac_ifx_autanalog_data_##n,        \
 			      &dac_ifx_autanalog_config_##n, POST_KERNEL,                          \
 			      CONFIG_DAC_INFINEON_AUTANALOG_INIT_PRIORITY,                         \
 			      &dac_ifx_autanalog_api);
