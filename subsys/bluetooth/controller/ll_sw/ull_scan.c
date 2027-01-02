@@ -423,13 +423,19 @@ uint8_t ull_scan_enable(struct ll_scan_set *scan)
 	if ((lll->ticks_window +
 	     HAL_TICKER_US_TO_TICKS(EVENT_OVERHEAD_START_US)) <
 	    (ticks_interval - ticks_slot_overhead)) {
-		scan->ull.ticks_slot =
-			(lll->ticks_window +
-			 HAL_TICKER_US_TO_TICKS(EVENT_OVERHEAD_START_US));
+		if (IS_ENABLED(CONFIG_BT_CTLR_SCAN_UNRESERVED)) {
+			scan->ull.ticks_slot = 0U;
+		} else {
+			scan->ull.ticks_slot =
+				(lll->ticks_window +
+				 HAL_TICKER_US_TO_TICKS(EVENT_OVERHEAD_START_US));
+		}
 
 #if defined(CONFIG_BT_TICKER_EXT)
 		ll_scan_ticker_ext[handle].ticks_slot_window =
-			scan->ull.ticks_slot + ticks_slot_overhead;
+			lll->ticks_window +
+			HAL_TICKER_US_TO_TICKS(EVENT_OVERHEAD_START_US) +
+			ticks_slot_overhead;
 #endif /* CONFIG_BT_TICKER_EXT */
 
 	} else {
