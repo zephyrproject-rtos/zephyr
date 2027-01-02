@@ -1677,7 +1677,7 @@ static int i2s_ameba_initialize(const struct device *dev)
                                                                                                    \
 	I2S_SCRATCH_DEFINE(n)                                                                      \
 	static struct i2s_ameba_data i2s_ameba_data_##n = {I2S_DATA_INIT(n)};                      \
-	DEVICE_DT_INST_DEFINE(n, &i2s_ameba_initialize, NULL, &i2s_ameba_data_##n,                 \
+	DEVICE_DT_INST_DEFINE(n, i2s_ameba_initialize, NULL, &i2s_ameba_data_##n,                  \
 			      &i2s_ameba_config_##n, POST_KERNEL, CONFIG_I2S_INIT_PRIORITY,        \
 			      &i2s_ameba_driver_api);
 

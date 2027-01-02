@@ -957,7 +957,7 @@ static DEVICE_API(i2c, iproc_i2c_driver_api) = {
                                                                                                    \
 	static struct iproc_i2c_data iproc_i2c_data_##n;                                           \
                                                                                                    \
-	I2C_DEVICE_DT_INST_DEFINE(n, &iproc_i2c_init, NULL, &iproc_i2c_data_##n,                   \
+	I2C_DEVICE_DT_INST_DEFINE(n, iproc_i2c_init, NULL, &iproc_i2c_data_##n,                    \
 				  &iproc_i2c_config_##n, POST_KERNEL, CONFIG_I2C_INIT_PRIORITY,    \
 				  &iproc_i2c_driver_api);
 

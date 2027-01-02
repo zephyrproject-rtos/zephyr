@@ -89,7 +89,7 @@ static const struct regset_target_lib_api i2c_eeprom_target_api = {
 			inst, &i2c_eeprom_target_api),					\
 	};										\
 											\
-	DEVICE_DT_INST_DEFINE(inst, &i2c_eeprom_target_init, NULL,			\
+	DEVICE_DT_INST_DEFINE(inst, i2c_eeprom_target_init, NULL,			\
 			      &i2c_eeprom_target_##inst##_dev_data,			\
 			      &i2c_eeprom_target_##inst##_cfg,				\
 			      POST_KERNEL, CONFIG_I2C_TARGET_INIT_PRIORITY,		\

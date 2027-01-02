@@ -1114,7 +1114,7 @@ static DEVICE_API(i2s, ifx_i2s_api) = {
 		.tx_irq_num = DT_INST_IRQN_BY_IDX(index, 1),                                       \
 		.irq_config_func = ifx_i2s_irq_config_func_##index};                               \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(index, &i2s_init, NULL, &i2s_data_##index, &i2s_config_##index,      \
+	DEVICE_DT_INST_DEFINE(index, i2s_init, NULL, &i2s_data_##index, &i2s_config_##index,       \
 			      POST_KERNEL, CONFIG_KERNEL_INIT_PRIORITY_DEVICE, &ifx_i2s_api);
 
 DT_INST_FOREACH_STATUS_OKAY(IFX_I2S_INIT)

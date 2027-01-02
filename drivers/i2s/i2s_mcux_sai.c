@@ -1894,7 +1894,7 @@ static DEVICE_API(i2s, i2s_mcux_driver_api) = {
 			},                                                                         \
 	};                                                                                         \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(i2s_id, &i2s_mcux_initialize, NULL, &i2s_##i2s_id##_data,            \
+	DEVICE_DT_INST_DEFINE(i2s_id, i2s_mcux_initialize, NULL, &i2s_##i2s_id##_data,             \
 			      &i2s_##i2s_id##_config, POST_KERNEL, CONFIG_I2S_INIT_PRIORITY,       \
 			      &i2s_mcux_driver_api);                                               \
                                                                                                    \
