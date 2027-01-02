@@ -2496,7 +2496,16 @@ def test_projectbuilder_cmake_platform_extra_args_matches_platform_aliases(
     assert pb.cmake_assemble_args.call_args.args[0] == expected_args
 
 
-def test_projectbuilder_build(mocked_jobserver):
+@pytest.mark.parametrize(
+    'build_opt, expected_opts',
+    [
+        ([], []),
+        (['-j4'], ['--', '-j4']),
+        (['-j4', '-k0'], ['--', '-j4', '-k0']),
+    ],
+    ids=['no option', 'one option', 'two options']
+)
+def test_projectbuilder_build(mocked_jobserver, build_opt, expected_opts):
     instance_mock = mock.Mock()
     instance_mock.testsuite.harness = 'test'
     env_mock = mock.Mock()
@@ -2504,11 +2513,12 @@ def test_projectbuilder_build(mocked_jobserver):
     pb = ProjectBuilder(instance_mock, env_mock, mocked_jobserver)
 
     pb.build_dir = 'build_dir'
+    pb.options.build_opt = build_opt
     pb.run_build = mock.Mock(return_value={'dummy': 'dummy'})
 
     res = pb.build()
 
-    pb.run_build.assert_called_once_with(['--build', 'build_dir'])
+    pb.run_build.assert_called_once_with(['--build', 'build_dir', *expected_opts])
     assert res == {'dummy': 'dummy'}
 
 
@@ -2956,6 +2966,21 @@ def test_projectbuilder_gather_metrics(
         assert instance_mock.metrics['used_rom'] == 0
         assert instance_mock.metrics['available_rom'] == 0
         assert instance_mock.metrics['available_ram'] == 0
+
+
+def test_projectbuilder_gather_metrics_footprint(mocked_jobserver):
+    pb = ProjectBuilder(mock.Mock(metrics={}), mock.Mock(), mocked_jobserver)
+    pb.build_dir = 'build_dir'
+    pb.options.build_opt = ['-j4']
+    pb.options.create_rom_ram_report = True
+    pb.options.enable_size_report = False
+    pb.run_build = mock.Mock(return_value={'returncode': 0})
+
+    pb.gather_metrics(pb.instance)
+
+    pb.run_build.assert_called_once_with(
+        ['--build', 'build_dir', '--target', 'footprint', '--', '-j4']
+    )
 
 
 TESTDATA_16 = [

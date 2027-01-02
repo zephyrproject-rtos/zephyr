@@ -680,6 +680,11 @@ structure in the main Zephyr tree: boards/<vendor>/<board_name>/""")
              "instead of just a path to it.")
 
     parser.add_argument(
+        "--build-opt", action="append", default=[],
+        help="Option for the build tool (ninja), e.g. --build-opt=-j4 for "
+             "4 jobs per build. May be given more than once.")
+
+    parser.add_argument(
         "-j", "--jobs", type=int,
         help="Number of jobs for building, defaults to number of CPU threads, "
              "overcommitted by factor 2 when --build-only.")

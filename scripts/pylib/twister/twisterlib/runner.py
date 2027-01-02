@@ -1589,9 +1589,17 @@ class ProjectBuilder(FilterBuilder):
         )
         return self.run_cmake(args,filter_stages)
 
+    def cmake_build_args(self, target=None):
+        args = ['--build', self.build_dir]
+        if target:
+            args += ['--target', target]
+        if self.options.build_opt:
+            args += ['--', *self.options.build_opt]
+        return args
+
     def build(self):
         harness = HarnessImporter.get_harness(self.instance.testsuite.harness.capitalize())
-        build_result = self.run_build(['--build', self.build_dir])
+        build_result = self.run_build(self.cmake_build_args())
         try:
             if harness:
                 harness.instance = self.instance
@@ -1737,7 +1745,7 @@ class ProjectBuilder(FilterBuilder):
     def gather_metrics(self, instance: TestInstance):
         build_result = {"returncode": 0}
         if self.options.create_rom_ram_report:
-            build_result = self.run_build(['--build', self.build_dir, "--target", "footprint"])
+            build_result = self.run_build(self.cmake_build_args("footprint"))
         if self.options.enable_size_report and not self.options.cmake_only:
             self.calc_size(instance=instance, from_buildlog=self.options.footprint_from_buildlog)
         else:
