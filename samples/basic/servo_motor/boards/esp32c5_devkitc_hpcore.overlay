@@ -7,8 +7,8 @@
 	servo: servo {
 		compatible = "pwm-servo";
 		pwms = <&mcpwm0 0 PWM_MSEC(20) PWM_POLARITY_NORMAL>;
-		min-pulse = <PWM_USEC(700)>;
-		max-pulse = <PWM_USEC(2500)>;
+		pulse-range = <PWM_USEC(700) PWM_USEC(2500)>;
+		position-range = <(-90000) 90000>;
 	};
 };
 

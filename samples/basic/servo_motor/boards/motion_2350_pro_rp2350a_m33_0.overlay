@@ -14,7 +14,7 @@
 		/* <&pwm 5 PWM_MSEC(20) PWM_POLARITY_NORMAL> */ /* GP5 */
 		/* <&pwm 6 PWM_MSEC(20) PWM_POLARITY_NORMAL> */ /* GP6 */
 		/* <&pwm 7 PWM_MSEC(20) PWM_POLARITY_NORMAL> */ /* GP7 */
-		min-pulse = <PWM_USEC(700)>;
-		max-pulse = <PWM_USEC(2500)>;
+		pulse-range = <PWM_USEC(700) PWM_USEC(2500)>;
+		position-range = <(-90000) 90000>;
 	};
 };
