@@ -23,6 +23,7 @@ LOG_MODULE_DECLARE(os, CONFIG_KERNEL_LOG_LEVEL);
 
 struct unwind_control_block {
 	uint32_t vrs[16];
+	const struct k_thread *thread;
 	const uint32_t *insn;
 	int total;
 	int byte;
@@ -59,6 +60,58 @@ static const struct unwind_index *unwind_find_index(const struct unwind_index *s
 	}
 
 	return start;
+}
+
+static bool in_range(uintptr_t addr, uintptr_t start, size_t size)
+{
+	return (addr >= start) && ((addr - start) < size);
+}
+
+static bool in_stack_bound(uintptr_t sp, const struct k_thread *thread)
+{
+	if (!IS_ALIGNED(sp, sizeof(uint32_t))) {
+		return false;
+	}
+
+	for (int i = 0; i < CONFIG_MP_MAX_NUM_CPUS; i++) {
+		if (in_range(sp, (uintptr_t)K_KERNEL_STACK_BUFFER(z_interrupt_stacks[i]),
+			     CONFIG_ISR_STACK_SIZE)) {
+			return true;
+		}
+	}
+
+	if (thread == NULL) {
+		return false;
+	}
+
+#if defined(CONFIG_USERSPACE)
+	if ((thread->arch.priv_stack_start != 0U) &&
+	    in_range(sp, thread->arch.priv_stack_start,
+		     thread->arch.priv_stack_end - thread->arch.priv_stack_start)) {
+		return true;
+	}
+#endif
+
+#if defined(CONFIG_THREAD_STACK_INFO)
+	return in_range(sp, thread->stack_info.start, thread->stack_info.size);
+#else
+	ARG_UNUSED(thread);
+
+	return true;
+#endif
+}
+
+/* Pop one word from the virtual SP, if it points into a stack */
+static bool unwind_pop(const struct unwind_control_block *ucb, uint32_t **vsp, uint32_t *val)
+{
+	if (!in_stack_bound((uintptr_t)*vsp, ucb->thread)) {
+		return false;
+	}
+
+	*val = **vsp;
+	(*vsp)++;
+
+	return true;
 }
 
 static uint8_t unwind_exec_get_next(struct unwind_control_block *ucb)
@@ -121,8 +174,8 @@ static bool insn_1000iiii_iiiiiiii(struct unwind_control_block *ucb, uint8_t ins
 	}
 
 	for (uint8_t reg = 4; mask; mask >>= 1, ++reg) {
-		if ((mask & 1)) {
-			ucb->vrs[reg] = *vsp++;
+		if ((mask & 1) && !unwind_pop(ucb, &vsp, &ucb->vrs[reg])) {
+			return false;
 		}
 	}
 
@@ -168,7 +221,9 @@ static bool insn_10100nnn(struct unwind_control_block *ucb, uint8_t insn)
 	uint32_t *vsp = (uint32_t *)ucb->vrs[13];
 
 	for (uint8_t reg = 4; reg <= (insn & 0x7) + 4; ++reg) {
-		ucb->vrs[reg] = *vsp++;
+		if (!unwind_pop(ucb, &vsp, &ucb->vrs[reg])) {
+			return false;
+		}
 	}
 
 	ucb->vrs[13] = (uint32_t)vsp;
@@ -184,9 +239,13 @@ static bool insn_10101nnn(struct unwind_control_block *ucb, uint8_t insn)
 	uint32_t *vsp = (uint32_t *)ucb->vrs[13];
 
 	for (uint8_t reg = 4; reg <= (insn & 0x7) + 4; ++reg) {
-		ucb->vrs[reg] = *vsp++;
+		if (!unwind_pop(ucb, &vsp, &ucb->vrs[reg])) {
+			return false;
+		}
 	}
-	ucb->vrs[14] = *vsp++;
+	if (!unwind_pop(ucb, &vsp, &ucb->vrs[14])) {
+		return false;
+	}
 
 	ucb->vrs[13] = (uint32_t)vsp;
 
@@ -216,8 +275,8 @@ static bool insn_10110001_0000iiii(struct unwind_control_block *ucb, uint8_t ins
 	}
 
 	for (uint8_t reg = 0; mask; mask >>= 1, ++reg) {
-		if ((mask & 1)) {
-			ucb->vrs[reg] = *vsp++;
+		if ((mask & 1) && !unwind_pop(ucb, &vsp, &ucb->vrs[reg])) {
+			return false;
 		}
 	}
 
@@ -411,13 +470,32 @@ static bool unwind_exec_insn(struct unwind_control_block *ucb)
 	return true;
 }
 
+static bool in_text_region(uintptr_t pc)
+{
+	return pc >= (uintptr_t)__text_region_start && pc < (uintptr_t)__text_region_end;
+}
+
 static bool unwind_one_frame(struct unwind_control_block *ucb)
 {
 	const struct unwind_index *index;
 	const uint32_t *insn;
 
+	if (!in_text_region(ucb->vrs[15])) {
+		return false;
+	}
+
 	index = unwind_find_index(__exidx_start, __exidx_end, ucb->vrs[15]);
 	if (index->insn == EXIDX_CANTUNWIND) {
+		return false;
+	}
+
+	/* PC before the first function in the table */
+	if (ucb->vrs[15] < prel31_to_addr(&index->offset)) {
+		return false;
+	}
+
+	if (IS_ENABLED(CONFIG_MULTITHREADING) &&
+	    ((prel31_to_addr(&index->offset) & ~1U) == ((uintptr_t)z_thread_entry & ~1U))) {
 		return false;
 	}
 
@@ -449,6 +527,10 @@ static bool unwind_one_frame(struct unwind_control_block *ucb)
 	/* if unwind_exec_insn() didn't update PC, load LR */
 	if (ucb->vrs[15] == 0) {
 		ucb->vrs[15] = ucb->vrs[14];
+	}
+
+	if (!in_text_region(ucb->vrs[15])) {
+		return false;
 	}
 
 	return true;
@@ -566,8 +648,14 @@ static bool seed_from_thread(struct unwind_control_block *ucb, const struct k_th
 static void walk_stackframe(stack_trace_callback_fn cb, void *cookie,
 			    const struct arch_esf *esf, const struct k_thread *thread)
 {
-	struct unwind_control_block ucb = {};
+	struct unwind_control_block ucb = {
+		.thread = (thread != NULL) ? thread : _current,
+	};
 	int i;
+
+	if ((uintptr_t)__exidx_start == (uintptr_t)__exidx_end) {
+		return;
+	}
 
 	if (esf != NULL) {
 		if (!seed_from_esf(&ucb, esf)) {
