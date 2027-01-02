@@ -1,0 +1,66 @@
+# Copyright (c) 2025 SiFli Technologies Co., Ltd.
+# SPDX-License-Identifier: Apache-2.0
+
+title: SiFli SF32LB Memory Peripheral Interface (MPI) in PSRAM mode.
+
+description: |
+  PSRAM attached to the SF32LB MPI controller on SF32LB52x series chips. The
+  PSRAM is connected to MPI1 and can operate in Xccela OPI, Xccela legacy
+  (8 data lines as well, but 3-byte addressing with dual reset) or HyperBus
+  (HyperRAM) mode, selected via the "sifli,protocol" property.
+
+examples:
+  - |
+    &mpi1 {
+      compatible = "sifli,sf32lb-mpi-opi-psram";
+      reg = <0x50041000 0x1000>, <0x60000000 DT_SIZE_M(8)>;
+      reg-names = "ctrl", "psram";
+      clocks = <&rcc_clk SF32LB52X_CLOCK_MPI1>;
+      pinctrl-0 = <&mpi1_default>;
+      pinctrl-names = "default";
+      power-supply = <&ldo1_1v8>;
+      sifli,protocol = "xccela-opi";
+      status = "okay";
+    };
+
+compatible: "sifli,sf32lb-mpi-opi-psram"
+
+include: [base.yaml, pinctrl-device.yaml]
+
+properties:
+  reg:
+    required: true
+    description: |
+      Memory-mapped addresses for MPI controller and PSRAM memory region.
+      First entry is the MPI controller registers, second is the PSRAM
+      memory-mapped region.
+
+  reg-names:
+    required: true
+    description: |
+      Names for the reg entries. Must be "ctrl" and "psram".
+
+  clocks:
+    required: true
+    description: |
+      Clock source for the MPI controller.
+
+  power-supply:
+    type: phandle
+    description: |
+      Reference to the regulator that supplies power to the PSRAM.
+      For SF32LB525/527, this is typically the internal 1.8V LDO (ldo1_1v8).
+
+  sifli,protocol:
+    type: string
+    enum:
+      - "xccela-opi"
+      - "xccela-legacy"
+      - "hyperram"
+    default: "xccela-opi"
+    description: |
+      PSRAM interface protocol used on this MPI controller:
+      - "xccela-opi":    Xccela octal (8-line DDR), used by SiP OPI PSRAM
+      - "xccela-legacy": Xccela legacy (octal, 3-byte address, dual reset),
+                         AP 32Mb PSRAM
+      - "hyperram":      HyperBus, external HyperRAM

@@ -1,0 +1,29 @@
+/*
+ * Copyright (c) 2025 Core Devices LLC
+ * Copyright (c) 2025 SiFli Technologies(Nanjing) Co., Ltd
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <mem.h>
+
+#include <sifli/sf32lb52x.dtsi>
+#include <sifli/sf32lb52x-mpi1-xccela-opi.dtsi>
+
+/*
+ * SF32LB525UC6: QFN68L, Li-ion battery powered (3.2~4.7V), 44 GPIOs.
+ * MPI1 SiP: 8MB OPI-PSRAM (Xccela octal).
+ */
+
+/* Internal SiP OPI-PSRAM, powered by the internal 1.8V LDO (LDO1_1V8, VDDSIP) */
+&mpi1 {
+	compatible = "sifli,sf32lb-mpi-opi-psram";
+	reg = <0x50041000 0x1000>, <0x60000000 DT_SIZE_M(8)>;
+	reg-names = "ctrl", "psram";
+	power-supply = <&ldo1_1v8>;
+	sifli,protocol = "xccela-opi";
+};
+
+/* 44 GPIOs total: PA21 is unbonded; the second bank keeps its default 13 pins (PA32..PA44) */
+&gpioa_00_31 {
+	gpio-reserved-ranges = <21 1>;
+};
