@@ -5,6 +5,8 @@ description: UART over NUS (Bluetooth LE)
 
 compatible: "zephyr,nus-uart"
 
+class: uart
+
 properties:
   tx-fifo-size:
     type: int
