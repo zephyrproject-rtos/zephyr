@@ -1,0 +1,24 @@
+# Copyright (c) 2026 Jabil Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+description: TI ADS7953 GPIO controller binding
+
+compatible: "ti,ads7953-gpio"
+
+include: [gpio-controller.yaml, base.yaml]
+
+on-bus: ads7953
+
+properties:
+  "#gpio-cells":
+    const: 2
+
+  ngpios:
+    type: int
+    required: true
+    const: 4
+    description: Number of gpios supported
+
+gpio-cells:
+  - pin
+  - flags
