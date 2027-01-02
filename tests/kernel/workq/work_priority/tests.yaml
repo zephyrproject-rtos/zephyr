@@ -1,0 +1,8 @@
+tests:
+  kernel.workqueue.priority:
+    min_flash: 34
+    min_ram: 16
+    tags:
+      - kernel
+      - workqueue
+    filter: CONFIG_WORKQUEUE_ITEM_PRIORITY
