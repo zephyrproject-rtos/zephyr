@@ -1,0 +1,19 @@
+/*
+ * Copyright (c) 2026 Renesas Electronics Corporation
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+&usbhs {
+	/delete-node/ udc;
+};
+
+&usbfs {
+	interrupts = <32 1>, <33 1>;
+	interrupt-names = "usbfs-i", "usbfs-r";
+	status = "okay";
+
+	zephyr_udc0: udc {
+		status = "okay";
+	};
+};
