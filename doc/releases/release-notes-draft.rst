@@ -517,6 +517,14 @@ Libraries / Subsystems
     portable PMU discovery, with Arm64 PMUv3 support. Applications can enumerate each CPU's
     supported events without disturbing measurements and collect grouped counters across CPUs.
 
+* PCIe
+
+  * The PCIe endpoint framework ported from NuttX lets developers implement endpoint functions
+    (EPFs) independently of the endpoint controller (EPC). NuttX creates and registers EPC and
+    EPF devices dynamically, while Zephyr defines them statically and binds functions directly
+    to controllers at runtime. The :zephyr:code-sample:`pcie-epf-test` sample shows how to test
+    a Zephyr endpoint from a Linux host using the QEMU EPC driver and a patched QEMU build.
+
 * PTP Clock
 
   * :c:func:`ptp_clock_adjust_rate` adjusts the clock rate by an offset in scaled parts per
