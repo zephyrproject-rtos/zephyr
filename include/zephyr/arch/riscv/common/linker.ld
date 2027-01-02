@@ -254,6 +254,15 @@ SECTIONS
 		. = ALIGN(0x1000);
 #endif
 	} GROUP_LINK_IN(ROMABLE_REGION)
+#elif defined(CONFIG_RISCV_MMU)
+	/*
+	 * The MMU maps the ROM region and the RAM region with different
+	 * permissions, page by page, so they must not share a page.
+	 */
+	SECTION_PROLOGUE(rom_mmu_padding,,)
+	{
+		. = ALIGN(CONFIG_MMU_PAGE_SIZE);
+	} GROUP_LINK_IN(ROMABLE_REGION)
 #endif /* CONFIG_RISCV_PMP */
 
 	__rom_region_end = .;
@@ -265,6 +274,14 @@ SECTIONS
 
 	. = RAM_BASE;
 	_image_ram_start = .;
+
+#if defined(CONFIG_XIP) && defined(CONFIG_MMU)
+	/*
+	 * Code runs in place from non-volatile memory, so the image that the
+	 * kernel maps starts with its RAM. RAM_BASE is page-aligned.
+	 */
+	z_mapped_start = .;
+#endif
 /* Located in generated directory. This file is populated by the
  * zephyr_linker_sources() Cmake function.
  */

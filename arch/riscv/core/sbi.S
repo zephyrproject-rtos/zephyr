@@ -44,8 +44,14 @@
 	RV_I(	op   a7, (OFF_A7)(sp)	)
 #endif
 
-/* MTIMECMP base address from devicetree (hart 0) */
+/*
+* MTIMECMP base address from devicetree (hart 0). A platform without a machine timer has
+* no TIME extension, and its S-mode system timer has to interrupt S-mode by itself.
+*/
+#if DT_HAS_COMPAT_STATUS_OKAY(riscv_machine_timer)
+#define SBI_HAS_MTIMER 1
 #define MTIMECMP0  DT_REG_ADDR_BY_NAME(DT_INST(0, riscv_machine_timer), mtimecmp)
+#endif
 
 /* QEMU virt "sifive_test" device: write here to exit or reset QEMU */
 #define QEMU_TEST_FINISHER  0x00100000
@@ -92,9 +98,9 @@ SECTION_FUNC(TEXT, __m_mode_sbi_handler)
     /* Bit 63 set means interrupt, clear means exception */
     bltz t0, m_mode_handle_interrupt
 
-    /* Exception path: only S-mode ecall (cause == 9) is expected */
+    /* Exception path: an S-mode ecall (cause == 9) is a call of the SBI */
     li t1, CAUSE_ECALL_SMODE
-    bne t0, t1, m_mode_unhandled
+    bne t0, t1, m_mode_redirect
 
     /* --- SBI ecall from S-mode --- */
 
@@ -110,8 +116,10 @@ SECTION_FUNC(TEXT, __m_mode_sbi_handler)
     li t0, SBI_EXT_BASE
     beq a7, t0, m_mode_ext_base
 
+#ifdef SBI_HAS_MTIMER
     li t0, SBI_EXT_TIME
     beq a7, t0, m_mode_ext_time
+#endif
 
 #ifdef CONFIG_QEMU_TARGET
     li t0, SBI_EXT_SRST
@@ -165,8 +173,10 @@ m_mode_base_probe:
     li a1, 1
     li t0, SBI_EXT_BASE
     beq a0, t0, m_mode_success
+#ifdef SBI_HAS_MTIMER
     li t0, SBI_EXT_TIME
     beq a0, t0, m_mode_success
+#endif
 #ifdef CONFIG_QEMU_TARGET
     li t0, SBI_EXT_SRST
     beq a0, t0, m_mode_success
@@ -174,6 +184,7 @@ m_mode_base_probe:
     li a1, 0
     j m_mode_success
 
+#ifdef SBI_HAS_MTIMER
 m_mode_ext_time:
     /* Dispatch on function ID in a6 */
     li t0, SBI_EXT_TIME_SET_TIMER
@@ -199,6 +210,7 @@ m_mode_ext_time:
     csrc mip, t0
 
     li a1, 0
+#endif /* SBI_HAS_MTIMER */
 m_mode_success:
     li a0, SBI_SUCCESS
     sr a0, OFF_A0(sp)    /* update saved a0/a1 so m_mode_return restores them */
@@ -228,6 +240,7 @@ m_mode_srst_loop:
 #endif /* CONFIG_QEMU_TARGET */
 
 m_mode_handle_interrupt:
+#ifdef SBI_HAS_MTIMER
     /* Clear sign bit to get the raw interrupt cause number */
     slli t0, t0, 1
     srli t0, t0, 1
@@ -254,6 +267,7 @@ m_mode_handle_interrupt:
     csrs mip, t0
 
     j m_mode_return
+#endif /* SBI_HAS_MTIMER */
 
 m_mode_unhandled:
 	/*
@@ -264,6 +278,43 @@ m_mode_unhandled:
 m_mode_unhandled_loop:
 	wfi
 	j m_mode_unhandled_loop
+
+m_mode_redirect:
+    /*
+     * An exception that the hart does not delegate, although medeleg asks
+     * for it: some cores have no bit there for a breakpoint. Unless it was
+     * taken in M-mode, give it to S-mode as the hart would have.
+     */
+    csrr t1, mstatus
+    srli t2, t1, 11
+    andi t2, t2, 3
+    li a0, PRV_M
+    beq t2, a0, m_mode_unhandled
+
+    csrw scause, t0
+    csrr t0, mepc
+    csrw sepc, t0
+    csrr t0, mtval
+    csrw stval, t0
+
+    /* SPP = the mode of the exception, SPIE = SIE, SIE = 0, MPP = S */
+    andi a1, t1, MSTATUS_SIE
+    slli a1, a1, 4
+    slli t2, t2, 8
+    li a0, ~(MSTATUS_MPP | MSTATUS_SPP | MSTATUS_SPIE | MSTATUS_SIE)
+    and t1, t1, a0
+    or t1, t1, a1
+    or t1, t1, t2
+    li a0, (PRV_S << 11)
+    or t1, t1, a0
+    csrw mstatus, t1
+
+    /* An exception enters at the base of stvec in either of its modes */
+    csrr t0, stvec
+    andi t0, t0, -4
+    csrw mepc, t0
+
+    j m_mode_return
 
 m_mode_return:
     DO_STACK_GPRS(lr)
