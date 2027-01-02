@@ -32,6 +32,9 @@ DEFINE_FLAG_STATIC(flag_per_adv_sync);
 DEFINE_FLAG_STATIC(flag_per_adv_sync_lost);
 DEFINE_FLAG_STATIC(flag_per_adv_recv);
 
+/* Length of the periodic advertising data that set flag_per_adv_recv */
+static uint16_t per_adv_recv_len;
+
 static void connected(struct bt_conn *conn, uint8_t err)
 {
 	if (err != BT_HCI_ERR_SUCCESS) {
@@ -132,6 +135,8 @@ static void recv_cb(struct bt_le_per_adv_sync *recv_sync,
 
 	printk("PER_ADV_SYNC[%u]: [DEVICE]: %s advertisement received\n",
 	       bt_le_per_adv_sync_get_index(recv_sync), bt_addr_le_str(info->addr));
+
+	per_adv_recv_len = buf->len;
 
 	while (buf->len > 0) {
 		buf_data_len = (uint8_t)net_buf_simple_pull_le16(buf);
@@ -355,6 +360,40 @@ static void main_per_adv_long_data_sync(void)
 	TEST_PASS("Periodic advertising long data sync passed");
 }
 
+static void main_per_adv_long_data_aux_ptr_sync(void)
+{
+	struct bt_le_per_adv_sync *sync = NULL;
+
+	common_init();
+	start_scan();
+
+	printk("Waiting for periodic advertising...\n");
+	WAIT_FOR_FLAG(flag_per_adv);
+	printk("Found periodic advertising.\n");
+
+	create_pa_sync(&sync);
+
+	(void)k_sleep(K_TIMEOUT_ABS_MS(AUX_PTR_START_MS));
+
+	while (k_uptime_get() < AUX_PTR_END_MS) {
+		UNSET_FLAG(flag_per_adv_recv);
+		WAIT_FOR_FLAG_TIMEOUT(flag_per_adv_recv, K_MSEC(AUX_PTR_REPORT_TIMEOUT_MS));
+		if (!IS_FLAG_SET(flag_per_adv_recv)) {
+			TEST_FAIL("No periodic advertising report in %u ms",
+				  AUX_PTR_REPORT_TIMEOUT_MS);
+			return;
+		}
+
+		if (per_adv_recv_len != AUX_PTR_DATA_LEN) {
+			TEST_FAIL("Periodic advertising report with %u octets of data",
+				  per_adv_recv_len);
+			return;
+		}
+	}
+
+	TEST_PASS_AND_EXIT("Periodic advertising long data AuxPtr sync passed");
+}
+
 static void main_per_adv_unregister_sync_cb(void)
 {
 	struct bt_le_per_adv_sync *sync = NULL;
@@ -483,6 +522,13 @@ static const struct bst_test_instance per_adv_sync[] = {
 			      "data length. Test is used to verify that "
 			      "reassembly of long data is handled correctly.",
 		.test_main_f = main_per_adv_long_data_sync
+	},
+	{
+		.test_id = "per_adv_long_data_aux_ptr_sync",
+		.test_descr = "Periodic advertising sync test with chained data. "
+			      "Expects the reports to keep coming while the advertiser "
+			      "changes the header of its AUX_SYNC_IND.",
+		.test_main_f = main_per_adv_long_data_aux_ptr_sync,
 	},
 	{
 		.test_id = "per_adv_unregister_sync_cb",

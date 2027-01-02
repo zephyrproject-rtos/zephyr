@@ -359,6 +359,57 @@ static void main_per_adv_long_data_advertiser(void)
 	TEST_PASS("Periodic long data advertiser passed");
 }
 
+static void main_per_adv_long_data_aux_ptr_advertiser(void)
+{
+	/* Any channel map other than the one in use */
+	uint8_t chan_map[] = {0xFF, 0xFF, 0xFF, 0xFF, 0x0F};
+	struct bt_le_ext_adv *per_adv;
+	int err;
+
+	common_init();
+
+	/* LE 1M PHY: when the indication is removed the AUX_CHAIN_IND starts 72 us earlier, and
+	 * with the Aux Offset of before the scanner always listens too late. On LE 2M PHY it is
+	 * 36 us, and the length of the AUX_SYNC_IND decides whether the scanner still receives
+	 * the AUX_CHAIN_IND.
+	 */
+	err = bt_le_ext_adv_create(BT_LE_ADV_PARAM(BT_LE_ADV_OPT_EXT_ADV | BT_LE_ADV_OPT_NO_2M,
+						   BT_GAP_ADV_FAST_INT_MIN_2,
+						   BT_GAP_ADV_FAST_INT_MAX_2, NULL),
+				   NULL, &per_adv);
+	if (err != 0) {
+		TEST_FAIL("Failed to create advertising set: %d", err);
+		return;
+	}
+
+	err = bt_le_per_adv_set_param(per_adv, BT_LE_PER_ADV_PARAM(BT_GAP_PER_ADV_SLOW_INT_MIN,
+								   BT_GAP_PER_ADV_SLOW_INT_MAX,
+								   BT_LE_PER_ADV_OPT_INCLUDE_ADI));
+	if (err != 0) {
+		TEST_FAIL("Failed to set periodic advertising parameters: %d", err);
+		return;
+	}
+
+	/* The ADI is added when the periodic advertising starts, to the data set before */
+	set_per_adv_data(per_adv);
+	start_per_adv_set(per_adv);
+	start_ext_adv_set(per_adv);
+
+	(void)k_sleep(K_TIMEOUT_ABS_MS(AUX_PTR_START_MS));
+
+	stop_ext_adv_set(per_adv);
+
+	(void)k_sleep(K_TIMEOUT_ABS_MS(AUX_PTR_CHAN_MAP_MS));
+
+	err = bt_le_set_chan_map(chan_map);
+	if (err != 0) {
+		TEST_FAIL("Failed to set the channel map: %d", err);
+		return;
+	}
+
+	TEST_PASS("Periodic long data AuxPtr advertiser passed");
+}
+
 static void main_per_adv_update_did(void)
 {
 	struct bt_le_ext_adv *per_adv;
@@ -457,6 +508,12 @@ static const struct bst_test_instance per_adv_advertiser[] = {
 		.test_descr = "Periodic advertising test with a longer data length. "
 			      "To test the reassembly of large data packets",
 		.test_main_f = main_per_adv_long_data_advertiser
+	},
+	{
+		.test_id = "per_adv_long_data_aux_ptr_advertiser",
+		.test_descr = "Periodic advertising with chained data and ADI. "
+			      "Sets a channel map once the scanner has synchronized.",
+		.test_main_f = main_per_adv_long_data_aux_ptr_advertiser,
 	},
 	{
 		.test_id = "per_adv_update_did",

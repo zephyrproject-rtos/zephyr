@@ -1870,6 +1870,10 @@ static uint8_t ull_adv_sync_add_adi(struct lll_adv_sync *lll_sync,
 					   &ad_overflow[total_overflow_len], &overflow_len);
 		total_overflow_len += overflow_len;
 		ull_adv_sync_update_pdu_adi(lll_sync, pdu, did);
+
+		/* Update AuxPtr if present */
+		ull_adv_sync_update_aux_ptr(lll_sync, pdu);
+
 		pdu = lll_adv_pdu_linked_next_get(pdu);
 		if (pdu) {
 			uint8_t ad_overflow_tmp[sizeof(struct pdu_adv_adi)*MAX_FRAG_COUNT];
@@ -2077,6 +2081,13 @@ uint8_t ull_adv_sync_remove_from_acad(struct lll_adv_sync *lll_sync,
 	pdu->len -= ad_len;
 	pdu->adv_ext_ind.ext_hdr_len -= ad_len;
 
+#if defined(CONFIG_BT_CTLR_ADV_SYNC_PDU_LINK)
+	/* The AuxPtr, if present, holds the time from the start of this PDU to the
+	 * start of the next one, which changed with the length of this PDU.
+	 */
+	ull_adv_sync_update_aux_ptr(lll_sync, pdu);
+#endif /* CONFIG_BT_CTLR_ADV_SYNC_PDU_LINK */
+
 	return 0U;
 }
 
@@ -2130,6 +2141,13 @@ uint8_t ull_adv_sync_add_to_acad(struct lll_adv_sync *lll_sync,
 	/* Adjust lengths */
 	pdu->len += delta;
 	pdu->adv_ext_ind.ext_hdr_len += delta;
+
+#if defined(CONFIG_BT_CTLR_ADV_SYNC_PDU_LINK)
+	/* The AuxPtr, if present, holds the time from the start of this PDU to the
+	 * start of the next one, which changed with the length of this PDU.
+	 */
+	ull_adv_sync_update_aux_ptr(lll_sync, pdu);
+#endif /* CONFIG_BT_CTLR_ADV_SYNC_PDU_LINK */
 
 	return 0U;
 }
