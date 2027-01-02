@@ -25,6 +25,10 @@ set(SOC_LINKER_SCRIPT ${ZEPHYR_BASE}/include/zephyr/arch/arm/cortex_m/scripts/li
 
 zephyr_linker_sources_ifdef(CONFIG_BOOTLOADER_MCUBOOT SECTIONS ram_check.ld)
 
+if(CONFIG_MCUBOOT AND NOT CONFIG_XIP)
+  zephyr_linker_sources(SECTIONS fsbl_size_check.ld)
+endif()
+
 if(NOT CONFIG_BOOTLOADER_MCUBOOT AND CONFIG_TRUSTED_EXECUTION_SECURE)
 
   set(signing_tool STM32_SigningTool_CLI)

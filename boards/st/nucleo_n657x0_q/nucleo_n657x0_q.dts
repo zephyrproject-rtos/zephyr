@@ -10,4 +10,8 @@
 / {
 	compatible = "st,stm32n657x0-q-nucleo";
 	model = "STMicroelectronics STM32N657X0-Q-NUCLEO board";
+
+	chosen {
+		zephyr,sram = &axisram1;
+	};
 };
