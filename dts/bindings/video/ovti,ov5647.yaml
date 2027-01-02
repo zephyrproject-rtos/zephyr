@@ -1,0 +1,47 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+title: OmniVision OV5647 5 Mpx image sensor
+
+description: |
+  OmniVision OV5647 5 Mpx raw Bayer image sensor with a two-lane MIPI CSI-2
+  output.
+
+compatible: "ovti,ov5647"
+
+include: i2c-device.yaml
+
+properties:
+  clocks:
+    description: Reference to the XVCLK clock, which must be 6 to 27 MHz.
+    required: true
+
+  pwdn-gpios:
+    type: phandle-array
+    description: |
+      Reference to the GPIO connected to the PWDN pin. The sensor receives
+      this as an active-high signal.
+
+child-binding:
+  child-binding:
+    include: video-interfaces.yaml
+
+examples:
+  - |
+    #include <zephyr/dt-bindings/video/video-interfaces.h>
+
+    &i2c1 {
+        ov5647: ov5647@36 {
+            compatible = "ovti,ov5647";
+            reg = <0x36>;
+            clocks = <&ov5647_xvclk>;
+
+            port {
+                ov5647_ep_out: endpoint {
+                    remote-endpoint-label = "csi_ep_in";
+                    bus-type = <VIDEO_BUS_TYPE_CSI2_DPHY>;
+                    data-lanes = <1 2>;
+                };
+            };
+        };
+    };
