@@ -1,0 +1,20 @@
+# Adafruit Circuit Playground Express board configuration
+
+# SPDX-FileCopyrightText: Copyright (c) 2022 Embla Flatlandsmo <embla.flatlandsmo@gmail.com>
+# SPDX-FileCopyrightText: Copyright (c) 2026 Perry Naseck, MIT Media Lab <pnaseck@media.mit.edu>
+# SPDX-License-Identifier: Apache-2.0
+
+if BOARD_ADAFRUIT_CIRCUIT_PLAYGROUND_EXPRESS
+
+source "boards/common/usb/Kconfig.cdc_acm_serial.defconfig"
+
+# Use DMA for the SPI flash on SERCOM3
+configdefault DMA
+	default y if SPI
+
+# The GD25Q16C supports 4 KiB sector erase. The driver default of 64 KiB
+# blocks is too large for NVS (settings) sectors.
+configdefault SPI_NOR_FLASH_LAYOUT_PAGE_SIZE
+	default 4096
+
+endif # BOARD_ADAFRUIT_CIRCUIT_PLAYGROUND_EXPRESS
