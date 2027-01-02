@@ -1,0 +1,27 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+description: Amlogic Meson GXBB system watchdog timer
+
+compatible: "amlogic,meson-gxbb-wdt"
+
+include: base.yaml
+
+properties:
+  reg:
+    required: true
+
+  clocks:
+    required: true
+    min-len: 1
+    max-len: 1
+    description: |
+      Fixed crystal oscillator clock, with a frequency divisible by 1 kHz.
+
+examples:
+  - |
+    watchdog@ffd0f0d0 {
+      compatible = "amlogic,meson-gxbb-wdt";
+      reg = <0x0 0xffd0f0d0 0x0 0x10>;
+      clocks = <&xtal>;
+    };
