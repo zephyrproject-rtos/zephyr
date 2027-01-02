@@ -10,14 +10,12 @@
 
 #include <zephyr/drivers/sensor.h>
 #include <zephyr/drivers/sensor/icm4268x.h>
-#include <zephyr/drivers/spi.h>
 #include <zephyr/sys/byteorder.h>
 
 #include "icm4268x.h"
 #include "icm4268x_decoder.h"
 #include "icm4268x_reg.h"
 #include "icm4268x_rtio.h"
-#include "icm4268x_spi.h"
 #include "icm4268x_trigger.h"
 
 #include <zephyr/logging/log.h>
@@ -106,9 +104,8 @@ static int icm4268x_sample_fetch(const struct device *dev, enum sensor_channel c
 {
 	uint8_t status;
 	struct icm4268x_dev_data *data = dev->data;
-	const struct icm4268x_dev_cfg *cfg = dev->config;
 
-	int res = icm4268x_spi_read(&cfg->spi, REG_INT_STATUS, &status, 1);
+	int res = icm4268x_reg_read(dev, REG_INT_STATUS, &status, 1);
 
 	if (res) {
 		return res;
@@ -295,8 +292,8 @@ int icm4268x_init(const struct device *dev)
 	const struct icm4268x_dev_cfg *cfg = dev->config;
 	int res;
 
-	if (!spi_is_ready_dt(&cfg->spi)) {
-		LOG_ERR_DEVICE_NOT_READY(cfg->spi.bus);
+	if (!cfg->bus_io->is_ready(&cfg->bus)) {
+		LOG_ERR("Bus not ready");
 		return -ENODEV;
 	}
 
@@ -366,6 +363,16 @@ void icm4268x_unlock(const struct device *dev)
 #define ICM4268X_SPI_CFG                                                                           \
 	SPI_OP_MODE_CONTROLLER | SPI_MODE_CPOL | SPI_MODE_CPHA | SPI_WORD_SET(8) | SPI_TRANSFER_MSB
 
+#define ICM4268X_BUS_CFG(inst)                                                                     \
+	COND_CODE_1(DT_INST_ON_BUS(inst, i2c),                                                     \
+		    (.bus.i2c = I2C_DT_SPEC_INST_GET(inst), .bus_io = &icm4268x_bus_io_i2c,),      \
+		    (.bus.spi = SPI_DT_SPEC_INST_GET(inst, ICM4268X_SPI_CFG),                      \
+		     .bus_io = &icm4268x_bus_io_spi,))
+
+/* FIFO streaming uses an SPI RTIO iodev */
+#define ICM4268X_INST_STREAM(inst)                                                                 \
+	UTIL_AND(IS_ENABLED(CONFIG_ICM4268X_STREAM), DT_INST_ON_BUS(inst, spi))
+
 #define ICM4268X_RTIO_DEFINE(inst)                                                                 \
 	SPI_DT_IODEV_DEFINE(icm4268x_spi_iodev_##inst, DT_DRV_INST(inst), ICM4268X_SPI_CFG);       \
 	RTIO_DEFINE(icm4268x_rtio_##inst, 32, 32);
@@ -377,7 +384,9 @@ void icm4268x_unlock(const struct device *dev)
 		COND_CODE_1(DT_INST_NODE_HAS_COMPAT(inst, invensense_icm42686),	\
 			(.variant = ICM4268X_VARIANT_ICM42686,), (		\
 		COND_CODE_1(DT_INST_NODE_HAS_COMPAT(inst, invensense_iim42653),	\
-			(.variant = ICM4268X_VARIANT_IIM42653,), ())))))	\
+			(.variant = ICM4268X_VARIANT_IIM42653,), (		\
+		COND_CODE_1(DT_INST_NODE_HAS_COMPAT(inst, invensense_icm42602),	\
+			(.variant = ICM4268X_VARIANT_ICM42602,), ())))))))	\
 		.accel_pwr_mode = DT_INST_PROP(inst, accel_pwr_mode),		\
 		.accel_fs = DT_INST_PROP(inst, accel_fs),			\
 		.accel_odr = DT_INST_PROP(inst, accel_odr),			\
@@ -385,7 +394,7 @@ void icm4268x_unlock(const struct device *dev)
 		.gyro_fs = DT_INST_PROP(inst, gyro_fs),				\
 		.gyro_odr = DT_INST_PROP(inst, gyro_odr),			\
 		.temp_dis = false,						\
-		.fifo_en = IS_ENABLED(CONFIG_ICM4268X_STREAM),			\
+		.fifo_en = ICM4268X_INST_STREAM(inst),				\
 		.batch_ticks = 0,						\
 		.fifo_hires = DT_INST_PROP(inst, fifo_hires),			\
 		.interrupt1_drdy = false,					\
@@ -402,16 +411,16 @@ void icm4268x_unlock(const struct device *dev)
 	}
 
 #define ICM4268X_DEFINE_DATA(inst)                                                                 \
-	IF_ENABLED(CONFIG_ICM4268X_STREAM, (ICM4268X_RTIO_DEFINE(inst)));                          \
+	COND_CODE_1(ICM4268X_INST_STREAM(inst), (ICM4268X_RTIO_DEFINE(inst)), ());                \
 	static struct icm4268x_dev_data icm4268x_driver_##inst = {                                 \
 		.cfg = ICM42688_DT_CONFIG_INIT(inst),                                              \
-		IF_ENABLED(CONFIG_ICM4268X_STREAM,						   \
+		COND_CODE_1(ICM4268X_INST_STREAM(inst),					   \
 		(										   \
 			.bus.rtio = {								   \
 				.ctx = &icm4268x_rtio_##inst,					   \
 				.iodev = &icm4268x_spi_iodev_##inst,				   \
 			},									   \
-		))										   \
+		), ())										   \
 	};
 
 /** The rest of the Device-tree configuration is validated in the YAML
@@ -427,13 +436,23 @@ void icm4268x_unlock(const struct device *dev)
 	BUILD_ASSERT(DT_INST_PROP(inst, accel_fs) <= IIM42653_DT_ACCEL_FS_4,			   \
 		"Invalid accel-fs configured for IIM42653. Please revisit DTS config-set");
 
+/* The ICM-42602 has the ICM-42688 ranges and an 8 kHz maximum ODR; CLKIN is not supported */
+#define ICM42602_BUILD_CONFIG_VALIDATION(inst)                                                     \
+	ICM42688_BUILD_CONFIG_VALIDATION(inst)                                                     \
+	BUILD_ASSERT(DT_INST_PROP(inst, accel_odr) >= ICM42688_DT_ACCEL_ODR_8000 &&                \
+		     DT_INST_PROP(inst, gyro_odr) >= ICM42688_DT_GYRO_ODR_8000,                    \
+		     "ICM42602 supports output data rates up to 8 kHz");                           \
+	BUILD_ASSERT(!DT_INST_CLOCKS_HAS_IDX(inst, 0), "CLKIN is not supported on ICM42602");
+
 #define ICM4268X_INIT(inst)                                                                        \
 												   \
 	BUILD_ASSERT(DT_INST_NODE_HAS_COMPAT(inst, invensense_icm42688) ||			   \
 		     DT_INST_NODE_HAS_COMPAT(inst, invensense_icm42686) ||			   \
-		     DT_INST_NODE_HAS_COMPAT(inst, invensense_iim42653),			   \
+		     DT_INST_NODE_HAS_COMPAT(inst, invensense_iim42653) ||			   \
+		     DT_INST_NODE_HAS_COMPAT(inst, invensense_icm42602),			   \
 		"Please define additional compatible property to dts node: "			   \
-		"<invensense,icm42688>, <invensense,icm42686> or <invensense,iim42653>");	   \
+		"<invensense,icm42688>, <invensense,icm42686>, <invensense,iim42653> or "	   \
+		"<invensense,icm42602>");							   \
 												   \
 												   \
 	BUILD_ASSERT(!DT_INST_CLOCKS_HAS_IDX(inst, 0) || IS_ENABLED(CONFIG_CLOCK_CONTROL),         \
@@ -443,11 +462,13 @@ void icm4268x_unlock(const struct device *dev)
 		    (ICM42688_BUILD_CONFIG_VALIDATION(inst)), ());				   \
 	COND_CODE_1(DT_INST_NODE_HAS_COMPAT(inst, invensense_iim42653),				   \
 		    (IIM42653_BUILD_CONFIG_VALIDATION(inst)), ());				   \
+	COND_CODE_1(DT_INST_NODE_HAS_COMPAT(inst, invensense_icm42602),				   \
+		    (ICM42602_BUILD_CONFIG_VALIDATION(inst)), ());				   \
 												   \
 	ICM4268X_DEFINE_DATA(inst);                                                                \
                                                                                                    \
 	static const struct icm4268x_dev_cfg icm4268x_cfg_##inst = {                               \
-		.spi = SPI_DT_SPEC_INST_GET(inst, ICM4268X_SPI_CFG),                               \
+		ICM4268X_BUS_CFG(inst)                                                             \
 		.gpio_int1 = GPIO_DT_SPEC_INST_GET_OR(inst, int_gpios, {0}),                       \
 		.clk_dev = COND_CODE_1(DT_INST_CLOCKS_HAS_IDX(inst, 0),                            \
 				       (DEVICE_DT_GET(DT_INST_CLOCKS_CTLR(inst))), (NULL)),        \
