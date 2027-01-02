@@ -1,0 +1,13 @@
+tests:
+  kernel.multiprocessing.isr_abort:
+    tags:
+      - kernel
+      - smp
+    arch_allow:
+      - riscv
+    filter: CONFIG_MP_MAX_NUM_CPUS > 1
+    platform_allow:
+      - qemu_riscv32/qemu_virt_riscv32/smp
+      - qemu_riscv64/qemu_virt_riscv64/smp
+    integration_platforms:
+      - qemu_riscv64/qemu_virt_riscv64/smp
