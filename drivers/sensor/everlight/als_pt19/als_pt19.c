@@ -124,7 +124,7 @@ static int als_pt19_init(const struct device *dev)
 		.adc = ADC_DT_SPEC_INST_GET(inst),                                                 \
 		.load_resistor = DT_INST_PROP(inst, load_resistor)};                               \
                                                                                                    \
-	SENSOR_DEVICE_DT_INST_DEFINE(inst, &als_pt19_init, NULL, &als_pt19_data_##inst,            \
+	SENSOR_DEVICE_DT_INST_DEFINE(inst, als_pt19_init, NULL, &als_pt19_data_##inst,             \
 				     &als_pt19_cfg_##inst, POST_KERNEL,                            \
 				     CONFIG_SENSOR_INIT_PRIORITY, &als_pt19_driver_api);
 

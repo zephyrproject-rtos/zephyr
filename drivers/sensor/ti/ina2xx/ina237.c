@@ -417,7 +417,7 @@ static DEVICE_API(sensor, ina228_driver_api) = {
 	};                                                                         \
 	BUILD_ASSERT(INA2XX_DT_CAL(inst, INA237_CAL_SCALING) <= INA2XX_MAX_CAL_VALUE, \
 				"Value of shunt calibration word must not exceed 0x7FFF !"); \
-	SENSOR_DEVICE_DT_INST_DEFINE(inst, &ina237_init, NULL,                     \
+	SENSOR_DEVICE_DT_INST_DEFINE(inst, ina237_init, NULL,                     \
 					&ina237_data_##inst, &ina237_config_##inst, POST_KERNEL,   \
 				    CONFIG_SENSOR_INIT_PRIORITY, &ina237_driver_api);
 
@@ -438,7 +438,7 @@ static DEVICE_API(sensor, ina228_driver_api) = {
 	};                                                                         \
 	BUILD_ASSERT(INA2XX_DT_CAL(inst, INA228_CAL_SCALING) <= INA2XX_MAX_CAL_VALUE, \
 				"Value of shunt calibration word must not exceed 0x7FFF !"); \
-	SENSOR_DEVICE_DT_INST_DEFINE(inst, &ina237_init, NULL,                     \
+	SENSOR_DEVICE_DT_INST_DEFINE(inst, ina237_init, NULL,                     \
 				&ina228_data_##inst, &ina228_config_##inst, POST_KERNEL,       \
 				CONFIG_SENSOR_INIT_PRIORITY, &ina228_driver_api);
 

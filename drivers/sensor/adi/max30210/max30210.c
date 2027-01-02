@@ -983,7 +983,7 @@ static DEVICE_API(sensor, max30210_driver_api) = {
 			    (.interrupt_gpio =			\
 					GPIO_DT_SPEC_INST_GET_OR( \
 					inst, interrupt_gpios, {0}),)) };        \
-	SENSOR_DEVICE_DT_INST_DEFINE(inst, &max30210_init, NULL, &max30210_prv_data_##inst,        \
+	SENSOR_DEVICE_DT_INST_DEFINE(inst, max30210_init, NULL, &max30210_prv_data_##inst,         \
 				     &max30210_config_##inst, POST_KERNEL,                         \
 				     CONFIG_SENSOR_INIT_PRIORITY, &max30210_driver_api);
 

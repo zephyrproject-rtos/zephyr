@@ -268,7 +268,7 @@ static DEVICE_API(sensor, driver_api) = {
 	static struct sensor_ds3231_data sensor_ds3231_data_##inst;                                \
 	static const struct sensor_ds3231_conf sensor_ds3231_conf_##inst = {                       \
 		.mfd = DEVICE_DT_GET(DT_INST_PARENT(inst))};                                       \
-	SENSOR_DEVICE_DT_INST_DEFINE(inst, &sensor_ds3231_init, NULL, &sensor_ds3231_data_##inst,  \
+	SENSOR_DEVICE_DT_INST_DEFINE(inst, sensor_ds3231_init, NULL, &sensor_ds3231_data_##inst,   \
 				     &sensor_ds3231_conf_##inst, POST_KERNEL,                      \
 				     CONFIG_SENSOR_DS3231_INIT_PRIORITY, &driver_api);
 

@@ -790,5 +790,5 @@ static struct pcnt_esp32_data pcnt_esp32_data = {
 	.cmd_mux = Z_MUTEX_INITIALIZER(pcnt_esp32_data.cmd_mux),
 };
 
-SENSOR_DEVICE_DT_INST_DEFINE(0, &pcnt_esp32_init, NULL, &pcnt_esp32_data, &pcnt_esp32_config,
+SENSOR_DEVICE_DT_INST_DEFINE(0, pcnt_esp32_init, NULL, &pcnt_esp32_data, &pcnt_esp32_config,
 			     POST_KERNEL, CONFIG_KERNEL_INIT_PRIORITY_DEVICE, &pcnt_esp32_api);

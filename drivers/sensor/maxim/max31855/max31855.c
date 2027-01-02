@@ -120,7 +120,7 @@ static int max31855_init(const struct device *dev)
 	static const struct max31855_config max31855_config_##n = {                                \
 		.spi = SPI_DT_SPEC_INST_GET(n, SPI_OP_MODE_CONTROLLER | SPI_WORD_SET(8U)),         \
 	};                                                                                         \
-	SENSOR_DEVICE_DT_INST_DEFINE(n, &max31855_init, NULL, &max31855_data_##n,                  \
+	SENSOR_DEVICE_DT_INST_DEFINE(n, max31855_init, NULL, &max31855_data_##n,                   \
 				     &max31855_config_##n, POST_KERNEL,                            \
 				     CONFIG_SENSOR_INIT_PRIORITY, &max31855_api);
 

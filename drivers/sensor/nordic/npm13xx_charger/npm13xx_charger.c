@@ -717,7 +717,7 @@ static DEVICE_API(sensor, npm13xx_charger_battery_driver_api) = {
 				    DT_INST_PROP_OR(n, thermistor_warm_millidegrees, INT32_MAX),   \
 				    DT_INST_PROP_OR(n, thermistor_hot_millidegrees, INT32_MAX)}};  \
                                                                                                    \
-	SENSOR_DEVICE_DT_INST_DEFINE(n, &npm13xx_charger_init, NULL, &charger_##partno##_data##n,  \
+	SENSOR_DEVICE_DT_INST_DEFINE(n, npm13xx_charger_init, NULL, &charger_##partno##_data##n,   \
 				     &charger_##partno##_config##n, POST_KERNEL,                   \
 				     CONFIG_SENSOR_INIT_PRIORITY,                                  \
 				     &npm13xx_charger_battery_driver_api);

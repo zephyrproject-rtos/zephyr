@@ -502,7 +502,7 @@ static DEVICE_API(sensor, max17055_battery_driver_api) = {
 		.v_empty = DT_INST_PROP(index, v_empty),				   \
 	};										   \
 											   \
-	SENSOR_DEVICE_DT_INST_DEFINE(index, &max17055_gauge_init,			   \
+	SENSOR_DEVICE_DT_INST_DEFINE(index, max17055_gauge_init,			\
 			      NULL,							   \
 			      &max17055_driver_##index,					   \
 			      &max17055_config_##index, POST_KERNEL,			   \
