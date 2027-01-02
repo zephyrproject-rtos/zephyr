@@ -236,6 +236,7 @@ endif # PTP_CLOCK_STM32_HAL
 
 config ETH_STM32_MULTICAST_FILTER
 	bool "Multicast hash filter support"
+	default y if ETH_MULTICAST_FILTER
 	help
 	  Enable support for multicast hash filtering in the MAC.
 	  Once enabled the ethernet MAC performs imperfect filtering

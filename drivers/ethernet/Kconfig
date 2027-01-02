@@ -19,6 +19,17 @@ config ETH_DRIVER_RAW_MODE
 	  i.e. without a MAC stack (the net L2 layer for ethernet will not
 	  be built).
 
+config ETH_MULTICAST_FILTER
+	bool "Request multicast address filtering in the MAC"
+	help
+	  Request Ethernet drivers to let the MAC drop multicast frames for
+	  groups the stack has not joined. Each driver that supports it
+	  enables its own ETH_*_MULTICAST_FILTER symbol in response, and
+	  drivers without one ignore it.
+
+	  This only requests filtering: a driver that filters by default
+	  keeps doing so when this is left disabled.
+
 module = ETHERNET
 module-dep = LOG
 module-str = Log level for Ethernet driver
