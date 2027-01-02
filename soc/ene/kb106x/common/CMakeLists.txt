@@ -1,5 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 
-zephyr_library()
 zephyr_include_directories(.)
-zephyr_library_sources_ifdef(CONFIG_PM power.c)
+
+if(CONFIG_PM)
+  zephyr_library()
+  zephyr_library_sources(power.c)
+endif()
