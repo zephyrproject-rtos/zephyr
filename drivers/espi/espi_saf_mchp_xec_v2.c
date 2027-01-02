@@ -1342,7 +1342,7 @@ static int espi_taf_xec_v2_init(const struct device *dev)
 		.girq_bmon_pos = XEC_TAF_DT_GIRQ_POS(n, 1),                                        \
 		.enc_pcr = DT_INST_PROP(n, pcr_scr),                                               \
 	};                                                                                         \
-	DEVICE_DT_INST_DEFINE(0, &espi_taf_xec_v2_init, NULL, &espi_taf_xec_drv_data##n,           \
+	DEVICE_DT_INST_DEFINE(0, espi_taf_xec_v2_init, NULL, &espi_taf_xec_drv_data##n,            \
 			      &espi_taf_xec_drv_cfg##n, POST_KERNEL,                               \
 			      CONFIG_ESPI_TAF_INIT_PRIORITY, &espi_taf_xec_v2_driver_api);
 

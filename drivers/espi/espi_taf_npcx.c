@@ -821,7 +821,7 @@ static const struct espi_taf_npcx_config espi_taf_npcx_config = {
 #endif
 };
 
-DEVICE_DT_INST_DEFINE(0, &espi_taf_npcx_init, NULL,
+DEVICE_DT_INST_DEFINE(0, espi_taf_npcx_init, NULL,
 			&npcx_espi_taf_data, &espi_taf_npcx_config,
 			PRE_KERNEL_2, CONFIG_ESPI_INIT_PRIORITY,
 			&espi_taf_npcx_driver_api);
