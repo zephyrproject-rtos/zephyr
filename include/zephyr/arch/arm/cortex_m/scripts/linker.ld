@@ -177,6 +177,8 @@ GROUP_END(ITCM)
 
 #include <zephyr/linker/kobject-text.ld>
 
+#include <snippets-text-sections.ld>
+
 	*(.text)
 	*(".text.*")
 	*(.gnu.linkonce.t.*)
