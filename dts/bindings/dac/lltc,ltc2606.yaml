@@ -1,0 +1,8 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 DinhNam <nam.dinh@intins.vn>
+# SPDX-License-Identifier: Apache-2.0
+
+description: Linear Technology LTC2606 16-bit I2C DAC
+
+compatible: "lltc,ltc2606"
+
+include: lltc,ltc26x6-base.yaml

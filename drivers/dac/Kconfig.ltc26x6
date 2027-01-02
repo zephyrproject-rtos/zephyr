@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 DinhNam <nam.dinh@intins.vn>
+# SPDX-License-Identifier: Apache-2.0
+
+config DAC_LTC26X6
+	bool "Linear Technology LTC2606 / LTC2616 / LTC2626 DAC driver"
+	default y
+	depends on DT_HAS_LLTC_LTC2606_ENABLED || DT_HAS_LLTC_LTC2616_ENABLED || \
+		DT_HAS_LLTC_LTC2626_ENABLED
+	select I2C
+	help
+	  Enable the driver for the Linear Technology LTC2606, LTC2616 and
+	  LTC2626 I2C DACs.
+
+if DAC_LTC26X6
+
+config DAC_LTC26X6_INIT_PRIORITY
+	int "Init priority"
+	default 80
+	help
+	  Linear Technology LTC26x6 DAC device driver initialization priority.
+
+endif # DAC_LTC26X6
