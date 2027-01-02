@@ -130,6 +130,7 @@ struct max32_perclk {
 	 : (clk_src) == ADI_MAX32_PRPH_CLK_SRC_EBO       ? ADI_MAX32_CLK_EBO_FREQ                  \
 	 : (clk_src) == ADI_MAX32_PRPH_CLK_SRC_IPO       ? ADI_MAX32_CLK_IPO_FREQ                  \
 	 : (clk_src) == ADI_MAX32_PRPH_CLK_SRC_AOD       ? ADI_MAX32_AOD_FREQ                      \
+	 : (clk_src) == ADI_MAX32_PRPH_CLK_SRC_SYSCLK    ? ADI_MAX32_SYSCLK_FREQ                   \
 							 : 0)
 
 /** @endcond */
