@@ -543,6 +543,21 @@ static int max3421e_handle_hxfrdn(const struct device *dev)
 	case MAX3421E_HR_SUCCESS:
 		ret = max3421e_hrslt_success(dev);
 		break;
+	case MAX3421E_HR_BADBC:
+	case MAX3421E_HR_BABBLE:
+		ret = -EOVERFLOW;
+		max3421e_xfer_drop_active(dev, ret);
+		break;
+	case MAX3421E_HR_WRONGPID:
+	case MAX3421E_HR_PIDERR:
+	case MAX3421E_HR_PKTERR:
+	case MAX3421E_HR_CRCERR:
+	case MAX3421E_HR_KERR:
+	case MAX3421E_HR_JERR:
+	case MAX3421E_HR_TIMEOUT:
+		ret = -EPROTO;
+		max3421e_xfer_drop_active(dev, ret);
+		break;
 	default:
 		/* TODO: Handle all reasonalbe result codes */
 		max3421e_xfer_drop_active(dev, -EINVAL);

@@ -57,6 +57,8 @@ enum uhc_dwc2_channel_event {
 	UHC_DWC2_CHANNEL_EVENT_STALL,
 	/* The channel has encountered an error. Channel is now halted */
 	UHC_DWC2_CHANNEL_EVENT_ERROR,
+	/* The device sent more data than expected (babble). Channel is now halted */
+	UHC_DWC2_CHANNEL_EVENT_BABBLE,
 	/* Need to release the channel for the next transfer */
 	UHC_DWC2_CHANNEL_DO_RELEASE,
 	/* Need to submit the transfer after channel error. Channel is now halted */
@@ -904,7 +906,7 @@ static uint32_t ch_handle_in_bulk_control(const struct device *dev,
 			} else if (hcint & USB_DWC2_HCINT_STALL) {
 				ch_events |= BIT(UHC_DWC2_CHANNEL_EVENT_STALL);
 			} else {
-				ch_events |= BIT(UHC_DWC2_CHANNEL_EVENT_ERROR);
+				ch_events |= BIT(UHC_DWC2_CHANNEL_EVENT_BABBLE);
 			}
 			ch_events |= BIT(UHC_DWC2_CHANNEL_DO_RELEASE);
 		} else if (hcint & USB_DWC2_HCINT_XACTERR) {
@@ -1018,7 +1020,7 @@ static uint32_t ch_handle_in_interrupt(struct uhc_dwc2_channel *const ch,
 			} else if (hcint & USB_DWC2_HCINT_STALL) {
 				ch_events |= BIT(UHC_DWC2_CHANNEL_EVENT_STALL);
 			} else {
-				ch_events |= BIT(UHC_DWC2_CHANNEL_EVENT_ERROR);
+				ch_events |= BIT(UHC_DWC2_CHANNEL_EVENT_BABBLE);
 			}
 			ch_events |= BIT(UHC_DWC2_CHANNEL_DO_RELEASE);
 		} else if (hcint & USB_DWC2_HCINT_XACTERR) {
@@ -2112,11 +2114,13 @@ static void ch_handle_events(const struct device *dev, struct uhc_dwc2_channel *
 	LOG_DBG("Thread channel%d events: %08Xh", ch->index, events);
 
 	if (events & BIT(UHC_DWC2_CHANNEL_DO_RELEASE)) {
-		/* CANCELLED, ERROR, STALL and COMPLETE are mutually exclusive */
+		/* CANCELLED, ERROR, BABBLE, STALL and COMPLETE are mutually exclusive */
 		if (events & BIT(UHC_DWC2_CHANNEL_EVENT_CANCELLED)) {
 			err = -ECONNRESET;
 		} else if (events & BIT(UHC_DWC2_CHANNEL_EVENT_ERROR)) {
-			err = -EIO;
+			err = -EPROTO;
+		} else if (events & BIT(UHC_DWC2_CHANNEL_EVENT_BABBLE)) {
+			err = -EOVERFLOW;
 		} else if (events & BIT(UHC_DWC2_CHANNEL_EVENT_STALL)) {
 			err = -EPIPE;
 		} else if (events & BIT(UHC_DWC2_CHANNEL_EVENT_CPLT)) {
