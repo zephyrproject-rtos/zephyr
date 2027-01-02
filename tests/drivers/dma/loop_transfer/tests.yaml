@@ -47,3 +47,4 @@ tests:
     platform_allow:
       - nucleo_h743zi
       - nucleo_h753zi
+      - nucleo_h755zi_q/stm32h755xx/m7
