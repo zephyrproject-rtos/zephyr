@@ -13,20 +13,6 @@ config SYS_CLOCK_TICKS_PER_SEC
 config NUM_IRQS
 	default 38
 
-if IEEE802154
-
-config IEEE802154_CC13XX_CC26XX
-	# required for linking with PowerCC26X2_config in
-	# soc/soc_legacy/arm/ti_simplelink/cc13x2_cc26x2/power.c
-	select PM
-
-config IEEE802154_CC13XX_CC26XX_SUB_GHZ
-	# required for linking with PowerCC26X2_config in
-	# soc/soc_legacy/arm/ti_simplelink/cc13x2_cc26x2/power.c
-	select PM
-
-endif # IEEE802154
-
 if BT || CC13X2_CC26X2_BASIC_BT
 
 config BLE_CC13XX_CC26XX
