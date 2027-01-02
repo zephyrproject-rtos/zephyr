@@ -14,6 +14,7 @@ extern "C" {
 #define CTRL_SLU	(1 << 6) /* Set Link Up */
 
 #define TCTL_EN		(1 << 1)
+#define TCTL_PSP	(1 << 3)
 #define RCTL_EN		(1 << 1)
 #define RCTL_BAM	(1 << 15) /* Broadcast Accept Mode */
 
@@ -30,12 +31,16 @@ extern "C" {
 #define RCTL_MPE	(1 << 4) /* Multicast Promiscuous Enabled */
 
 #define TDESC_EOP	     (1) /* End Of Packet */
+#define TDESC_IFCS	(1 << 1)
 #define TDESC_RS	(1 << 3) /* Report Status */
 
 #define RDESC_STA_DD	     (1) /* Descriptor Done */
 #define TDESC_STA_DD	     (1) /* Descriptor Done */
 
 #define ETH_ALEN 6	/* TODO: Add a global reusable definition in OS */
+
+/* Match the 2048-byte receive buffer size configured in RCTL */
+#define E1000_RX_BUFFER_SIZE 2048
 
 #define RDMTS_OFFSET 8
 
@@ -89,6 +94,8 @@ struct e1000_dev {
 
 	uint32_t next_rx_desc;
 	uint32_t next_tx_desc;
+	uint32_t pending_tx_desc;
+	bool tx_pending;
 
 	/* BDF & DID/VID */
 	struct pcie_dev *pcie;
@@ -100,7 +107,7 @@ struct e1000_dev {
 	struct net_if *iface;
 	uint8_t mac[ETH_ALEN];
 	uint8_t txb[CONFIG_ETH_E1000_TX_QUEUE_SIZE][NET_ETH_MAX_FRAME_SIZE];
-	uint8_t rxb[CONFIG_ETH_E1000_RX_QUEUE_SIZE][NET_ETH_MAX_FRAME_SIZE];
+	uint8_t rxb[CONFIG_ETH_E1000_RX_QUEUE_SIZE][E1000_RX_BUFFER_SIZE];
 #if defined(CONFIG_ETH_E1000_PTP_CLOCK)
 	const struct device *ptp_clock;
 #endif
