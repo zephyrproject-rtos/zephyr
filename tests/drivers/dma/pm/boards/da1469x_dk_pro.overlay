@@ -1,0 +1,15 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include "../app.overlay"
+
+&dma_test_state {
+	power-state-name = "standby";
+};
+
+tst_dma0: &dma {
+	zephyr,disabling-power-states = <&dma_test_state>;
+	status = "okay";
+};
