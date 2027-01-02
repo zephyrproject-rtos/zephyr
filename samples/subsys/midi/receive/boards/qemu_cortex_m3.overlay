@@ -1,0 +1,15 @@
+/*
+ * Copyright 2026 Jan-Willem Smaal <usenet@gispen.org>
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+&uart1 {
+	current-speed = <31250>;
+	status = "okay";
+
+	midi0: midi {
+		compatible = "zephyr,midi-uart";
+		ump-group = <0>;
+		status = "okay";
+	};
+};

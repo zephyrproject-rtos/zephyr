@@ -12,5 +12,6 @@ Connectivity
    usb/index.rst
    canbus/index.rst
    lora_lorawan/index.rst
+   midi/index.rst
    modbus/index.rst
    modem/index.rst

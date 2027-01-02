@@ -1,0 +1,20 @@
+/*
+ * Copyright 2026 Jan-Willem Smaal <usenet@gispen.org>
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * Default overlay for boards with an Arduino R3 serial header (D0 RX / D1 TX).
+ * Sets the UART to the MIDI 1.0 baud rate (31250 bps) and binds the midi0 node
+ * used by src/main.c.
+ */
+&arduino_serial {
+	current-speed = <31250>;
+	status = "okay";
+
+	midi0: midi {
+		compatible = "zephyr,midi-uart";
+		ump-group = <0>;
+		status = "okay";
+	};
+};
