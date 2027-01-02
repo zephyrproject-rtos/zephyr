@@ -194,6 +194,10 @@
 	status = "okay";
 };
 
+&edma {
+	status = "okay";
+};
+
 &crc {
 	status = "okay";
 };
