@@ -1630,7 +1630,8 @@ static int udc_dwc2_init_controller(const struct device *dev)
 	 * Force device mode as we do no support role changes.
 	 * Wait 25ms for the change to take effect.
 	 */
-	gusbcfg = USB_DWC2_GUSBCFG_FORCEDEVMODE;
+	gusbcfg = sys_read32(gusbcfg_reg);
+	gusbcfg |= USB_DWC2_GUSBCFG_FORCEDEVMODE;
 	sys_write32(gusbcfg, gusbcfg_reg);
 	k_msleep(25);
 

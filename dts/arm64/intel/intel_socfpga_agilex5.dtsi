@@ -159,6 +159,26 @@
 		status = "disabled";
 	};
 
+	usb_otg: usb@10b00000 {
+		compatible = "intel,socfpga-dwc2", "snps,dwc2";
+		reg = <0x10b00000 0x40000>;
+		interrupt-parent = <&gic>;
+		interrupts = <GIC_SPI 93 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+		resets = <&reset RSTMGR_USB0_RSTLINE>,
+			 <&reset RSTMGR_USB0ECC_RSTLINE>;
+		num-out-eps = <16>;
+		num-in-eps = <16>;
+		ghwcfg1 = <0x00000000>;
+		ghwcfg2 = <0x208ffc90>;
+		ghwcfg4 = <0xfe0f0020>;
+		/* Same layout as intel_socfpga_std (8064 DFIFO locations). */
+		g-rx-fifo-size = <608>;
+		g-np-tx-fifo-size = <32>;
+		g-tx-fifo-size = <512 512 512 512 512 512 512 512
+				  512 512 512 512 512 512 256>;
+		status = "disabled";
+	};
+
 	/* cadence Nand Flash controller*/
 	nand: nand@10b80000 {
 		compatible = "cdns,nand";
