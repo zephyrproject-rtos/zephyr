@@ -12,6 +12,17 @@
 #include "device_power.h"
 #include "soc_clock.h"
 
+/* I2C can only wake the system when clocked from the PLL */
+static void rts5912_i2c_clk_use_pll(SYSTEM_Type *sys_reg, uint32_t inst)
+{
+	uint32_t src = 4U * inst + 1U;
+	uint32_t div_pos = 4U * inst + 2U;
+
+	/* PLL source, /4 */
+	sys_reg->I2CCLK = (sys_reg->I2CCLK & ~GENMASK(div_pos + 1U, div_pos)) |
+			  BIT(src) | (2UL << div_pos);
+}
+
 static void realtek_WFI(void)
 {
 	__DSB();
@@ -23,6 +34,7 @@ static void rts5912_heavy_sleep(void)
 	SYSTEM_Type *sys_reg = RTS5912_SCCON_REG_BASE;
 	int main_clk_src_record = sys_reg->SYSCLK;
 	int PLL_en_record = sys_reg->PLLCTRL;
+	uint32_t i2cclk_record = sys_reg->I2CCLK;
 
 	before_rts5912_sleep();
 
@@ -36,7 +48,16 @@ static void rts5912_heavy_sleep(void)
 		sys_reg->SYSCLK |= SYSTEM_SYSCLK_SRC_Msk; /* Switch system clock to PLL */
 	}
 
-	sys_reg->SLPCTRL |= (SYSTEM_SLPCTRL_SLPMDSEL_Msk | SYSTEM_SLPCTRL_GPIOWKEN_Msk);
+	sys_reg->SLPCTRL |= (SYSTEM_SLPCTRL_SLPMDSEL_Msk | SYSTEM_SLPCTRL_GPIOWKEN_Msk |
+			     SYSTEM_SLPCTRL_I2CWKEN_Msk);
+	sys_reg->PERICLKPWR1 |= SYSTEM_PERICLKPWR1_I2CAUTOCLKPWR_Msk;
+
+	/* I2C0..I2C7, skipping instances that are not powered */
+	for (uint32_t inst = 0U; inst < 8U; inst++) {
+		if ((sys_reg->I2CCLK & BIT(4U * inst)) != 0U) {
+			rts5912_i2c_clk_use_pll(sys_reg, inst);
+		}
+	}
 
 	rts5912_clock_capture_low_freq_timer();
 
@@ -57,6 +78,10 @@ static void rts5912_heavy_sleep(void)
 			sys_reg->PLLCTRL &= ~SYSTEM_PLLCTRL_EN_Msk; /* Disable PLL */
 		}
 	}
+
+	sys_reg->I2CCLK = i2cclk_record;
+	sys_reg->SLPCTRL &= ~SYSTEM_SLPCTRL_I2CWKEN_Msk;
+	sys_reg->PERICLKPWR1 &= ~SYSTEM_PERICLKPWR1_I2CAUTOCLKPWR_Msk;
 
 	rts5912_clock_compensate_system_timer();
 
