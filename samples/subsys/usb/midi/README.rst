@@ -19,6 +19,10 @@ that carries MIDI1 messages, pretty much like a standard USB-MIDI in/out adapter
 would provide. The loopback acts as if a real MIDI cable was connected between
 the output and the input, and the input keys act as a MIDI keyboard.
 
+The group terminal has the ``usb-midi1-compat`` devicetree property, so the
+sample also works with hosts that only support USB-MIDI 1.0. The application
+code is the same for both, because the driver converts the messages.
+
 Building and Running
 ********************
 

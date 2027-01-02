@@ -60,6 +60,14 @@ child-binding:
       description: |
         Type (data direction) of Group Terminals in this Block.
 
+    usb-midi1-compat:
+      type: boolean
+      description: |
+        Also expose this Block to hosts that only support USB-MIDI 1.0, as
+        one cable in each direction of its terminal-type. The Block must have
+        exactly one Group Terminal. Cable numbers are assigned in the order of
+        the nodes that have this property, separately for each direction.
+
     serial-31250bps:
       type: boolean
       description: |

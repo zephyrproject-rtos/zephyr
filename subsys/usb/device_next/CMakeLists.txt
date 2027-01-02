@@ -75,6 +75,7 @@ zephyr_library_sources_ifdef(
 
 zephyr_library_sources_ifdef(
   CONFIG_USBD_MIDI2_CLASS
+  class/usbd_midi1.c
   class/usbd_midi2.c
 )
 
