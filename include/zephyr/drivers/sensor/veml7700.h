@@ -96,6 +96,12 @@ enum veml7700_int_mode {
  * into the sensor update the thresholds -after- a change of gain
  * or integration time.
  *
+ * The threshold conversion is linear and does not apply the
+ * non-linearity correction used for <tt>SENSOR_CHAN_LIGHT</tt>
+ * readings at gain 1/4 and 1/8. At those gains, threshold values
+ * are uncorrected illuminance, and thresholds above about 1000 lx
+ * are reached at a higher reported illuminance than the value set.
+ *
  * All attributes must be set for the <tt>SENSOR_CHAN_LIGHT</tt> channel.
  */
 enum sensor_attribute_veml7700 {

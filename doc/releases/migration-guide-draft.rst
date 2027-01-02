@@ -1233,6 +1233,24 @@ Sensor
   :c:enumerator:`SENSOR_CHAN_GAS_RES` values on boards with a BME688, such as Thingy:53, differ
   from earlier releases.
 
+* The :dtcompatible:`vishay,veml7700` driver converts sensor counts to lux with the resolution
+  table from datasheet Rev. 1.8. Reported illuminance increases by a factor of 7/6 at every gain
+  and integration time, and lux thresholds map to correspondingly fewer counts. Readings at gain
+  1/4 and 1/8 are also corrected for the sensor's non-linearity above about 1000 lx: an
+  uncorrected reading of 10000 lx is now reported as about 14800 lx, and readings are limited to
+  about 140 klx. Lux thresholds are not corrected, so at these gains they are reached at a higher
+  reported illuminance than the value set.
+
+* The :dtcompatible:`vishay,veml7700` driver now selects the gain and integration time
+  automatically on every fetch through :kconfig:option:`CONFIG_SENSOR_VEML7700_AUTO_RANGE`,
+  which is enabled by default. It applies to instances with ``psm-mode = 0``. Previously the
+  driver used gain 1/4 and 100 ms unless the application changed them. With auto-ranging, a fetch
+  can take several measurements, and writing ``SENSOR_ATTR_VEML7700_GAIN`` or
+  ``SENSOR_ATTR_VEML7700_ITIME`` only sets the starting point for the next fetch. Combinations
+  that are not one of the auto-ranging steps restart from gain 1/8 and 100 ms. Interrupt
+  thresholds, which are in sensor counts, are not adjusted when the range changes. Applications
+  that rely on fixed settings must disable :kconfig:option:`CONFIG_SENSOR_VEML7700_AUTO_RANGE`.
+
 Serial
 ======
 
