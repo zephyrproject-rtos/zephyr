@@ -109,7 +109,7 @@ extern "C" {
  */
 #ifdef __cplusplus
 #define Z_CBPRINTF_IS_PCHAR(x, flags) \
-	z_cbprintf_cxx_is_pchar(x, (flags) & CBPRINTF_PACKAGE_CONST_CHAR_RO)
+	((unsigned int)z_cbprintf_cxx_is_pchar(x, (flags) & CBPRINTF_PACKAGE_CONST_CHAR_RO))
 #else
 
 /*
@@ -121,28 +121,29 @@ extern "C" {
 #define Z_CBPRINTF_IS_PCHAR_WCHAR(flags)
 #else
 #define Z_CBPRINTF_IS_PCHAR_WCHAR(flags) \
-	wchar_t * : 1, \
-	const wchar_t * : ((flags) & CBPRINTF_PACKAGE_CONST_CHAR_RO) ? 0 : 1, \
-	volatile wchar_t * : 1, \
-	const volatile wchar_t * : 1,
+	wchar_t * : 1U, \
+	const wchar_t * : ((flags) & CBPRINTF_PACKAGE_CONST_CHAR_RO) ? 0U : 1U, \
+	volatile wchar_t * : 1U, \
+	const volatile wchar_t * : 1U,
 #endif
 
 /* NOLINTBEGIN(misc-redundant-expression) */
 #define Z_CBPRINTF_IS_PCHAR(x, flags) \
 	_Generic(Z_ARGIFY(x), \
 		/* char * */ \
-		char * : 1, \
-		const char * : ((flags) & CBPRINTF_PACKAGE_CONST_CHAR_RO) ? 0 : 1, \
-		volatile char * : 1, \
-		const volatile char * : 1, \
+		char * : 1U, \
+		const char * : ((flags) & CBPRINTF_PACKAGE_CONST_CHAR_RO) ? 0U : 1U, \
+		volatile char * : 1U, \
+		const volatile char * : 1U, \
 		/* unsigned char * */ \
-		unsigned char * : 1, \
-		const unsigned char * : ((flags) & CBPRINTF_PACKAGE_CONST_CHAR_RO) ? 0 : 1, \
-		volatile unsigned char * : 1, \
-		const volatile unsigned char * : 1,\
+		unsigned char * : 1U, \
+		const unsigned char * : \
+			((flags) & CBPRINTF_PACKAGE_CONST_CHAR_RO) ? 0U : 1U, \
+		volatile unsigned char * : 1U, \
+		const volatile unsigned char * : 1U,\
 		Z_CBPRINTF_IS_PCHAR_WCHAR(flags) \
 		default : \
-			0)
+			0U)
 /* NOLINTEND(misc-redundant-expression) */
 #endif
 
@@ -150,25 +151,25 @@ extern "C" {
  *
  * @param x Input argument.
  *
- * @retval 1 if variable is of type that fits in 32 bit word.
- * @retval 0 if variable is of different type.
+ * @retval true if variable is of type that fits in 32 bit word.
+ * @retval false if variable is of different type.
  */
 #ifdef __cplusplus
 #define Z_CBPRINTF_IS_WORD_NUM(x) \
-	z_cbprintf_cxx_is_word_num(x)
+	(z_cbprintf_cxx_is_word_num(x) != 0)
 #else
 #define Z_CBPRINTF_IS_WORD_NUM(x) \
 	_Generic(x, \
-		char : 1, \
-		unsigned char : 1, \
-		short : 1, \
-		unsigned short : 1, \
-		int : 1, \
-		unsigned int : 1, \
+		char : true, \
+		unsigned char : true, \
+		short : true, \
+		unsigned short : true, \
+		int : true, \
+		unsigned int : true, \
 		long : sizeof(long) <= 4, \
 		unsigned long : sizeof(long) <= 4, \
 		default : \
-			0)
+			false)
 #endif
 
 /** @brief Check if argument is a none character pointer.
@@ -533,7 +534,7 @@ extern "C" {
  */
 #define Z_CBPRINTF_IS_X_PCHAR(idx, x, flags) \
 	  ((idx) < Z_CBPRINTF_PACKAGE_FIRST_RO_STR_CNT_GET(flags) ? \
-		0 : Z_CBPRINTF_IS_PCHAR(x, flags))
+		0U : Z_CBPRINTF_IS_PCHAR(x, flags))
 
 /** @brief Calculate number of char * or wchar_t * arguments in the arguments.
  *
@@ -550,7 +551,7 @@ extern "C" {
 
 #define Z_CBPRINTF_PCHAR_COUNT(flags, ...) \
 	COND_CODE_0(NUM_VA_ARGS_LESS_1(__VA_ARGS__), \
-		    (0), \
+		    (0U), \
 		    (Z_CBPRINTF_HAS_PCHAR_ARGS(flags, __VA_ARGS__)))
 
 /**
@@ -566,7 +567,7 @@ extern "C" {
 	if ((flags) & CBPRINTF_PACKAGE_ADD_RW_STR_POS) { \
 		_rv = 0; \
 	} else { \
-		_rv = Z_CBPRINTF_PCHAR_COUNT(flags, __VA_ARGS__) > 0 ? 1 : 0; \
+		_rv = Z_CBPRINTF_PCHAR_COUNT(flags, __VA_ARGS__) > 0U ? 1 : 0; \
 	} \
 	_rv; \
 })
@@ -715,7 +716,7 @@ do { \
 		(_idx) += sizeof(int); \
 		(_align_offset) += sizeof(int); \
 	} \
-	uint32_t _packed_size = Z_CBPRINTF_ARG_SIZE(_arg); \
+	int _packed_size = (int)Z_CBPRINTF_ARG_SIZE(_arg); \
 	uint8_t _loc = (uint8_t)((_idx) / sizeof(int)); \
 	if ((arg_idx) < 1 + _fros_cnt) { \
 		if (_ros_pos_en) { \
@@ -726,7 +727,7 @@ do { \
 		if (_cros_en) { \
 			if (Z_CBPRINTF_IS_X_PCHAR(arg_idx, _arg, _flags)) { \
 				if (_rws_pos_en) { \
-					_rws_buffer[_rws_pos_idx] = (arg_idx) - 1; \
+					_rws_buffer[_rws_pos_idx] = UTIL_DEC(arg_idx); \
 					_rws_pos_idx++; \
 					_rws_buffer[_rws_pos_idx] = _loc; \
 					_rws_pos_idx++; \
@@ -738,7 +739,7 @@ do { \
 				} \
 			} \
 		} else if (_rws_pos_en) { \
-			_rws_buffer[_rws_pos_idx] = (arg_idx) - 1; \
+			_rws_buffer[_rws_pos_idx] = UTIL_DEC(arg_idx); \
 			_rws_pos_idx++; \
 			_rws_buffer[_rws_pos_idx] = (uint8_t)((_idx) / sizeof(int)); \
 			_rws_pos_idx++; \
@@ -831,24 +832,25 @@ do { \
 		(__ASSERT(!((uintptr_t)(buf) & (CBPRINTF_PACKAGE_ALIGNMENT - 1)), \
 			  "Buffer must be aligned.");)) \
 	uint32_t _flags = (flags); \
-	bool _ros_pos_en = (_flags) & CBPRINTF_PACKAGE_ADD_RO_STR_POS; \
-	bool _rws_pos_en = (_flags) & CBPRINTF_PACKAGE_ADD_RW_STR_POS; \
-	bool _cros_en = (_flags) & CBPRINTF_PACKAGE_CONST_CHAR_RO; \
+	bool _ros_pos_en = ((_flags) & CBPRINTF_PACKAGE_ADD_RO_STR_POS) != 0U; \
+	bool _rws_pos_en = ((_flags) & CBPRINTF_PACKAGE_ADD_RW_STR_POS) != 0U; \
+	bool _cros_en = ((_flags) & CBPRINTF_PACKAGE_CONST_CHAR_RO) != 0U; \
 	uint8_t *_pbuf = (buf); \
 	uint8_t _rws_pos_idx = 0; \
 	uint8_t _ros_pos_idx = 0; \
 	/* Variable holds count of all string pointer arguments. */ \
 	uint8_t _alls_cnt = Z_CBPRINTF_PCHAR_COUNT(0, __VA_ARGS__); \
-	uint8_t _fros_cnt = Z_CBPRINTF_PACKAGE_FIRST_RO_STR_CNT_GET(_flags); \
+	uint8_t _fros_cnt = (uint8_t)Z_CBPRINTF_PACKAGE_FIRST_RO_STR_CNT_GET(_flags); \
 	/* Variable holds count of non const string pointers. */ \
 	uint8_t _rws_cnt = _cros_en ? \
-		Z_CBPRINTF_PCHAR_COUNT(_flags, __VA_ARGS__) : _alls_cnt - _fros_cnt; \
-	uint8_t _ros_cnt = _ros_pos_en ? (1 + _alls_cnt - _rws_cnt) : 0; \
+		Z_CBPRINTF_PCHAR_COUNT(_flags, __VA_ARGS__) : \
+		(uint8_t)(_alls_cnt - _fros_cnt); \
+	uint8_t _ros_cnt = _ros_pos_en ? (uint8_t)(1U + _alls_cnt - _rws_cnt) : 0U; \
 	uint8_t *_ros_pos_buf; \
 	Z_CBPRINTF_ON_STACK_ALLOC(_ros_pos_buf, _ros_cnt); \
 	uint8_t *_rws_buffer; \
 	Z_CBPRINTF_ON_STACK_ALLOC(_rws_buffer, 2 * _rws_cnt); \
-	size_t _pmax = !is_null_no_warn(buf) ? (_inlen) : INT32_MAX; \
+	size_t _pmax = !is_null_no_warn(buf) ? (size_t)(_inlen) : (size_t)INT32_MAX; \
 	int _pkg_len = 0; \
 	int _total_len = 0; \
 	int _pkg_offset = (_align_offset); \
@@ -870,7 +872,7 @@ do { \
 	FOR_EACH_IDX(Z_CBPRINTF_PACK_ARG, (;), __VA_ARGS__);\
 	_total_len = _pkg_len; \
 	/* Append string indexes to the package. */ \
-	_total_len += _ros_cnt; \
+	_total_len += (int)_ros_cnt; \
 	_total_len += 2 * _rws_cnt; \
 	if (_pbuf != NULL) { \
 		/* Append string locations. */ \
@@ -879,7 +881,7 @@ do { \
 			*_pbuf_loc = _ros_pos_buf[_ros_idx]; \
 			_pbuf_loc++; \
 		} \
-		for (size_t _rws_idx = 0; _rws_idx < (2 * _rws_cnt); _rws_idx++) { \
+		for (size_t _rws_idx = 0; _rws_idx < ((size_t)2 * _rws_cnt); _rws_idx++) { \
 			*_pbuf_loc = _rws_buffer[_rws_idx]; \
 			_pbuf_loc++; \
 		} \
