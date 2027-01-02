@@ -1,0 +1,19 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	meter_uart: uart-emul {
+		compatible = "zephyr,uart-emul";
+		current-speed = <9600>;
+
+		meter_bus: modbus {
+			compatible = "zephyr,modbus-serial";
+
+			meter: pzem004t {
+				compatible = "peacefair,pzem004t";
+			};
+		};
+	};
+};
