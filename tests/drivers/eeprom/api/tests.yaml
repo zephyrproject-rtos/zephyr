@@ -11,6 +11,16 @@ tests:
       - mcu
     harness_config:
       fixture: eeprom
+  drivers.eeprom.api.rambuf:
+    # Tests overwrite EEPROM content, require a fixture to be set in order not to corrupt EEPROM
+    # contents on MCU targets.
+    platform_type:
+      - mcu
+    filter: dt_compat_enabled("zephyr,emu-eeprom")
+    extra_args:
+      - EXTRA_DTC_OVERLAY_FILE="rambuf.overlay"
+    harness_config:
+      fixture: eeprom
   drivers.eeprom.api.simulation:
     # Tests overwrite EEPROM content, limit fixture-less tests to simulated/emulated targets.
     platform_type:

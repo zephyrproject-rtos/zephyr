@@ -8,8 +8,10 @@ ram: 256
 flash: 1024
 supported:
   - dma
+  - eeprom
   - gpio
   - hwinfo
+  - nvs
   - watchdog
   - rtc
   - uart

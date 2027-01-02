@@ -8,8 +8,10 @@ ram: 96
 flash: 512
 supported:
   - dma
+  - eeprom
   - gpio
   - hwinfo
+  - nvs
   - watchdog
   - opamp
   - uart

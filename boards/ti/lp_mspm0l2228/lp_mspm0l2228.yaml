@@ -13,6 +13,7 @@ supported:
   - dma
   - gpio
   - hwinfo
+  - nvs
   - pinctrl
   - uart
   - pwm
@@ -20,6 +21,7 @@ supported:
   - spi
   - vref
   - counter
+  - eeprom
   - trng
   - watchdog
   - rtc

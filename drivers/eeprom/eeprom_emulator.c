@@ -59,6 +59,7 @@
 
 #include <zephyr/drivers/eeprom.h>
 #include <zephyr/drivers/flash.h>
+#include <zephyr/storage/flash_map.h>
 #include <zephyr/kernel.h>
 #define LOG_LEVEL CONFIG_EEPROM_LOG_LEVEL
 #include <zephyr/logging/log.h>
@@ -344,11 +345,24 @@ static int eeprom_emu_compactor(const struct device *dev,
 	}
 
 	if (dev_config->rambuf && (ctx != NULL)) {
-		rc = eeprom_emu_flash_write(dev, next_page_offset,
-					    dev_config->rambuf,
-					    dev_config->size);
-		if (rc) {
-			return rc;
+		/*
+		 * Copy only the words that hold data. Words that are still at
+		 * the erase value stay erased, so a later direct write can
+		 * program them once (required on flash with per-word ECC).
+		 */
+		for (off_t rd_offset = 0; rd_offset < dev_config->size;
+		     rd_offset += dev_config->flash_cbs) {
+			const uint8_t *buf = dev_config->rambuf + rd_offset;
+
+			if (!eeprom_emu_is_word_used(dev, buf)) {
+				continue;
+			}
+
+			rc = eeprom_emu_flash_write(dev, next_page_offset + rd_offset, buf,
+						    dev_config->flash_cbs);
+			if (rc) {
+				return rc;
+			}
 		}
 
 		ctx->rlen = 0;
@@ -800,7 +814,7 @@ static DEVICE_API(eeprom, eeprom_emu_api) = {
 			), \
 		.readonly = EEPROM_EMU_READ_ONLY(n), \
 		.page_size = DT_INST_PROP(n, pagesize), \
-		.flash_offset = DT_REG_ADDR(EEPROM_PARTITION(n)), \
+		.flash_offset = PARTITION_NODE_OFFSET(EEPROM_PARTITION(n)), \
 		.flash_size = DT_REG_SIZE(EEPROM_PARTITION(n)), \
 		.partitionerase = DT_INST_PROP(n, partition_erase), \
 		.flash_cbs = PART_CBS(EEPROM_PARTITION(n), \

@@ -16,7 +16,9 @@ supported:
   - counter
   - dac
   - dma
+  - eeprom
   - hwinfo
+  - nvs
   - pwm
   - i2c
   - spi

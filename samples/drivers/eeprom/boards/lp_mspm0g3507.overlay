@@ -1,0 +1,19 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Texas Instruments Incorporated
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	aliases {
+		eeprom-0 = &eeprom0;
+	};
+
+	eeprom0: eeprom0 {
+		compatible = "zephyr,emu-eeprom";
+		size = <DT_SIZE_K(1)>;
+		pagesize = <DT_SIZE_K(2)>;
+		partition = <&storage_partition>;
+		status = "okay";
+	};
+};

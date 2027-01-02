@@ -190,6 +190,34 @@ ZTEST_USER(eeprom, test_addr_does_not_alias)
 		"High bank did not retain its own data");
 }
 
+/* Test data survive when the changes fill the EEPROM page and it is compacted */
+ZTEST_USER(eeprom, test_write_until_page_compaction)
+{
+	const size_t last = eeprom_get_size(eeprom) - sizeof(uint32_t);
+	const uint32_t first_pattern = 0xA5A5A5A5U;
+	const uint32_t last_pattern = 0x5A5A5A5AU;
+	uint32_t rd;
+	int rc;
+
+	rc = eeprom_write(eeprom, last, &last_pattern, sizeof(last_pattern));
+	zassert_ok(rc, "Unexpected error code (%d)", rc);
+
+	for (uint32_t i = 0; i < 512; i++) {
+		const uint32_t wr = first_pattern ^ i;
+
+		rc = eeprom_write(eeprom, 0, &wr, sizeof(wr));
+		zassert_ok(rc, "Unexpected error code (%d) at write %u", rc, i);
+
+		rc = eeprom_read(eeprom, 0, &rd, sizeof(rd));
+		zassert_ok(rc, "Unexpected error code (%d) at write %u", rc, i);
+		zassert_equal(wr, rd, "Unexpected data 0x%08x at write %u", rd, i);
+	}
+
+	rc = eeprom_read(eeprom, last, &rd, sizeof(rd));
+	zassert_ok(rc, "Unexpected error code (%d)", rc);
+	zassert_equal(last_pattern, rd, "Data lost by page compaction (0x%08x)", rd);
+}
+
 static void *eeprom_setup(void)
 {
 	zassert_true(device_is_ready(eeprom), "EEPROM device not ready");
