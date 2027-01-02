@@ -45,8 +45,11 @@ void sdhc_common_dt_props_init(struct sdhc_host_props *props, const struct sdhc_
 		props->hs400_enhanced_strobe_support ? "true" : "false");
 }
 
-void sdhc_common_dt_caps_restrict(struct sdhc_host_caps *caps, const struct sdhc_common_config *cfg)
+void sdhc_common_dt_props_restrict(struct sdhc_host_props *props,
+				   const struct sdhc_common_config *cfg)
 {
+	struct sdhc_host_caps *caps = &props->host_caps;
+
 	if ((cfg->sd_uhs_modes & SDHC_COMMON_SD_UHS_SDR50) == 0U) {
 		caps->sdr50_support = 0;
 	}
@@ -55,6 +58,15 @@ void sdhc_common_dt_caps_restrict(struct sdhc_host_caps *caps, const struct sdhc
 	}
 	if ((cfg->sd_uhs_modes & SDHC_COMMON_SD_UHS_SDR104) == 0U) {
 		caps->sdr104_support = 0;
+	}
+	if (cfg->bus_width < 8U) {
+		caps->bus_8_bit_support = 0U;
+	}
+	if (caps->bus_8_bit_support == 0U) {
+		props->hs400_support = false;
+	}
+	if (!props->hs400_support) {
+		props->hs400_enhanced_strobe_support = false;
 	}
 
 	LOG_DBG("SDHC UHS-I modes: sdr50 %s, ddr50 %s, sdr104 %s",

@@ -60,6 +60,7 @@ LOG_MODULE_REGISTER(sdhc_dwcmshc_rockchip, CONFIG_SDHC_LOG_LEVEL);
 #define DLL_TXCLK_NO_INVERTER       BIT(29)
 #define DLL_TAP_VALUE_SEL           BIT(25)
 #define DLL_TAP_VALUE_OFFSET        8U
+#define DLL_RXCLK_NO_INVERTER       BIT(29)
 #define DLL_RXCLK_ORI_GATE          BIT(31)
 #define DLL_CMDOUT_TAPNUM_FROM_SW   BIT(24)
 #define DLL_CMDOUT_SRC_CLK_NEG      BIT(28)
@@ -175,25 +176,24 @@ static int rockchip_dwcmshc_set_sdhci_clock(const struct device *dev, uint32_t c
 					    uint32_t *actual_clk)
 {
 	const struct rockchip_dwcmshc_config *cfg = rockchip_dwcmshc_get_config(dev);
-	struct sdhc_dwcmshc_host *host = sdhc_dwcmshc_get_host(dev);
+	const struct sdhc_standard_host_common_config *config = dev->config;
+	struct sdhc_standard_host_common_data *host = dev->data;
 	uint32_t input_clk = clock_hz;
-	uint32_t clk_div;
-	uint16_t clk;
 	int enable_ret;
 	int ret;
 
-	if (sdhc_dwcmshc_wait_inhibit_clear(
+	if (sdhc_standard_wait_inhibit(
 		    dev,
 		    SDHC_REG_PRESENT_STATE_CMD_INHIBIT | SDHC_REG_PRESENT_STATE_DAT_INHIBIT,
-		    K_MSEC(ROCKCHIP_CLOCK_INHIBIT_TIMEOUT_MS)) != 0) {
+		    ROCKCHIP_CLOCK_INHIBIT_TIMEOUT_MS) != 0) {
 		LOG_ERR("clock change to %u blocked, present=0x%08x", clock_hz,
 			sdhc_standard_read32(dev, SDHC_REG_PRESENT_STATE));
 		return -EBUSY;
 	}
 
-	sdhc_standard_write16(dev, SDHC_REG_CLOCK_CTRL, 0U);
-	if (clock_hz == 0U) {
-		return 0;
+	ret = sdhc_standard_sd_clock_stop(dev);
+	if ((ret != 0) || (clock_hz == 0U)) {
+		return ret;
 	}
 
 	ret = clock_control_set_rate(cfg->clocks[ROCKCHIP_DWCMSHC_CLK_CORE].dev,
@@ -201,27 +201,29 @@ static int rockchip_dwcmshc_set_sdhci_clock(const struct device *dev, uint32_t c
 				     (clock_control_subsys_rate_t)(uintptr_t)clock_hz);
 	if (ret != 0) {
 		LOG_WRN("failed to set eMMC core clock %u: %d, using max clock %u", clock_hz, ret,
-			host->max_clk);
-		input_clk = host->max_clk;
+			config->common.max_bus_freq);
+		input_clk = config->common.max_bus_freq;
 	} else if (clock_control_get_rate(cfg->clocks[ROCKCHIP_DWCMSHC_CLK_CORE].dev,
 					  cfg->clocks[ROCKCHIP_DWCMSHC_CLK_CORE].id,
 					  &input_clk) != 0) {
-		LOG_WRN("failed to get eMMC core clock, using max clock %u", host->max_clk);
-		input_clk = host->max_clk;
+		LOG_WRN("failed to get eMMC core clock, using max clock %u",
+			config->common.max_bus_freq);
+		input_clk = config->common.max_bus_freq;
 	} else {
 		/* input_clk holds the programmed core clock rate. */
 	}
 	*actual_clk = input_clk;
 
 	/* Program and briefly stabilize the SDHCI divider before configuring the PHY DLL. */
-	clk = sdhc_dwcmshc_calc_clk(host, input_clk, clock_hz, &clk_div);
-	enable_ret = sdhc_dwcmshc_enable_clk(dev, clk);
+
+	host->base_clock_hz = input_clk;
+	enable_ret = sdhc_standard_clock_set(dev, clock_hz);
 	if (enable_ret != 0) {
 		LOG_ERR("temporary clock failed to stabilize: %d", enable_ret);
 		return enable_ret;
 	}
-	LOG_DBG("temporary clock: request=%u input=%u div=%u ctrl=0x%04x", clock_hz, input_clk,
-		clk_div, sdhc_standard_read16(dev, SDHC_REG_CLOCK_CTRL));
+	LOG_DBG("temporary clock: request=%u input=%u ctrl=0x%04x", clock_hz, input_clk,
+		sdhc_standard_read16(dev, SDHC_REG_CLOCK_CTRL));
 
 	return 0;
 }
@@ -240,7 +242,6 @@ static int rockchip_dwcmshc_set_clock(const struct device *dev, uint32_t clock_h
 	const struct rockchip_dwcmshc_taps *taps = &cfg->variant->taps;
 	uint32_t actual_clk = clock_hz;
 	uint32_t extra;
-	int enable_ret;
 	int ret;
 
 	ret = rockchip_dwcmshc_set_sdhci_clock(dev, clock_hz, &actual_clk);
@@ -248,7 +249,7 @@ static int rockchip_dwcmshc_set_clock(const struct device *dev, uint32_t clock_h
 		return ret;
 	}
 	LOG_DBG("platform clock: request=%u input=%u timing=%s", clock_hz, actual_clk,
-		sdhc_timing_mode_str(host->ios.timing));
+		sdhc_timing_mode_str(host->standard.io.timing));
 
 	/* Gate the card clock and clear the temporary divider before changing the DLL. */
 	sdhc_standard_write16(dev, SDHC_REG_CLOCK_CTRL, 0U);
@@ -280,8 +281,7 @@ static int rockchip_dwcmshc_set_clock(const struct device *dev, uint32_t clock_h
 		if (!WAIT_FOR(rockchip_dwcmshc_dll_locked(dev, &dll_status),
 			      ROCKCHIP_DLL_LOCK_TIMEOUT_US, k_busy_wait(1U))) {
 			LOG_ERR("eMMC DLL lock timeout");
-			ret = -ETIMEDOUT;
-			goto exit;
+			return -ETIMEDOUT;
 		}
 
 		dll_lock_value = ((dll_status & 0xffU) * 2U) & 0xffU;
@@ -296,7 +296,7 @@ static int rockchip_dwcmshc_set_clock(const struct device *dev, uint32_t clock_h
 
 		txclk_tapnum = taps->hs200_tx_tap;
 		if (((taps->flags & RK_DLL_CMD_OUT) != 0U) &&
-		    (host->ios.timing == SDHC_TIMING_HS400)) {
+		    (host->standard.io.timing == SDHC_TIMING_HS400)) {
 			txclk_tapnum = taps->hs400_tx_tap;
 
 			extra = DLL_CMDOUT_SRC_CLK_NEG | DLL_CMDOUT_BOTH_CLK_EDGE |
@@ -323,18 +323,18 @@ static int rockchip_dwcmshc_set_clock(const struct device *dev, uint32_t clock_h
 		}
 		sdhc_standard_write32(dev, DWCMSHC_EMMC_DLL_STRBIN, extra);
 
-		if ((host->ios.timing == SDHC_TIMING_HS400) &&
+		if ((host->standard.io.timing == SDHC_TIMING_HS400) &&
 		    ((taps->flags & RK_DLL_CMD_OUT) != 0U)) {
 			LOG_DBG("DLL configured: clock=%u lock_value=%u timing=%s tx_tap=%u "
 				"cmd_tap=%u strbin_tap=%u",
 				actual_clk, dll_lock_value,
-				sdhc_timing_mode_str(host->ios.timing), txclk_tapnum,
+				sdhc_timing_mode_str(host->standard.io.timing), txclk_tapnum,
 				taps->hs400_cmd_tap, taps->hs400_strbin_tap);
 		} else {
 			LOG_DBG("DLL configured: clock=%u lock_value=%u timing=%s tx_tap=%u "
 				"strbin_tap=%u",
 				actual_clk, dll_lock_value,
-				sdhc_timing_mode_str(host->ios.timing), txclk_tapnum,
+				sdhc_timing_mode_str(host->standard.io.timing), txclk_tapnum,
 				taps->hs400_strbin_tap);
 		}
 	} else {
@@ -352,7 +352,12 @@ static int rockchip_dwcmshc_set_clock(const struct device *dev, uint32_t clock_h
 		/* Reset the clock phase when the frequency is lower than 100 MHz. */
 		sdhc_standard_write32(dev, DWCMSHC_EMMC_DLL_CTRL,
 				      DWCMSHC_EMMC_DLL_BYPASS | DWCMSHC_EMMC_DLL_START);
-		sdhc_standard_write32(dev, DWCMSHC_EMMC_DLL_RXCLK, DLL_RXCLK_ORI_GATE);
+		/* Use the non-inverted RX clock for HS52 in DLL bypass mode. */
+		extra = DLL_RXCLK_ORI_GATE;
+		if (host->standard.io.timing == SDHC_TIMING_HS) {
+			extra |= DLL_RXCLK_NO_INVERTER;
+		}
+		sdhc_standard_write32(dev, DWCMSHC_EMMC_DLL_RXCLK, extra);
 		sdhc_standard_write32(dev, DWCMSHC_EMMC_DLL_TXCLK, 0U);
 		sdhc_standard_write32(dev, DWCMSHC_EMMC_DLL_CMDOUT, 0U);
 		/*
@@ -366,28 +371,22 @@ static int rockchip_dwcmshc_set_clock(const struct device *dev, uint32_t clock_h
 			taps->ddr50_strbin_delay_num);
 	}
 
-exit:
-	/* Re-enable the card output clock directly from the CRU rate (divider 0). */
-	enable_ret = sdhc_dwcmshc_enable_clk(dev, 0U);
-	if (enable_ret != 0) {
-		LOG_ERR("final divider-zero clock failed to stabilize: %d", enable_ret);
-		if (ret == 0) {
-			ret = enable_ret;
-		}
-	}
-	LOG_DBG("final clock: request=%u input=%u div=0 ctrl=0x%04x ret=%d", clock_hz, actual_clk,
+	/* Restore the divider and supply the card clock only after the DLL is ready. */
+	ret = sdhc_standard_clock_set(dev, clock_hz);
+	LOG_DBG("final clock: request=%u input=%u ctrl=0x%04x ret=%d", clock_hz, actual_clk,
 		sdhc_standard_read16(dev, SDHC_REG_CLOCK_CTRL), ret);
 
 	return ret;
 }
 
-static int rockchip_dwcmshc_set_ios_post(const struct device *dev, const struct sdhc_io *ios)
+static int rockchip_dwcmshc_set_enhanced_strobe(const struct device *dev, bool enable)
 {
 	uint32_t reg = rockchip_dwcmshc_vendor_area1(dev) + DWCMSHC_EMMC_CONTROL;
 	uint32_t vendor = sdhc_standard_read32(dev, reg);
-	bool enhanced_strobe = (ios->timing == SDHC_TIMING_HS400) && ios->enhanced_strobe;
+	struct sdhc_dwcmshc_host *host = sdhc_dwcmshc_get_host(dev);
+	bool enhanced_strobe = enable && (host->standard.io.timing == SDHC_TIMING_HS400);
 
-	if (ios->timing == SDHC_TIMING_HS400) {
+	if (host->standard.io.timing == SDHC_TIMING_HS400) {
 		vendor |= DWCMSHC_CARD_IS_EMMC;
 	}
 
@@ -526,7 +525,7 @@ static int rockchip_dwcmshc_reset(const struct device *dev, uint8_t mask)
 		}
 	}
 
-	ret = sdhc_dwcmshc_sw_reset(dev, mask);
+	ret = sdhc_standard_sw_reset(dev, mask);
 	sdhc_standard_write32(dev, DWCMSHC_EMMC_MISC_CON, misc | DWCMSHC_MISC_INTCLK_EN);
 
 	return ret;
@@ -534,9 +533,7 @@ static int rockchip_dwcmshc_reset(const struct device *dev, uint8_t mask)
 
 static int rockchip_dwcmshc_init(const struct device *dev)
 {
-	const struct sdhc_dwcmshc_host_config *host_config = sdhc_dwcmshc_get_config(dev);
 	const struct rockchip_dwcmshc_config *cfg = rockchip_dwcmshc_get_config(dev);
-	struct sdhc_dwcmshc_host *host = sdhc_dwcmshc_get_host(dev);
 	int ret;
 
 	ret = pinctrl_apply_state(cfg->pincfg, PINCTRL_STATE_DEFAULT);
@@ -552,25 +549,18 @@ static int rockchip_dwcmshc_init(const struct device *dev)
 		}
 	}
 
-	host->max_clk = host_config->standard.common.max_bus_freq;
-	host->quirks = cfg->variant->quirks;
 	ret = rockchip_dwcmshc_enable_clocks(dev);
 	if (ret != 0) {
 		return ret;
 	}
-	LOG_DBG("platform initialized: max_clk=%u", host->max_clk);
 
 	return 0;
 }
 
 /* clang-format off */
 static const struct rockchip_dwcmshc_variant rk3588_dwcmshc_variant = {
-	.quirks = 0U,
 	.ops = {
 		.init = rockchip_dwcmshc_init,
-		.reset = rockchip_dwcmshc_reset,
-		.set_clock = rockchip_dwcmshc_set_clock,
-		.set_ios_post = rockchip_dwcmshc_set_ios_post,
 		.dump_regs = rockchip_dwcmshc_dump_regs,
 	},
 	.taps = {
@@ -583,6 +573,13 @@ static const struct rockchip_dwcmshc_variant rk3588_dwcmshc_variant = {
 	},
 };
 /* clang-format on */
+
+const static struct sdhc_standard_host_ops rockchip_standard_ops = {
+	.set_timing = sdhc_dwcmshc_set_timing,
+	.reset = rockchip_dwcmshc_reset,
+	.set_clock = rockchip_dwcmshc_set_clock,
+	.set_enhanced_strobe = rockchip_dwcmshc_set_enhanced_strobe,
+};
 
 static DEVICE_API(sdhc, rockchip_dwcmshc_api) = {
 	.reset = sdhc_dwcmshc_reset,
@@ -648,7 +645,7 @@ static DEVICE_API(sdhc, rockchip_dwcmshc_api) = {
 	};                                                                                         \
                                                                                                    \
 	static const struct sdhc_dwcmshc_host_config rockchip_dwcmshc_host_config_##node_id = {    \
-		.standard = SDHC_STANDARD_COMMON_CONFIG_DT_INIT(node_id, NULL),                    \
+		.standard = SDHC_STANDARD_COMMON_CONFIG_DT_INIT(node_id, &rockchip_standard_ops),  \
 		.non_removable = DT_PROP(node_id, non_removable),                                  \
 		.ops = &(variant_data).ops,                                                        \
 		.platform_config = &rockchip_dwcmshc_platform_config_##node_id,                    \

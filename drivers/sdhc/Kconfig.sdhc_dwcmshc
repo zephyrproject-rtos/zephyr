@@ -3,8 +3,8 @@
 
 config SDHC_DWCMSHC
 	bool "DWC MSHC SDHCI core"
-	select EVENTS
 	select SDHC_STANDARD_CORE
+	select SDHC_STANDARD_CORE_HOST_OPS
 	select SDHC_SUPPORTS_NATIVE_MODE
 	select SDHC_SUPPORTS_UHS
 	help
