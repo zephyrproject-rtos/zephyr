@@ -302,7 +302,9 @@ struct dns_socket_dispatcher {
 	 */
 	struct dns_socket_dispatcher *pair;
 	/** Registered as the pair of another context, which delegates to
-	 * this one and whose socket service delivers the traffic.
+	 * this one the traffic on their shared port. The own socket of a
+	 * paired resolver is polled by its socket service as well, for the
+	 * replies sent to its source port.
 	 */
 	bool paired;
 	/** Mutex lock protecting access to this dispatcher context */
