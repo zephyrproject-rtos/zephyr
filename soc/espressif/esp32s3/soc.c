@@ -17,7 +17,6 @@
 #include <psram.h>
 #include <soc/interrupts.h>
 #include <esp_cpu.h>
-#include <zephyr/drivers/interrupt_controller/intc_esp32.h>
 #include <zephyr/sys/printk.h>
 
 extern FUNC_NORETURN void z_prep_c(void);

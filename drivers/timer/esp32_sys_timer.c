@@ -13,7 +13,6 @@
 #include <rom/ets_sys.h>
 #include <esp_attr.h>
 
-#include <zephyr/drivers/interrupt_controller/intc_esp32.h>
 #include <zephyr/drivers/timer/system_timer.h>
 #include <zephyr/sys/clock.h>
 #include <soc.h>
@@ -22,8 +21,11 @@
 
 #include "esp32_sys_timer.h"
 
+/* The OS tick interrupt of the systimer; the other one serves esp_timer */
+#define ESP32_SYS_TIMER_IRQ DT_IRQN_BY_NAME(DT_NODELABEL(systimer0), os_tick)
+
 #if defined(CONFIG_TEST)
-const int32_t z_sys_timer_irq_for_test = DT_IRQN(DT_NODELABEL(systimer0));
+const int32_t z_sys_timer_irq_for_test = ESP32_SYS_TIMER_IRQ;
 #endif
 
 #if defined(CONFIG_PM)
@@ -132,7 +134,7 @@ uint32_t sys_clock_cycle_get_32(void)
 	return systimer_ll_get_counter_value_low(systimer_hal.dev, SYSTIMER_COUNTER_OS_TICK);
 }
 
-static void IRAM_ATTR sys_timer_isr(void *arg)
+static void IRAM_ATTR sys_timer_isr(const void *arg)
 {
 	ARG_UNUSED(arg);
 	systimer_ll_clear_alarm_int(systimer_hal.dev, SYSTIMER_ALARM_OS_TICK_CORE0);
@@ -204,18 +206,8 @@ void sys_clock_idle_exit(void)
 
 static int sys_clock_driver_init(void)
 {
-	int ret;
-
-	ret = esp_intr_alloc(
-		DT_IRQ_BY_IDX(DT_NODELABEL(systimer0), 0, irq),
-		ESP_PRIO_TO_FLAGS(DT_IRQ_BY_IDX(DT_NODELABEL(systimer0), 0, priority)) |
-			ESP_INT_FLAGS_CHECK(DT_IRQ_BY_IDX(DT_NODELABEL(systimer0), 0, flags)) |
-			ESP_INTR_FLAG_IRAM,
-		sys_timer_isr, NULL, NULL);
-
-	if (ret != 0) {
-		return ret;
-	}
+	IRQ_CONNECT(ESP32_SYS_TIMER_IRQ, 0, sys_timer_isr, NULL, 0);
+	irq_enable(ESP32_SYS_TIMER_IRQ);
 
 	systimer_hal_init(&systimer_hal);
 	systimer_hal_connect_alarm_counter(&systimer_hal,

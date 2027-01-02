@@ -72,7 +72,6 @@ SECTIONS
     *liblib__libc__picolibc.a:assert.*(.literal .text .literal.* .text.* .iram0 .iram0.* .iram1 .iram1.*)
     *libc.a:libc_tinystdio_vfmprintf.*(.literal .text .literal.* .text.* .iram0 .iram0.* .iram1 .iram1.*)
 
-    *(.literal.esp_intr_disable .literal.esp_intr_disable.* .text.esp_intr_disable .text.esp_intr_disable.*)
     *(.literal.default_intr_handler .text.default_intr_handler .iram1.*.default_intr_handler)
     *(.literal.esp_log_timestamp .text.esp_log_timestamp)
     *(.literal.esp_log_early_timestamp .text.esp_log_early_timestamp)
@@ -281,6 +280,7 @@ SECTIONS
   } > dram_seg
 
   #include <zephyr/linker/common-rom/common-rom-kernel-devices.ld>
+  #include <zephyr/linker/common-rom/common-rom-interrupt-controllers.ld>
   #include <zephyr/linker/common-rom/common-rom-debug.ld>
   #include <zephyr/linker/common-rom/common-rom-misc.ld>
   #include <snippets-sections.ld>
