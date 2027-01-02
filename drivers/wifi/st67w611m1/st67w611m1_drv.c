@@ -658,8 +658,6 @@ static int st67_sta_iface_status(const struct device *dev, struct wifi_iface_sta
 	int ret = 0;
 	struct st67_driver_data *st67_data = dev->data;
 
-	memset(status, 0, sizeof(*status));
-
 	/* No need to fill the struct if disconnected or connecting. */
 	switch (st67_data->sta_current_state) {
 	case ST67_DISCONNECTED:
@@ -721,8 +719,6 @@ static int st67_sap_iface_status(const struct device *dev, struct wifi_iface_sta
 {
 	int ret = 0;
 	struct st67_driver_data *st67_data = dev->data;
-
-	memset(status, 0, sizeof(*status));
 
 	if (st67_data->is_sap_enabled) {
 		status->state = WIFI_STATE_COMPLETED;

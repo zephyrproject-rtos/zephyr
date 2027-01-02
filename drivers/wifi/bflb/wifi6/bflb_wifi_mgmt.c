@@ -312,8 +312,6 @@ static int bflb_wifi_status(const struct device *dev, struct net_if *iface,
 
 	ARG_UNUSED(dev);
 
-	memset(status, 0, sizeof(*status));
-
 	if (wl80211_ap_status() != 0) {
 		status->state = WIFI_STATE_COMPLETED;
 		status->iface_mode = WIFI_MODE_AP;
