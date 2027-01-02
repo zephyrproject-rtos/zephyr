@@ -204,6 +204,8 @@ static inline int dma_channel_config_save_parameters(const struct device *dev, u
 
 	transfer_mode_t transfer_mode;
 	bool activation_with_software_trigger;
+	int src_size;
+	int dest_size;
 
 	/* Save transfer properties required by FSP */
 	switch (cfg->head_block->dest_addr_adj) {
@@ -253,6 +255,17 @@ static inline int dma_channel_config_save_parameters(const struct device *dev, u
 		return -ENOTSUP;
 	}
 
+	/* Convert data sizes following FSP convention */
+	src_size = dma_channel_set_size(cfg->source_data_size);
+	if (src_size < 0) {
+		return src_size;
+	}
+
+	dest_size = dma_channel_set_size(cfg->dest_data_size);
+	if (dest_size < 0) {
+		return dest_size;
+	}
+
 #ifdef CONFIG_CPU_CORTEX_A
 	dma_extended_info_t *p_extend_info = (dma_extended_info_t *)p_info->p_extend_info;
 
@@ -265,9 +278,8 @@ static inline int dma_channel_config_save_parameters(const struct device *dev, u
 		return -ENOTSUP;
 	}
 
-	/* Convert data size following FSP convention */
-	p_extend_info->src_size = dma_channel_set_size(cfg->source_data_size);
-	p_extend_info->dest_size = dma_channel_set_size(cfg->dest_data_size);
+	p_extend_info->src_size = src_size;
+	p_extend_info->dest_size = dest_size;
 
 	p_info->transfer_settings_word_b.dest_addr_mode = dest_transfer_addr_mode;
 	p_info->transfer_settings_word_b.src_addr_mode = src_transfer_addr_mode;
@@ -282,9 +294,8 @@ static inline int dma_channel_config_save_parameters(const struct device *dev, u
 
 	p_extend->unit = config->unit;
 
-	/* Convert data size following FSP convention */
-	p_info->src_size = dma_channel_set_size(cfg->source_data_size);
-	p_info->dest_size = dma_channel_set_size(cfg->dest_data_size);
+	p_info->src_size = src_size;
+	p_info->dest_size = dest_size;
 
 	p_info->p_next1_src = NULL;
 	p_info->p_next1_dest = NULL;
