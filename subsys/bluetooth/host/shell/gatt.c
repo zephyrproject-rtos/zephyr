@@ -265,6 +265,26 @@ static uint8_t discover_func(struct bt_conn *conn,
 	return BT_GATT_ITER_CONTINUE;
 }
 
+static int parse_handle_range(const struct shell *sh, size_t argc, char *argv[],
+			      uint16_t *start_handle, uint16_t *end_handle)
+{
+	const char *start_arg = argc > 2 ? argv[2] : STRINGIFY(BT_ATT_FIRST_ATTRIBUTE_HANDLE);
+	const char *end_arg = argc > 3 ? argv[3] : STRINGIFY(BT_ATT_LAST_ATTRIBUTE_HANDLE);
+	int err = 0;
+	long start = shell_strtol(start_arg, 16, &err);
+	long end = shell_strtol(end_arg, 16, &err);
+
+	if (err != 0 || start < BT_ATT_FIRST_ATTRIBUTE_HANDLE ||
+	    end > BT_ATT_LAST_ATTRIBUTE_HANDLE || start > end) {
+		shell_error(sh, "Invalid handle range %s-%s", start_arg, end_arg);
+		return -ENOEXEC;
+	}
+
+	*start_handle = (uint16_t)start;
+	*end_handle = (uint16_t)end;
+	return 0;
+}
+
 static int cmd_discover(const struct shell *sh, size_t argc, char *argv[])
 {
 	struct gatt_op_context *ctx;
@@ -281,9 +301,13 @@ static int cmd_discover(const struct shell *sh, size_t argc, char *argv[])
 		return -ENOEXEC;
 	}
 
+	err = parse_handle_range(sh, argc, argv, &ctx->discover.start_handle,
+				 &ctx->discover.end_handle);
+	if (err != 0) {
+		return err;
+	}
+
 	ctx->discover.func = discover_func;
-	ctx->discover.start_handle = BT_ATT_FIRST_ATTRIBUTE_HANDLE;
-	ctx->discover.end_handle = BT_ATT_LAST_ATTRIBUTE_HANDLE;
 	SET_CHAN_OPT_ANY(ctx->discover);
 
 	if (argc > 1) {
@@ -291,13 +315,6 @@ static int cmd_discover(const struct shell *sh, size_t argc, char *argv[])
 		ctx->uuid.val = strtoul(argv[1], NULL, 16);
 		if (ctx->uuid.val) {
 			ctx->discover.uuid = &ctx->uuid.uuid;
-		}
-	}
-
-	if (argc > 2) {
-		ctx->discover.start_handle = strtoul(argv[2], NULL, 16);
-		if (argc > 3) {
-			ctx->discover.end_handle = strtoul(argv[3], NULL, 16);
 		}
 	}
 
@@ -439,10 +456,14 @@ static int cmd_read_uuid(const struct shell *sh, size_t argc, char *argv[])
 		return -EBUSY;
 	}
 
+	err = parse_handle_range(sh, argc, argv, &ctx->read.by_uuid.start_handle,
+				 &ctx->read.by_uuid.end_handle);
+	if (err != 0) {
+		return err;
+	}
+
 	ctx->read.func = read_func;
 	ctx->read.handle_count = 0;
-	ctx->read.by_uuid.start_handle = BT_ATT_FIRST_ATTRIBUTE_HANDLE;
-	ctx->read.by_uuid.end_handle = BT_ATT_LAST_ATTRIBUTE_HANDLE;
 	SET_CHAN_OPT_ANY(ctx->read);
 
 	if (argc > 1) {
@@ -452,11 +473,10 @@ static int cmd_read_uuid(const struct shell *sh, size_t argc, char *argv[])
 		}
 	}
 
-	if (argc > 2) {
-		ctx->read.by_uuid.start_handle = strtoul(argv[2], NULL, 16);
-		if (argc > 3) {
-			ctx->read.by_uuid.end_handle = strtoul(argv[3], NULL, 16);
-		}
+	if (ctx->read.by_uuid.uuid == NULL) {
+		(void)memset(&ctx->read, 0, sizeof(ctx->read));
+		shell_error(sh, "Invalid UUID %s", argv[1]);
+		return -ENOEXEC;
 	}
 
 	err = bt_gatt_read(default_conn, &ctx->read);
@@ -497,6 +517,12 @@ static int cmd_write(const struct shell *sh, size_t argc, char *argv[])
 
 	handle = strtoul(argv[1], NULL, 16);
 	offset = strtoul(argv[2], NULL, 16);
+
+	if (handle == 0U) {
+		(void)memset(&ctx->write, 0, sizeof(ctx->write));
+		shell_error(sh, "Invalid handle 0x%04x", handle);
+		return -ENOEXEC;
+	}
 
 	ctx->write.length = hex2bin(argv[3], strlen(argv[3]),
 				    ctx->write_buf, sizeof(ctx->write_buf));
@@ -554,6 +580,11 @@ static int cmd_write_without_rsp(const struct shell *sh,
 	}
 
 	handle = strtoul(argv[1], NULL, 16);
+	if (handle == 0U) {
+		shell_error(sh, "Invalid handle 0x%04x", handle);
+		return -ENOEXEC;
+	}
+
 	gatt_write_without_rsp_buf[0] = strtoul(argv[2], NULL, 16);
 	len = 1U;
 
@@ -619,6 +650,8 @@ static uint8_t notify_func(struct bt_conn *conn,
 
 static int cmd_subscribe(const struct shell *sh, size_t argc, char *argv[])
 {
+	uint16_t ccc_handle;
+	uint16_t value_handle;
 	int err;
 
 	if (subscribe_params.value_handle) {
@@ -632,8 +665,21 @@ static int cmd_subscribe(const struct shell *sh, size_t argc, char *argv[])
 		return -ENOEXEC;
 	}
 
-	subscribe_params.ccc_handle = strtoul(argv[1], NULL, 16);
-	subscribe_params.value_handle = strtoul(argv[2], NULL, 16);
+	ccc_handle = strtoul(argv[1], NULL, 16);
+	value_handle = strtoul(argv[2], NULL, 16);
+	if (value_handle == 0U) {
+		shell_error(sh, "Invalid value handle 0x%04x", value_handle);
+		return -ENOEXEC;
+	}
+
+	/* A zero CCC handle requests automatic discovery, if supported */
+	if (!IS_ENABLED(CONFIG_BT_GATT_AUTO_DISCOVER_CCC) && ccc_handle == 0U) {
+		shell_error(sh, "Invalid CCC handle 0x%04x", ccc_handle);
+		return -ENOEXEC;
+	}
+
+	subscribe_params.ccc_handle = ccc_handle;
+	subscribe_params.value_handle = value_handle;
 	subscribe_params.value = BT_GATT_CCC_NOTIFY;
 	subscribe_params.notify = notify_func;
 	SET_CHAN_OPT_ANY(subscribe_params);
@@ -666,6 +712,8 @@ static int cmd_resubscribe(const struct shell *sh, size_t argc,
 				char *argv[])
 {
 	bt_addr_le_t addr;
+	uint16_t ccc_handle;
+	uint16_t value_handle;
 	int err;
 
 	if (subscribe_params.value_handle) {
@@ -680,8 +728,21 @@ static int cmd_resubscribe(const struct shell *sh, size_t argc,
 		return -ENOEXEC;
 	}
 
-	subscribe_params.ccc_handle = strtoul(argv[2], NULL, 16);
-	subscribe_params.value_handle = strtoul(argv[3], NULL, 16);
+	/* Resubscribe does not support automatic CCC discovery */
+	ccc_handle = strtoul(argv[2], NULL, 16);
+	value_handle = strtoul(argv[3], NULL, 16);
+	if (ccc_handle == 0U) {
+		shell_error(sh, "Invalid CCC handle 0x%04x", ccc_handle);
+		return -ENOEXEC;
+	}
+
+	if (value_handle == 0U) {
+		shell_error(sh, "Invalid value handle 0x%04x", value_handle);
+		return -ENOEXEC;
+	}
+
+	subscribe_params.ccc_handle = ccc_handle;
+	subscribe_params.value_handle = value_handle;
 	subscribe_params.value = BT_GATT_CCC_NOTIFY;
 	subscribe_params.notify = notify_func;
 	SET_CHAN_OPT_ANY(subscribe_params);
