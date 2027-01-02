@@ -51,17 +51,17 @@ struct native_pty_status {
 #ifdef CONFIG_UART_ASYNC_API
 	struct  {
 		const struct device *dev;
-		struct k_work_delayable tx_done;
+		struct k_timer tx_timer;
 		uart_callback_t user_callback;
 		void *user_data;
 		const uint8_t *tx_buf;
 		size_t tx_len;
 		uint8_t *rx_buf;
 		size_t rx_len;
-		/* Instance-specific RX thread. */
-		struct k_thread rx_thread;
-		/* Stack for RX thread */
-		K_KERNEL_STACK_MEMBER(rx_stack, CONFIG_ARCH_POSIX_RECOMMENDED_STACK_SIZE);
+		/* Set from uart_rx_enable() until UART_RX_DISABLED is reported */
+		bool rx_active;
+		/* Wakes the instance's RX thread when RX is enabled */
+		struct k_sem rx_start;
 	} async;
 #endif /* CONFIG_UART_ASYNC_API */
 #ifdef CONFIG_UART_INTERRUPT_DRIVEN
@@ -87,7 +87,7 @@ static int np_uart_poll_in(const struct device *dev, unsigned char *p_char);
 static int np_uart_init(const struct device *dev);
 
 #ifdef CONFIG_UART_ASYNC_API
-static void np_uart_tx_done_work(struct k_work *work);
+static void np_uart_tx_done(struct k_timer *timer);
 static int np_uart_callback_set(const struct device *dev, uart_callback_t callback,
 				void *user_data);
 static int np_uart_tx(const struct device *dev, const uint8_t *buf, size_t len, int32_t timeout);
@@ -95,6 +95,7 @@ static int np_uart_tx_abort(const struct device *dev);
 static int np_uart_rx_buf_rsp(const struct device *dev, uint8_t *buf, size_t len);
 static int np_uart_rx_enable(const struct device *dev, uint8_t *buf, size_t len, int32_t timeout);
 static int np_uart_rx_disable(const struct device *dev);
+static void np_uart_async_rx_thread(void *arg1, void *arg2, void *arg3);
 #endif /* CONFIG_UART_ASYNC_API */
 
 #ifdef CONFIG_UART_INTERRUPT_DRIVEN
@@ -155,7 +156,18 @@ static DEVICE_API(uart, np_uart_driver_api) = {
 			      (void *)&native_pty_status_##inst,         \
 			      &native_pty_##inst##_cfg,                  \
 			      PRE_KERNEL_1, CONFIG_SERIAL_INIT_PRIORITY, \
-			      &np_uart_driver_api);
+			      &np_uart_driver_api);                      \
+	IF_ENABLED(CONFIG_UART_ASYNC_API, (NATIVE_PTY_ASYNC_RX_THREAD(inst)))
+
+/*
+ * Async RX is serviced by one thread per instance, in place of an RX interrupt.
+ * It is created statically because uart_rx_enable() may be called from interrupt
+ * context, where threads cannot be created.
+ */
+#define NATIVE_PTY_ASYNC_RX_THREAD(inst)                                         \
+	K_THREAD_DEFINE(native_pty_rx_##inst, CONFIG_ARCH_POSIX_RECOMMENDED_STACK_SIZE, \
+			np_uart_async_rx_thread, (void *)DEVICE_DT_INST_GET(inst), NULL, \
+			NULL, K_HIGHEST_THREAD_PRIO, 0, 0);
 
 DT_INST_FOREACH_STATUS_OKAY(NATIVE_PTY_INSTANCE);
 
@@ -212,7 +224,8 @@ static int np_uart_init(const struct device *dev)
 	}
 
 #ifdef CONFIG_UART_ASYNC_API
-	k_work_init_delayable(&d->async.tx_done, np_uart_tx_done_work);
+	k_timer_init(&d->async.tx_timer, np_uart_tx_done, NULL);
+	k_sem_init(&d->async.rx_start, 0, 1);
 	d->async.dev = dev;
 #endif
 
@@ -327,11 +340,14 @@ static int np_uart_callback_set(const struct device *dev, uart_callback_t callba
 	return 0;
 }
 
-static void np_uart_tx_done_work(struct k_work *work)
+/*
+ * Emulate the TX complete interrupt. As with a real UART, this runs in interrupt context, so the
+ * transfer completes regardless of what any thread (e.g. the system work queue) is doing.
+ */
+static void np_uart_tx_done(struct k_timer *timer)
 {
-	struct k_work_delayable *dwork = k_work_delayable_from_work(work);
 	struct native_pty_status *data =
-		CONTAINER_OF(dwork, struct native_pty_status, async.tx_done);
+		CONTAINER_OF(timer, struct native_pty_status, async.tx_timer);
 	struct uart_event evt;
 	unsigned int key = irq_lock();
 
@@ -363,7 +379,7 @@ static int np_uart_tx(const struct device *dev, const uint8_t *buf, size_t len, 
 	data->async.tx_len = len;
 
 	/* Run the callback on the next tick to give the caller time to use the return value */
-	k_work_reschedule(&data->async.tx_done, K_TICKS(1));
+	k_timer_start(&data->async.tx_timer, K_TICKS(1), K_NO_WAIT);
 	return 0;
 }
 
@@ -372,55 +388,61 @@ static int np_uart_tx_abort(const struct device *dev)
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
 	struct native_pty_status *data = dev->data;
-	struct k_work_sync sync;
 	struct uart_event evt;
-	bool not_idle;
+	unsigned int key = irq_lock();
 
-	/* Cancel the callback */
-	not_idle = k_work_cancel_delayable_sync(&data->async.tx_done, &sync);
-	if (!not_idle) {
+	if (data->async.tx_buf == NULL) {
+		/* Nothing in flight, or the transfer has already completed */
+		irq_unlock(key);
 		return -EFAULT;
 	}
 
-	/* Generate TX_DONE event with number of bytes transmitted */
-	evt.type = UART_TX_DONE;
+	/* Cancel the completion, and reset state */
+	k_timer_stop(&data->async.tx_timer);
 	evt.data.tx.buf = data->async.tx_buf;
+	data->async.tx_buf = NULL;
+	irq_unlock(key);
+
+	/* Nothing has been written to the host yet */
+	evt.type = UART_TX_ABORTED;
 	evt.data.tx.len = 0;
 	if (data->async.user_callback) {
 		data->async.user_callback(data->async.dev, &evt, data->async.user_data);
 	}
 
-	/* Reset state */
-	data->async.tx_buf = NULL;
 	return 0;
 }
 
 /*
  * Emulate async interrupts using a polling thread
  */
-static void native_pty_uart_async_poll_function(void *arg1, void *arg2, void *arg3)
+static void np_uart_async_rx(struct native_pty_status *data)
 {
-	const struct device *dev = arg1;
-	struct native_pty_status *data = dev->data;
 	struct uart_event evt;
 	/* Data reported by UART_RX_RDY must stay valid until the user has read it. */
 	size_t rx_offset = 0;
 	int rc;
 
-	ARG_UNUSED(arg2);
-	ARG_UNUSED(arg3);
+	while (true) {
+		/* uart_rx_disable() may clear both from interrupt context */
+		unsigned int key = irq_lock();
+		uint8_t *buf = data->async.rx_buf;
+		size_t len = data->async.rx_len;
 
-	while (data->async.rx_len) {
-		rc = np_uart_read_n(data, data->async.rx_buf + rx_offset,
-				    data->async.rx_len - rx_offset);
+		irq_unlock(key);
+		if (len == 0) {
+			break;
+		}
+
+		rc = np_uart_read_n(data, buf + rx_offset, len - rx_offset);
 		if (rc > 0) {
 			/* Data received */
 			evt.type = UART_RX_RDY;
-			evt.data.rx.buf = data->async.rx_buf;
+			evt.data.rx.buf = buf;
 			evt.data.rx.offset = rx_offset;
 			evt.data.rx.len = rc;
 			rx_offset += rc;
-			if (rx_offset >= data->async.rx_len) {
+			if (rx_offset >= len) {
 				rx_offset = 0;
 			}
 			/* User callback */
@@ -435,9 +457,26 @@ static void native_pty_uart_async_poll_function(void *arg1, void *arg2, void *ar
 		}
 	}
 
+	/* The callback may enable RX again */
+	data->async.rx_active = false;
+
 	if (data->async.user_callback) {
 		evt.type = UART_RX_DISABLED;
 		data->async.user_callback(data->async.dev, &evt, data->async.user_data);
+	}
+}
+
+static void np_uart_async_rx_thread(void *arg1, void *arg2, void *arg3)
+{
+	const struct device *dev = arg1;
+	struct native_pty_status *data = dev->data;
+
+	ARG_UNUSED(arg2);
+	ARG_UNUSED(arg3);
+
+	while (true) {
+		(void)k_sem_take(&data->async.rx_start, K_FOREVER);
+		np_uart_async_rx(data);
 	}
 }
 
@@ -452,22 +491,23 @@ static int np_uart_rx_enable(const struct device *dev, uint8_t *buf, size_t len,
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
 	struct native_pty_status *data = dev->data;
+	unsigned int key;
 
 	ARG_UNUSED(timeout);
 
-	if (data->async.rx_buf != NULL) {
+	key = irq_lock();
+	/* Busy until the previous reception has reported UART_RX_DISABLED */
+	if (data->async.rx_active) {
+		irq_unlock(key);
 		return -EBUSY;
 	}
 
+	data->async.rx_active = true;
 	data->async.rx_buf = buf;
 	data->async.rx_len = len;
+	irq_unlock(key);
 
-	/* Create a thread which will wait for data - replacement for IRQ */
-	k_thread_create(&data->async.rx_thread, data->async.rx_stack,
-			K_KERNEL_STACK_SIZEOF(data->async.rx_stack),
-			native_pty_uart_async_poll_function,
-			(void *)dev, NULL, NULL,
-			K_HIGHEST_THREAD_PRIO, 0, K_NO_WAIT);
+	k_sem_give(&data->async.rx_start);
 	return 0;
 }
 
@@ -476,16 +516,19 @@ static int np_uart_rx_disable(const struct device *dev)
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
 	struct native_pty_status *data = dev->data;
+	unsigned int key = irq_lock();
 
 	if (data->async.rx_buf == NULL) {
+		irq_unlock(key);
 		return -EFAULT;
 	}
 
+	/* The RX thread stops and reports UART_RX_DISABLED */
 	data->async.rx_len = 0;
 	data->async.rx_buf = NULL;
+	irq_unlock(key);
 
-	/* Wait for RX thread to terminate */
-	return k_thread_join(&data->async.rx_thread, K_FOREVER);
+	return 0;
 }
 
 #endif /* CONFIG_UART_ASYNC_API */

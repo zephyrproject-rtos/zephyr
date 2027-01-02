@@ -1,0 +1,9 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* Use a PTY UART that is not the console, so test traffic stays off stdout. */
+&uart1 {
+	status = "okay";
+};
