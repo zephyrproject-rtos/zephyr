@@ -1,0 +1,33 @@
+common:
+  tags:
+    - drivers
+    - dma
+  depends_on: dma
+  # The tests read registers of the eDMA v2 (CR, DCHPRIn)
+  filter: CONFIG_DMA_MCUX_EDMA and dt_nodelabel_enabled("edma0")
+  integration_platforms:
+    - mimxrt1170_evk@B/mimxrt1176/cm7
+tests:
+  drivers.dma.mcux_edma.halt_on_error:
+    platform_allow:
+      - frdm_k64f
+      - mimxrt1060_evk/mimxrt1062/qspi
+      - mimxrt1170_evk@A/mimxrt1176/cm7
+      - mimxrt1170_evk@B/mimxrt1176/cm7
+  drivers.dma.mcux_edma.no_halt_on_error:
+    platform_allow:
+      - frdm_k64f
+      - mimxrt1060_evk/mimxrt1062/qspi
+      - mimxrt1170_evk@A/mimxrt1176/cm7
+      - mimxrt1170_evk@B/mimxrt1176/cm7
+    extra_args:
+      - EXTRA_DTC_OVERLAY_FILE="no_halt_on_error.overlay"
+  drivers.dma.mcux_edma.priority:
+    # The expected values are for the 32 channels of the i.MX RT1170 eDMA
+    platform_allow:
+      - mimxrt1170_evk@A/mimxrt1176/cm7
+      - mimxrt1170_evk@B/mimxrt1176/cm7
+    extra_args:
+      - EXTRA_DTC_OVERLAY_FILE="priority.overlay"
+    extra_configs:
+      - CONFIG_TEST_MCUX_EDMA_PRIORITY=y

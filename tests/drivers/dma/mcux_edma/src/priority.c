@@ -7,9 +7,9 @@
 /*
  * Check the nxp,channel-priorities and nxp,channel-preemption properties of
  * the MCUX eDMA driver (eDMA version 2). The test reads DCHPRIn after boot
- * and compares it with values that are calculated by hand from the board
- * overlay, not with the algorithm of the driver. Then it does a memory to
- * memory transfer on each listed channel.
+ * and compares it with values that are calculated by hand from
+ * priority.overlay, not with the algorithm of the driver. Then it does a
+ * memory to memory transfer on each listed channel.
  */
 
 #include <string.h>
