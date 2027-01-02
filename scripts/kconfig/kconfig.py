@@ -49,6 +49,18 @@ def main():
     if args.zephyr_base:
         os.environ['ZEPHYR_BASE'] = args.zephyr_base
 
+    strict_scope = (
+        StrictScope(
+            args.strict_scope_dir,
+            args.strict_exclude_dir,
+            args.strict_scope_file,
+            args.strict_cmdline_file,
+            args.strict_exclude_symbol,
+        )
+        if args.strict_flip_checks
+        else None
+    )
+
     print("Parsing " + args.kconfig_file)
     kconf = Kconfig(args.kconfig_file, warn_to_stderr=False, suppress_traceback=True)
 
@@ -90,8 +102,8 @@ def main():
         # Print warnings for symbols that didn't get the assigned value. Only
         # do this for handwritten input too, to avoid likely unhelpful warnings
         # when using an old configuration and updating Kconfig files.
-        check_assigned_sym_values(kconf)
-        check_assigned_choice_values(kconf)
+        check_assigned_sym_values(kconf, strict_scope)
+        check_assigned_choice_values(kconf, strict_scope)
 
     if kconf.syms.get('WARN_DEPRECATED', kconf.y).tri_value == 2:
         check_deprecated(kconf)
@@ -131,6 +143,9 @@ def main():
         if error_out:
             err("Aborting due to Kconfig warnings")
 
+    if strict_scope:
+        strict_scope.report()
+
     # All warnings have already been printed above, either by warn() or by the
     # kconf.warnings loop. With --warning-as-error, any of them is fatal, also
     # the ones which are tolerated by default.
@@ -166,7 +181,105 @@ symbols. """
             )
 
 
-def check_assigned_sym_values(kconf):
+class StrictScope:
+    # Decides which configuration fragments an ineffective assignment is an
+    # error for, rather than just a warning.
+    #
+    # A fragment is in scope when it is listed in 'files', or when it sits
+    # anywhere below one of 'dirs' but not below one of 'exclude_dirs'. Those
+    # are the fragments of the project the user builds, and the options the
+    # user passed for the build, so an assignment that Kconfig discards there
+    # is a bug. Everything else - board and SoC defconfigs, shield, snippet and
+    # module fragments, fragments of images taken from outside the project -
+    # is shared between projects and cannot be expected to "take" everywhere,
+    # so those keep warning only.
+    #
+    # Fragments listed in 'cmdline_files' are in scope as well. They are
+    # generated from the symbols given on the CMake command line, so errors
+    # refer to the command line rather than to a file the user never wrote.
+    #
+    # Symbols listed in 'exclude_syms' keep warning only wherever they are
+    # assigned. They are meant for options that tools force on every build,
+    # whether the build can honor them or not.
+
+    def __init__(self, dirs, exclude_dirs, files, cmdline_files, exclude_syms):
+        self.dirs = [os.path.realpath(d) for d in dirs]
+        self.exclude_dirs = [os.path.realpath(d) for d in exclude_dirs]
+        self.files = {os.path.realpath(f) for f in files}
+        self.cmdline_files = {os.path.realpath(f) for f in cmdline_files}
+        self.exclude_syms = set(exclude_syms)
+        self.errors = []
+
+    def covers(self, loc):
+        if loc is None:
+            return False
+
+        path = os.path.realpath(loc[0])
+        if path in self.files or path in self.cmdline_files:
+            return True
+
+        return any(is_below(path, d) for d in self.dirs) and not any(
+            is_below(path, d) for d in self.exclude_dirs
+        )
+
+    def add(self, sym, msg):
+        # Records 'msg' as an error and returns True if the assignment to 'sym'
+        # is in scope. Returns False otherwise, leaving it to the caller to
+        # warn instead.
+
+        loc = sym.user_loc
+        if sym.name in self.exclude_syms or not self.covers(loc):
+            return False
+
+        if os.path.realpath(loc[0]) in self.cmdline_files:
+            where = f"{sym.kconfig.config_prefix}{sym.name} from the CMake command line"
+        else:
+            where = f"{loc[0]}:{loc[1]}"
+
+        self.errors.append(f"{where}: {msg}")
+        return True
+
+    def report(self):
+        # Prints every recorded error and aborts if there were any. All of them
+        # are reported at once so that a single build lists everything that
+        # needs fixing.
+
+        if not self.errors:
+            return
+
+        for msg in self.errors:
+            # Paths must stay on one line to remain copyable and clickable
+            text = textwrap.fill(
+                "error: " + msg, 100, break_on_hyphens=False, break_long_words=False
+            )
+            print("\n" + text, file=sys.stderr)
+
+        err(
+            f"aborting due to {len(self.errors)} ineffective Kconfig "
+            "assignment(s) in project configuration. Assign a value "
+            "that Kconfig can honor, satisfy the missing dependencies, or drop "
+            "the assignment. Building with -DKCONFIG_STRICT=n downgrades this "
+            "to a warning."
+        )
+
+
+def is_below(path, directory):
+    try:
+        return os.path.commonpath([path, directory]) == directory
+    except ValueError:
+        # Paths on different drives on Windows
+        return False
+
+
+def report_ineffective(strict_scope, sym, msg):
+    # Turns an ineffective assignment to 'sym' into an error when it comes from
+    # a fragment in the strict scope, and into a warning otherwise.
+
+    if strict_scope is None or not strict_scope.add(sym, msg):
+        warn(msg)
+
+
+def check_assigned_sym_values(kconf, strict_scope=None):
     # Verifies that the values assigned to symbols "took" (matches the value
     # the symbols actually got), printing warnings otherwise. Choice symbols
     # are checked separately, in check_assigned_choice_values().
@@ -205,7 +318,7 @@ def check_assigned_sym_values(kconf):
 
                 msg += "Check these unsatisfied dependencies: " + ", ".join(expr_strs) + ". "
 
-            warn(msg + SYM_INFO_HINT.format(sym))
+            report_ineffective(strict_scope, sym, msg + SYM_INFO_HINT.format(sym))
 
 
 def missing_deps(sym):
@@ -233,7 +346,7 @@ def missing_deps(sym):
     return [dep for dep in deps if expr_value(dep) == 0]
 
 
-def check_assigned_choice_values(kconf):
+def check_assigned_choice_values(kconf, strict_scope=None):
     # Verifies that any choice symbols that were selected (by setting them to
     # y) ended up as the selection, printing warnings otherwise.
     #
@@ -248,12 +361,14 @@ def check_assigned_choice_values(kconf):
 
     for choice in kconf.unique_choices:
         if choice.user_selection and choice.user_selection is not choice.selection:
-            warn(
+            report_ineffective(
+                strict_scope,
+                choice.user_selection,
                 f"""\
 The choice symbol {choice.user_selection.name_and_loc} was selected (set =y),
 but {choice.selection.name_and_loc if choice.selection else "no symbol"} ended
 up as the choice selection. """
-                + SYM_INFO_HINT.format(choice.user_selection)
+                + SYM_INFO_HINT.format(choice.user_selection),
             )
 
 
@@ -392,6 +507,60 @@ def parse_args():
         action=argparse.BooleanOptionalAction,
         dest='werror',
         help="Turn Kconfig warnings into errors",
+    )
+    parser.add_argument(
+        "--strict-flip-checks",
+        action="store_true",
+        help="Treat an assignment that Kconfig does not honor "
+        "as an error instead of a warning, for the "
+        "fragments selected by --strict-scope-dir and "
+        "--strict-scope-file",
+    )
+    parser.add_argument(
+        "--strict-scope-dir",
+        action="append",
+        default=[],
+        help="Directory whose configuration fragments the "
+        "strict checks apply to, including fragments in "
+        "its subdirectories. May be given multiple "
+        "times.",
+    )
+    parser.add_argument(
+        "--strict-exclude-dir",
+        action="append",
+        default=[],
+        help="Directory whose configuration fragments the "
+        "strict checks do not apply to, even when it is "
+        "below a --strict-scope-dir. May be given "
+        "multiple times.",
+    )
+    parser.add_argument(
+        "--strict-scope-file",
+        action="append",
+        default=[],
+        help="Configuration fragment the strict checks apply "
+        "to, regardless of its location and of "
+        "--strict-exclude-dir. May be given multiple "
+        "times.",
+    )
+    parser.add_argument(
+        "--strict-cmdline-file",
+        action="append",
+        default=[],
+        help="Configuration fragment generated from the "
+        "symbols given on the CMake command line. The "
+        "strict checks apply to it like to "
+        "--strict-scope-file, but errors refer to the "
+        "command line instead of the file. May be given "
+        "multiple times.",
+    )
+    parser.add_argument(
+        "--strict-exclude-symbol",
+        action="append",
+        default=[],
+        help="Symbol (without the CONFIG_ prefix) the strict "
+        "checks do not apply to, wherever it is "
+        "assigned. May be given multiple times.",
     )
     parser.add_argument("--zephyr-base", help="Path to current Zephyr installation")
     parser.add_argument("kconfig_file", help="Top-level Kconfig file")

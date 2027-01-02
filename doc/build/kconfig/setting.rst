@@ -112,8 +112,9 @@ Comments use a #:
    # This is a comment
 
 Assignments in configuration files are only respected if the dependencies for
-the symbol are satisfied. A warning is printed otherwise. To figure out what
-the dependencies of a symbol are, use one of the :ref:`interactive
+the symbol are satisfied. A warning is printed otherwise, or an error for the
+fragments covered by :ref:`kconfig_strict` when it is enabled. To figure out
+what the dependencies of a symbol are, use one of the :ref:`interactive
 configuration interfaces <menuconfig>` (you can jump directly to a symbol with
 :kbd:`/`), or look up the symbol in the :ref:`Kconfig search page
 <kconfig-search>`.
@@ -432,6 +433,111 @@ There are two ways to configure a Kconfig ``choice``:
 The :file:`Kconfig.defconfig` method should be used when the dependencies of
 the choice might not be satisfied. In that case, you're setting the default
 selection whenever the user makes the choice visible.
+
+
+.. _kconfig_strict:
+
+Strict checking of ineffective assignments
+==========================================
+
+An assignment that Kconfig cannot honor, because the symbol's dependencies are
+not satisfied or because a ``select`` from another symbol wins, has no effect on
+the build. The value that ends up in :file:`zephyr/.config` is not the one the
+fragment asked for. Such an assignment is usually a leftover from an earlier
+configuration, or a misunderstanding of what the symbol depends on.
+
+Strict checking turns those ineffective assignments into build errors instead of
+warnings. It is disabled by default. When enabled, it applies to the
+configuration of the project being built, that is, of the application, sample
+or test directory passed to ``west build``. Such configuration is written for the targets the
+project is built for, so an assignment that does not take effect there is a bug
+in the project. The checks cover:
+
+* Every fragment anywhere in the project directory, including :file:`prj.conf`,
+  overlay fragments, the :file:`boards/` and :file:`socs/` subdirectories, the
+  :file:`sysbuild/<image>/` directories of a :ref:`sysbuild <sysbuild>` build,
+  :file:`sysbuild.conf`, and the configuration of images and snippets that are
+  part of the project.
+
+* Fragments selected for the main image with ``CONF_FILE``,
+  ``EXTRA_CONF_FILE``, ``OVERLAY_CONFIG`` or ``APPLICATION_CONFIG_DIR``, and for
+  sysbuild with ``SB_CONF_FILE`` or ``SB_EXTRA_CONF_FILE``, wherever they are
+  located.
+
+* Symbols given on the CMake command line, such as
+  ``-DCONFIG_<symbol>=<value>``, ``-D<image>_CONFIG_<symbol>=<value>`` or
+  ``-DSB_CONFIG_<symbol>=<value>``.
+
+* Additional fragments listed in the ``KCONFIG_STRICT_FILES`` CMake variable.
+  Twister uses it for the ``extra_configs`` of a testsuite.
+
+This covers the build options given in the testsuite files of a project
+(:file:`sample.yaml`, :file:`testcase.yaml` or :file:`tests.yaml`), both when
+built by twister and with ``west build -T``. ``extra_configs`` and the Kconfig
+options in ``extra_args`` reach Kconfig as command line options or through
+``KCONFIG_STRICT_FILES``, and ``extra_conf_files`` and ``extra_overlay_confs``
+are selected for the main image.
+
+Every other fragment keeps warning only, because it is shared between several
+projects and build targets, and the same assignment can be meaningful for one
+target and discarded for another:
+
+* Board and SoC :file:`*_defconfig` files.
+
+* Shield and snippet fragments from outside the project.
+
+* Fragments coming from Zephyr or a Zephyr module, including the ones that
+  sysbuild or a module adds to an image.
+
+* The configuration of images that are taken from outside the project, for
+  example MCUboot when the project has no :file:`sysbuild/mcuboot/` directory.
+
+* Fragments generated in the build directory, such as the ones twister adds for
+  code coverage or sanitizers.
+
+* Symbols listed in the ``KCONFIG_STRICT_EXCLUDE_SYMBOLS`` CMake variable,
+  wherever they are assigned. Twister uses it for
+  :kconfig:option:`CONFIG_COMPILER_WARNINGS_AS_ERRORS` and
+  :kconfig:option:`CONFIG_DEPRECATED_KCONFIGS_AS_ERRORS`, which it adds to the
+  command line of every build. A ``KCONFIG_STRICT_EXCLUDE_SYMBOLS`` given to
+  twister with ``--extra-args`` or in the testsuite ``extra_args`` is added to
+  that list, so that a test runner passing the same options to builds that
+  cannot all honor them can exempt those symbols as well.
+
+When several fragments assign the same symbol, only the fragment that
+established the value Kconfig actually used is reported. A fragment loaded
+later, for example :file:`boards/<board>.conf` after :file:`prj.conf`,
+therefore takes over responsibility for the symbol.
+
+The checks are also skipped when Kconfig runs under
+:file:`cmake/package_helper.cmake`, which resolves the configuration without
+building it. Twister uses it to evaluate a testsuite ``filter:`` expression on
+every platform, including the ones the test is about to be filtered out on,
+where assignments are not expected to take effect. The platforms that survive
+the filter are checked by the real build that follows.
+
+The error names the fragment and the line that made the assignment, or the
+symbol for an assignment given on the CMake command line, and all findings for
+an image are reported together:
+
+.. code-block:: none
+
+   error: /path/to/app/prj.conf:12: LOG_BUFFER_SIZE (defined at
+   subsys/logging/Kconfig.processing:38) was assigned the value '2048' but got the
+   value ''. Check these unsatisfied dependencies: (LOG_MODE_DEFERRED) (=n). ...
+
+Fix such an error by assigning a value that Kconfig can honor, by satisfying the
+missing dependencies, or by dropping the assignment. If the assignment is
+intentionally target-dependent, move it to a fragment that is specific to the
+targets it applies to, such as :file:`boards/<board>.conf`.
+
+To enable strict checking for a build, set ``KCONFIG_STRICT`` to a true value:
+
+.. code-block:: console
+
+   west build -b <board> <app> -- -DKCONFIG_STRICT=y
+
+In a :ref:`sysbuild <sysbuild>` build, this applies to all images.
 
 
 More Kconfig resources
