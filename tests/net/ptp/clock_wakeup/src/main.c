@@ -473,7 +473,7 @@ ZTEST(ptp_clock_wakeup, test_management_routes_pdelay_get_tlvs_to_port)
 	msg.management.target_port_id.port_number = port.port_ds.id.port_number;
 	sys_slist_init(&msg.tlvs);
 	sys_slist_append(&msg.tlvs, &tlv_node);
-	tlv = (struct ptp_tlv_mgmt *)msg.management.suffix;
+	tlv = (struct ptp_tlv_mgmt *)PTP_MSG_SUFFIX(&msg, management);
 
 	tlv->id = PTP_MGMT_DELAY_MECHANISM;
 	(void)ptp_clock_management_msg_process(&port, &msg);
