@@ -19,6 +19,11 @@ tests:
   sample.drivers.clock_monitor.measure_freq:
     platform_allow:
       - frdm_mcxe31b
+      - lp_am13e230
+      - lp_mspm0g3507
+      - lp_mspm0g3519
+      - lp_mspm0l2228
+      - lp_mspm33c321a
 
   sample.drivers.clock_monitor.measure_freq.freqme:
     platform_allow:

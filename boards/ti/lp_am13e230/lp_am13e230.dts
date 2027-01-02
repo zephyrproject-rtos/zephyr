@@ -8,6 +8,7 @@
 
 #include <ti/am13/am13e23019.dtsi>
 #include <ti/am13/am13e23019-pinctrl.dtsi>
+#include <zephyr/dt-bindings/clock-monitor/mspm0-fcc.h>
 #include <zephyr/dt-bindings/gpio/gpio.h>
 #include <zephyr/dt-bindings/input/input-event-codes.h>
 
@@ -17,6 +18,7 @@
 
 	aliases {
 		watchdog0 = &wdt0;
+		clock-meter = &fcc;
 	};
 
 	chosen {
@@ -90,5 +92,10 @@
 	current-speed = <115200>;
 	pinctrl-0 = <&uc4_tx_sda_pico_pa0 &uc4_rx_scl_sclk_pa1>;
 	pinctrl-names = "default";
+	status = "okay";
+};
+
+&fcc {
+	ti,target-clock = <MSPM0_FCC_TARGET_MCLK_DIV4>;
 	status = "okay";
 };
