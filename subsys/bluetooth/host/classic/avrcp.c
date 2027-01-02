@@ -2700,6 +2700,7 @@ static int avrcp_ct_handle_get_folder_items(struct bt_avrcp *avrcp,
 
 static int avrcp_ct_handle_change_path(struct bt_avrcp *avrcp, uint8_t tid, struct net_buf *buf)
 {
+	__maybe_unused uint16_t len = buf->len;
 	uint8_t status;
 	uint32_t num_items = 0;
 
@@ -2709,6 +2710,11 @@ static int avrcp_ct_handle_change_path(struct bt_avrcp *avrcp, uint8_t tid, stru
 
 	status = net_buf_pull_u8(buf);
 	if (status == BT_AVRCP_STATUS_OPERATION_COMPLETED) {
+		if (buf->len < sizeof(num_items)) {
+			LOG_ERR("Too small (%u bytes) Change Path response, tid %u", len, tid);
+			return BT_AVRCP_STATUS_INVALID_PARAMETER;
+		}
+
 		num_items = net_buf_pull_be32(buf);
 	}
 
