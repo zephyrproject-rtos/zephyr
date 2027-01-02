@@ -961,6 +961,19 @@ ZTEST(spi_loopback, test_spi_transceive_short)
 	spi_loopback_compare_bufs(buffer_tx, buffer_rx, 2, buffer_print_tx, buffer_print_rx);
 }
 
+/* A short write may bypass the DMA: the next transfer must still receive its data */
+ZTEST(spi_loopback, test_spi_write_short)
+{
+	struct spi_dt_spec *spec = loopback_specs[spec_idx];
+	const struct spi_buf_set tx = spi_loopback_setup_xfer(tx_bufs_pool, 1, buffer_tx, 2);
+	const struct spi_buf_set rx = spi_loopback_setup_xfer(rx_bufs_pool, 1, buffer_rx, 2);
+
+	memset(buffer_rx, 0, BUF_SIZE);
+	spi_loopback_transceive(spec, &tx, NULL, 2);
+	spi_loopback_transceive(spec, &tx, &rx, 2);
+	spi_loopback_compare_bufs(buffer_tx, buffer_rx, 2, buffer_print_tx, buffer_print_rx);
+}
+
 #if (CONFIG_SPI_ASYNC)
 static struct k_poll_signal async_sig = K_POLL_SIGNAL_INITIALIZER(async_sig);
 static struct k_poll_event async_evt =
