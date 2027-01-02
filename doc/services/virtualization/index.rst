@@ -7,3 +7,4 @@ Virtualization
    :maxdepth: 1
 
    ivshmem.rst
+   xen.rst

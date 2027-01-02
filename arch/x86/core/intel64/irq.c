@@ -82,14 +82,19 @@ int z_x86_allocate_vector(unsigned int priority, int prev_vector)
 	return -1;
 }
 
+void z_x86_vector_connect(uint8_t vector, void (*func)(const void *arg), const void *arg)
+{
+	x86_irq_funcs[vector - IV_IRQS] = func;
+	x86_irq_args[vector - IV_IRQS] = arg;
+}
+
 void z_x86_irq_connect_on_vector(unsigned int irq,
 				 uint8_t vector,
 				 void (*func)(const void *arg),
 				 const void *arg)
 {
 	_irq_to_interrupt_vector[irq] = vector;
-	x86_irq_funcs[vector - IV_IRQS] = func;
-	x86_irq_args[vector - IV_IRQS] = arg;
+	z_x86_vector_connect(vector, func, arg);
 }
 
 /*

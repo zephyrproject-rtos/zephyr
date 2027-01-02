@@ -22,7 +22,7 @@
 #include <xen/public/memory.h>
 #include <xen/public/xen.h>
 
-#include <zephyr/arch/arm64/hypercall.h>
+#include <zephyr/xen/hypercall.h>
 #include <zephyr/xen/generic.h>
 #include <zephyr/xen/gnttab.h>
 #include <zephyr/xen/memory.h>

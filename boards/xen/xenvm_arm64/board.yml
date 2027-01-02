@@ -1,0 +1,8 @@
+board:
+  name: xenvm_arm64
+  full_name: Arm64 Xen Virtual Machine
+  vendor: xen
+  socs:
+  - name: xenvm_cortex_a72
+    variants:
+    - name: gicv3

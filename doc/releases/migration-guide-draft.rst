@@ -411,6 +411,14 @@ Boards
   The drivers report an enabled SCB without an enabled mode child, ``clocks`` or ``dmas`` on an
   SCB node, and a legacy compatible on an SCB with an enabled child at build time.
 
+* The Arm Xen board is now :zephyr:board:`xenvm_arm64`.
+  Replace ``xenvm`` or ``xenvm/xenvm`` with ``xenvm_arm64`` and
+  replace ``xenvm//gicv3`` or ``xenvm/xenvm/gicv3`` with ``xenvm_arm64//gicv3``.
+  Update references to the renamed Kconfig symbols by replacing ``CONFIG_BOARD_XENVM`` with
+  :kconfig:option:`CONFIG_BOARD_XENVM_ARM64` and ``CONFIG_SOC_XENVM`` with
+  :kconfig:option:`CONFIG_SOC_XENVM_CORTEX_A72`.
+  Rename board-specific configuration and overlay files accordingly.
+
 Device Drivers and Devicetree
 *****************************
 

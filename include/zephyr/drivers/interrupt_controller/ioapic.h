@@ -38,10 +38,26 @@ extern "C" {
 
 #ifndef _ASMLANGUAGE
 uint32_t z_ioapic_num_rtes(void);
+void z_ioapic_int_vec_set(unsigned int irq, unsigned int vector);
+
+#ifdef CONFIG_IOAPIC
 void z_ioapic_irq_enable(unsigned int irq);
 void z_ioapic_irq_disable(unsigned int irq);
-void z_ioapic_int_vec_set(unsigned int irq, unsigned int vector);
 void z_ioapic_irq_set(unsigned int irq, unsigned int vector, uint32_t flags);
+#else
+/* Unoptimized builds can retain calls even when is_ioapic_irq() always returns false. */
+static inline void z_ioapic_irq_enable(unsigned int irq)
+{
+}
+
+static inline void z_ioapic_irq_disable(unsigned int irq)
+{
+}
+
+static inline void z_ioapic_irq_set(unsigned int irq, unsigned int vector, uint32_t flags)
+{
+}
+#endif /* CONFIG_IOAPIC */
 #endif /* _ASMLANGUAGE */
 
 #ifdef __cplusplus
