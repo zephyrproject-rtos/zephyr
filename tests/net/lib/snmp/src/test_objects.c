@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include <zephyr/net/snmp.h>
+#include <zephyr/sys/atomic.h>
 #include <zephyr/sys/util.h>
 
 #include "test_objects.h"
@@ -134,9 +135,18 @@ void test_set_get_mode(enum test_get_mode mode)
 	get_mode = mode;
 }
 
+static void (*get_hook)(void);
+
+void test_set_get_hook(void (*hook)(void))
+{
+	get_hook = hook;
+}
+
 /* Handshake of TEST_GET_BLOCK: the getter signals entered, the test releases. */
 static K_SEM_DEFINE(get_entered, 0, 1);
 static K_SEM_DEFINE(get_release, 0, 1);
+/* Set while the getter waits for the release */
+static atomic_t get_parked;
 
 bool test_get_wait_blocked(k_timeout_t timeout)
 {
@@ -152,17 +162,30 @@ void test_get_release(void)
 static void get_block(void)
 {
 	if (get_mode == TEST_GET_BLOCK) {
+		atomic_set(&get_parked, 1);
 		k_sem_give(&get_entered);
 		k_sem_take(&get_release, K_FOREVER);
+		atomic_set(&get_parked, 0);
 	}
 }
 
 void test_c_reset(void)
 {
+	/* A test that failed while the getter was parked left it so: let it
+	 * return, so that the request it is in ends.
+	 */
+	for (int i = 0; atomic_get(&get_parked) != 0 && i < 100; i++) {
+		k_sem_give(&get_release);
+		k_sleep(K_MSEC(10));
+	}
+
+	k_sem_reset(&get_entered);
+	k_sem_reset(&get_release);
 	c_value = 42;
 	d_value = 42;
 	e_value = 42;
 	get_mode = TEST_GET_OK;
+	get_hook = NULL;
 	row_lookup_limit = -1;
 }
 
@@ -206,6 +229,10 @@ static int c_get(const struct snmp_object *obj, void *row, struct snmp_value *va
 	ARG_UNUSED(row);
 
 	get_block();
+
+	if (get_hook != NULL) {
+		get_hook();
+	}
 
 	if (get_failure() != 0) {
 		return get_failure();
@@ -373,11 +400,20 @@ static int t_col2_get(const struct snmp_object *obj, void *row, struct snmp_valu
 	return 0;
 }
 
+static size_t u_get_calls;
+
+size_t test_u_get_calls(void)
+{
+	return u_get_calls;
+}
+
 static int u_col1_get(const struct snmp_object *obj, void *row, struct snmp_value *val)
 {
 	const struct test_row *r = row;
 
 	ARG_UNUSED(obj);
+
+	u_get_calls++;
 
 	val->u64 = (uint64_t)r->value;
 

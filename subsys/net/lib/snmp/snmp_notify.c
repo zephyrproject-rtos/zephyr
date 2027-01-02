@@ -26,6 +26,7 @@ LOG_MODULE_DECLARE(net_snmp, CONFIG_SNMP_LOG_LEVEL);
 #include "snmp_ber.h"
 #include "snmp_notify.h"
 #include "snmp_transport.h"
+#include "snmp_vacm.h"
 #include "snmp_varbind.h"
 
 /* The standard notifications are snmpTraps.1 to snmpTraps.6 */
@@ -40,17 +41,14 @@ static const uint32_t snmp_trap_oid_instance[] = {1, 3, 6, 1, 6, 3, 1, 1, 4, 1, 
 
 #define GENERIC_ENTERPRISE_SPECIFIC 6
 
-struct target {
-	struct net_sockaddr_storage addr;
-	net_socklen_t addrlen;
-	enum snmp_version version;
-	char community[CONFIG_SNMP_COMMUNITY_MAX_LEN + 1];
-};
+/* Held to replace the receivers and while a notification is sent to them: one
+ * notification at a time. A request takes it only to send a notification.
+ */
+static K_MUTEX_DEFINE(notify_lock);
 
-static struct target targets[CONFIG_SNMP_NOTIFICATION_TARGETS];
+static const struct snmp_notification_target *target_table;
 static size_t target_count;
 static int32_t request_id;
-static K_MUTEX_DEFINE(lock);
 
 /* Size of an address of a family the agent has a socket for, 0 for any other. */
 static size_t family_addrlen(net_sa_family_t family)
@@ -66,53 +64,51 @@ static size_t family_addrlen(net_sa_family_t family)
 	return 0U;
 }
 
-int snmp_agent_add_notification_target(const struct snmp_notification_target *target)
+static bool target_valid(const struct snmp_notification_target *target)
 {
-	struct target *t;
 	size_t addrlen;
 	size_t len;
-	int ret = 0;
 
-	if (target == NULL || target->addr == NULL || target->community == NULL) {
-		return -EINVAL;
+	if (target->addr == NULL || target->security_name == NULL) {
+		return false;
 	}
 
 	addrlen = family_addrlen(target->addr->sa_family);
 	if (addrlen == 0U || target->addrlen < addrlen) {
-		return -EINVAL;
+		return false;
 	}
 
-	if (target->version != SNMP_VERSION_V1 && target->version != SNMP_VERSION_V2C) {
-		return -EINVAL;
+	/* Only supported versions */
+	if (!(IS_ENABLED(CONFIG_SNMP_V1) && target->version == SNMP_VERSION_V1) &&
+	    !(IS_ENABLED(CONFIG_SNMP_V2C) && target->version == SNMP_VERSION_V2C)) {
+		return false;
 	}
 
-	len = strlen(target->community);
-	if (len > CONFIG_SNMP_COMMUNITY_MAX_LEN) {
-		return -EMSGSIZE;
-	}
+	len = strlen(target->security_name);
 
-	k_mutex_lock(&lock, K_FOREVER);
-
-	if (target_count >= ARRAY_SIZE(targets)) {
-		ret = -ENOMEM;
-	} else {
-		t = &targets[target_count++];
-		memcpy(&t->addr, target->addr, addrlen);
-		t->addrlen = addrlen;
-		t->version = target->version;
-		memcpy(t->community, target->community, len + 1U);
-	}
-
-	k_mutex_unlock(&lock);
-
-	return ret;
+	return len > 0U && len <= SNMP_SECURITY_NAME_MAX_LEN;
 }
 
-void snmp_agent_clear_notification_targets(void)
+int snmp_agent_set_notification_targets(const struct snmp_notification_target *targets,
+					size_t count)
 {
-	k_mutex_lock(&lock, K_FOREVER);
-	target_count = 0U;
-	k_mutex_unlock(&lock);
+	if (targets == NULL && count != 0U) {
+		return -EINVAL;
+	}
+
+	for (size_t i = 0U; i < count; i++) {
+		if (!target_valid(&targets[i])) {
+			return -EINVAL;
+		}
+	}
+
+	/* Waits for the notification being sent. No request uses them. */
+	(void)k_mutex_lock(&notify_lock, K_FOREVER);
+	target_table = targets;
+	target_count = count;
+	(void)k_mutex_unlock(&notify_lock);
+
+	return 0;
 }
 
 static uint32_t uptime_ticks(void)
@@ -123,10 +119,10 @@ static uint32_t uptime_ticks(void)
 /* Common framing: SEQUENCE { version, community, PDU }. Returns the message
  * length, or 0 when it does not fit.
  */
-static size_t write_message(struct snmp_ber_writer *w, const struct target *t, uint8_t pdu_tag,
-			    size_t pdu_content)
+static size_t write_message(struct snmp_ber_writer *w, const struct snmp_notification_target *t,
+			    const char *community, uint8_t pdu_tag, size_t pdu_content)
 {
-	size_t community_len = strlen(t->community);
+	size_t community_len = strlen(community);
 	size_t msg_content = snmp_ber_sizeof_int32((int32_t)t->version) +
 			     snmp_ber_sizeof_octets(community_len) +
 			     snmp_ber_sizeof_element(pdu_content);
@@ -139,7 +135,7 @@ static size_t write_message(struct snmp_ber_writer *w, const struct target *t, u
 
 	if (ret == 0) {
 		ret = snmp_ber_write_octets(w, SNMP_BER_TAG_OCTET_STRING,
-					    (const uint8_t *)t->community, community_len);
+					    (const uint8_t *)community, community_len);
 	}
 
 	if (ret == 0) {
@@ -252,8 +248,8 @@ static int trap_v2_write(struct snmp_ber_writer *w, const struct trap_v2 *trap)
 	return ret;
 }
 
-static size_t build_v2c(struct snmp_ber_writer *w, const struct target *t,
-			const uint32_t *notification, size_t len,
+static size_t build_v2c(struct snmp_ber_writer *w, const struct snmp_notification_target *t,
+			const char *community, const uint32_t *notification, size_t len,
 			const struct snmp_varbind *bindings, size_t count, uint32_t ticks)
 {
 	struct trap_v2 trap;
@@ -261,7 +257,7 @@ static size_t build_v2c(struct snmp_ber_writer *w, const struct target *t,
 
 	trap_v2_init(&trap, notification, len, bindings, count, ticks);
 
-	total = write_message(w, t, SNMP_BER_TAG_TRAP_V2, trap.pdu);
+	total = write_message(w, t, community, SNMP_BER_TAG_TRAP_V2, trap.pdu);
 	if (total == 0U) {
 		return 0U;
 	}
@@ -314,8 +310,8 @@ static void translate_v1(const uint32_t *notification, size_t len,
 	*specific = notification[len - 1U];
 }
 
-static size_t build_v1(struct snmp_ber_writer *w, const struct target *t,
-		       const uint32_t *notification, size_t len,
+static size_t build_v1(struct snmp_ber_writer *w, const struct snmp_notification_target *t,
+		       const char *community, const uint32_t *notification, size_t len,
 		       const struct snmp_varbind *bindings, size_t count, uint32_t ticks)
 {
 	const uint32_t *enterprise;
@@ -333,9 +329,9 @@ static size_t build_v1(struct snmp_ber_writer *w, const struct target *t,
 	/* RFC 3584 section 3.2 step 2: the agent's IP address, which only an
 	 * IPv4 receiver can be told about.
 	 */
-	if (IS_ENABLED(CONFIG_NET_IPV4) && t->addr.ss_family == NET_AF_INET) {
-		const struct net_in_addr *src = net_if_ipv4_select_src_addr(
-			NULL, &net_sin((const struct net_sockaddr *)&t->addr)->sin_addr);
+	if (IS_ENABLED(CONFIG_NET_IPV4) && t->addr->sa_family == NET_AF_INET) {
+		const struct net_in_addr *src =
+			net_if_ipv4_select_src_addr(NULL, &net_sin(t->addr)->sin_addr);
 
 		if (src != NULL) {
 			memcpy(agent_addr, src, sizeof(agent_addr));
@@ -347,7 +343,7 @@ static size_t build_v1(struct snmp_ber_writer *w, const struct target *t,
 	      snmp_ber_sizeof_uint32(specific) + snmp_ber_sizeof_uint32(ticks) +
 	      snmp_ber_sizeof_element(list);
 
-	total = write_message(w, t, SNMP_BER_TAG_TRAP_V1, pdu);
+	total = write_message(w, t, community, SNMP_BER_TAG_TRAP_V1, pdu);
 	if (total == 0U) {
 		return 0U;
 	}
@@ -419,12 +415,37 @@ static int validate_notification(const uint32_t *notification, size_t len,
 	return 0;
 }
 
+/* Whether the notify view of a receiver's principal contains the notification
+ * and the name of every binding of the application, RFC 3413 section 3.3
+ * without sysUpTime.0 and snmpTrapOID.0.
+ */
+static bool in_notify_view(const struct snmp_vacm_config *policy,
+			   const struct snmp_principal *principal, const uint32_t *notification,
+			   size_t len, const struct snmp_varbind *bindings, size_t count)
+{
+	const struct snmp_view *view;
+
+	if (!snmp_access_view(policy, principal, SNMP_VIEW_NOTIFY, &view) ||
+	    !snmp_view_contains(view, notification, len)) {
+		return false;
+	}
+
+	for (size_t i = 0U; i < count; i++) {
+		if (!snmp_view_contains(view, bindings[i].oid, bindings[i].oid_len)) {
+			return false;
+		}
+	}
+
+	return true;
+}
+
 int snmp_agent_notify(const uint32_t *notification, size_t len, const struct snmp_varbind *bindings,
 		      size_t count)
 {
-	/* Static: used under lock */
+	/* Static: used with notify_lock held */
 	static uint8_t msg_buf[CONFIG_SNMP_MAX_MSG_SIZE];
 	uint32_t ticks = uptime_ticks();
+	struct snmp_access access;
 	bool counter64;
 	int ret;
 
@@ -436,10 +457,21 @@ int snmp_agent_notify(const uint32_t *notification, size_t len, const struct snm
 	/* RFC 3584 section 3.2 step 6: not expressible in version 1. */
 	counter64 = bindings_have_counter64(bindings, count);
 
-	k_mutex_lock(&lock, K_FOREVER);
+	(void)k_mutex_lock(&notify_lock, K_FOREVER);
+
+	/* The community table and the policy stay the same for every receiver,
+	 * and whoever replaces one of them waits in snmp_notify_wait().
+	 */
+	snmp_access_get(&access);
 
 	for (size_t i = 0U; i < target_count; i++) {
-		const struct target *t = &targets[i];
+		const struct snmp_notification_target *t = &target_table[i];
+		const struct snmp_principal principal = {
+			.security_model = (t->version == SNMP_VERSION_V1) ? SNMP_SECURITY_MODEL_V1
+									  : SNMP_SECURITY_MODEL_V2C,
+			.security_name = t->security_name,
+		};
+		const char *community;
 		struct snmp_ber_writer w;
 		size_t total;
 		int err;
@@ -449,15 +481,34 @@ int snmp_agent_notify(const uint32_t *notification, size_t len, const struct snm
 			continue;
 		}
 
+		community = snmp_community_for_notification(&access, t->security_name, t->addr);
+		if (community == NULL) {
+			LOG_WRN("No community for security name %s, skipping receiver",
+				t->security_name);
+			continue;
+		}
+
+		if (!in_notify_view(access.policy, &principal, notification, len, bindings,
+				    count)) {
+			LOG_DBG("Not in the notify view of %s, skipping receiver",
+				t->security_name);
+			continue;
+		}
+
 		snmp_ber_writer_init(&w, msg_buf, sizeof(msg_buf));
-		total = (t->version == SNMP_VERSION_V1)
-				? build_v1(&w, t, notification, len, bindings, count, ticks)
-				: build_v2c(&w, t, notification, len, bindings, count, ticks);
+		if (t->version == SNMP_VERSION_V1) {
+			total = build_v1(&w, t, community, notification, len, bindings, count,
+					 ticks);
+		} else {
+			total = build_v2c(&w, t, community, notification, len, bindings, count,
+					  ticks);
+		}
+
 		if (total == 0U) {
 			LOG_WRN("Notification does not fit the message buffer");
 			err = -EMSGSIZE;
 		} else {
-			err = snmp_transport_send((const struct net_sockaddr *)&t->addr, t->addrlen,
+			err = snmp_transport_send(t->addr, family_addrlen(t->addr->sa_family),
 						  msg_buf, total);
 		}
 
@@ -467,9 +518,15 @@ int snmp_agent_notify(const uint32_t *notification, size_t len, const struct snm
 	}
 
 	request_id = (request_id == INT32_MAX) ? 0 : request_id + 1;
-	k_mutex_unlock(&lock);
+	(void)k_mutex_unlock(&notify_lock);
 
 	return ret;
+}
+
+void snmp_notify_wait(void)
+{
+	(void)k_mutex_lock(&notify_lock, K_FOREVER);
+	(void)k_mutex_unlock(&notify_lock);
 }
 
 void snmp_notify_cold_start(void)

@@ -26,6 +26,9 @@ Requirements
   ``192.0.2.1``
 - The `Net-SNMP <http://www.net-snmp.org/>`_ command line tools on the host
 
+The examples use names from the standard MIBs; Net-SNMP must have those MIBs enabled to
+display and accept the names.
+
 Building and Running
 ********************
 
@@ -75,10 +78,14 @@ Change a value with the write community, and read it back:
 
 .. code-block:: console
 
-   snmpset -v2c -c private 192.0.2.1 1.3.6.1.4.1.32473.1.1.2.0 i 75
-   snmpget -v2c -c public 192.0.2.1 1.3.6.1.4.1.32473.1.1.2.0
-   snmpset -v2c -c private 192.0.2.1 sysContact.0 s "ops@example.com"
-   snmpget -v2c -c public 192.0.2.1 sysContact.0
+   $ snmpset -v2c -c private 192.0.2.1 1.3.6.1.4.1.32473.1.1.2.0 i 75
+   SNMPv2-SMI::enterprises.32473.1.1.2.0 = INTEGER: 75
+   $ snmpget -v2c -c public 192.0.2.1 1.3.6.1.4.1.32473.1.1.2.0
+   SNMPv2-SMI::enterprises.32473.1.1.2.0 = INTEGER: 75
+   $ snmpset -v2c -c private 192.0.2.1 SNMPv2-MIB::sysContact.0 s "ops@example.com"
+   SNMPv2-MIB::sysContact.0 = STRING: "ops@example.com"
+   $ snmpget -v2c -c public 192.0.2.1 SNMPv2-MIB::sysContact.0
+   SNMPv2-MIB::sysContact.0 = STRING: "ops@example.com"
 
 A value outside the range is refused with ``wrongValue``, and a SET with the read community
 with ``authorizationError``. With ``-v1`` the same requests are refused with ``badValue`` and
@@ -111,6 +118,55 @@ with the new value as its binding:
    SNMPv2-SMI::enterprises.32473.1.1.2.0 = INTEGER: 75
 
 Set :kconfig:option:`CONFIG_SAMPLE_SNMP_TRAP_V1` to send SNMPv1 traps instead.
+
+View-based access control
+=========================
+
+Build the sample with :file:`overlay-vacm.conf` to let a policy of view-based access control
+decide what the communities may access:
+
+.. zephyr-app-commands::
+   :zephyr-app: samples/net/snmp_agent
+   :board: qemu_x86
+   :gen-args: -DEXTRA_CONF_FILE=overlay-vacm.conf
+   :goals: run
+   :compact:
+
+The read community then sees the system group without ``sysContact`` and the sample's objects,
+and the write community sees every object but may only set ``sampleLevel``. The notification
+receiver still gets the standard notifications and those of the sample. The policy is in
+:file:`src/main.c`.
+
+A walk with the read community ends after the sample's objects:
+
+.. code-block:: console
+
+   snmpwalk -v2c -c public 192.0.2.1 1.3.6.1
+
+.. code-block:: console
+
+   SNMPv2-MIB::sysDescr.0 = STRING: Zephyr 4.5.99 qemu_x86
+   SNMPv2-MIB::sysObjectID.0 = OID: SNMPv2-SMI::enterprises.32473.1
+   DISMAN-EVENT-MIB::sysUpTimeInstance = Timeticks: (420) 0:00:04.20
+   SNMPv2-MIB::sysName.0 = STRING: zephyr
+   ...
+   SNMPv2-SMI::enterprises.32473.1.1.1.0 = Counter32: 21
+   SNMPv2-SMI::enterprises.32473.1.1.2.0 = INTEGER: 50
+   SNMPv2-SMI::enterprises.32473.1.1.2.0 = No more variables left in this MIB View (It is past the end of the MIB tree)
+
+An object outside the view does not exist for the read community, and the write community may
+not change an object outside its write view:
+
+.. code-block:: console
+
+   $ snmpget -v2c -c public 192.0.2.1 SNMPv2-MIB::sysContact.0
+   SNMPv2-MIB::sysContact.0 = No Such Object available on this agent at this OID
+   $ snmpset -v2c -c private 192.0.2.1 SNMPv2-MIB::sysContact.0 s "ops@example.com"
+   Error in packet.
+   Reason: noAccess
+   Failed object: SNMPv2-MIB::sysContact.0
+
+With ``-v1`` both requests are answered with ``noSuchName``.
 
 Configuration
 *************

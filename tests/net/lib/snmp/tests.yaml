@@ -15,6 +15,7 @@ tests:
     extra_configs:
       - CONFIG_NET_IPV6=n
       - CONFIG_SNMP_FRAMEWORK_MIB=n
+      - CONFIG_SNMP_VACM=n
       - CONFIG_SNMP_ENTERPRISE_NUMBER=0
   net.lib.snmp.large:
     extra_configs:

@@ -100,12 +100,23 @@ enum test_get_mode {
 
 void test_set_get_mode(enum test_get_mode mode);
 
+/* Number of times the getter of table u was called */
+size_t test_u_get_calls(void);
+
+/* Let the getter of c call hook, or nothing when it is NULL. The hook runs
+ * inside a request and must not fail an assertion, which would end the thread
+ * without the request: the agent would wait for its end for ever.
+ */
+void test_set_get_hook(void (*hook)(void));
+
 /* Wait until a blocking getter has been entered; false on timeout. */
 bool test_get_wait_blocked(k_timeout_t timeout);
 /* Let a blocking getter return. */
 void test_get_release(void);
 
-/* Restore the writable values, the getter mode and the row lookups */
+/* Restore the writable values, the getter mode and hook and the row lookups,
+ * and let a getter that a failed test left blocked return.
+ */
 void test_c_reset(void);
 
 #endif /* TESTS_NET_LIB_SNMP_SRC_TEST_OBJECTS_H_ */

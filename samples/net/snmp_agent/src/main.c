@@ -101,20 +101,28 @@ SNMP_SCALAR_DEFINE(sample_level, SNMP_TYPE_INTEGER, level_get, level_set, NULL, 
 SNMP_CAPABILITY_DEFINE(sample_capabilities, "Objects of the Zephyr SNMP agent sample",
 		       SAMPLE_CAPABILITIES, 1);
 
-static int add_notification_receiver(void)
-{
-	const char *host = CONFIG_SAMPLE_SNMP_TRAP_RECEIVER;
-	struct net_sockaddr_in addr4 = {.sin_family = NET_AF_INET,
-					.sin_port = net_htons(SNMP_TRAP_PORT)};
-	struct net_sockaddr_in6 addr6 = {.sin6_family = NET_AF_INET6,
-					 .sin6_port = net_htons(SNMP_TRAP_PORT)};
-	struct snmp_notification_target target = {
-		.version =
-			IS_ENABLED(CONFIG_SAMPLE_SNMP_TRAP_V1) ? SNMP_VERSION_V1 : SNMP_VERSION_V2C,
-		.community = CONFIG_SAMPLE_SNMP_TRAP_COMMUNITY,
-	};
+/* Security name of the notification receiver */
+#define SAMPLE_RECEIVER "receiver"
 
-	if (host[0] == '\0') {
+static struct snmp_notification_target target = {
+	.version = IS_ENABLED(CONFIG_SAMPLE_SNMP_TRAP_V1) ? SNMP_VERSION_V1 : SNMP_VERSION_V2C,
+	.security_name = SAMPLE_RECEIVER,
+};
+
+static int set_notification_receiver(void)
+{
+	static struct net_sockaddr_in addr4 = {
+		.sin_family = NET_AF_INET,
+		.sin_port = net_htons(SNMP_TRAP_PORT),
+	};
+	static struct net_sockaddr_in6 addr6 = {
+		.sin6_family = NET_AF_INET6,
+		.sin6_port = net_htons(SNMP_TRAP_PORT),
+	};
+	const char *host = CONFIG_SAMPLE_SNMP_TRAP_RECEIVER;
+
+	/* A receiver without a community string would get no notification */
+	if (host[0] == '\0' || CONFIG_SAMPLE_SNMP_TRAP_COMMUNITY[0] == '\0') {
 		return 0;
 	}
 
@@ -131,7 +139,7 @@ static int add_notification_receiver(void)
 		return -EINVAL;
 	}
 
-	return snmp_agent_add_notification_target(&target);
+	return snmp_agent_set_notification_targets(&target, 1);
 }
 
 /* Start the agent. Its engine identifier is derived from the enterprise
@@ -168,22 +176,95 @@ static int start_agent(void)
 	return snmp_agent_start();
 }
 
+/*
+ * With CONFIG_SNMP_VACM: the read community sees the system group without
+ * sysContact and the sample's objects, the write community sees everything
+ * but may set sampleLevel only, and the receiver gets the standard
+ * notifications and those of the sample.
+ */
+static const uint32_t internet[] = {1, 3, 6, 1};
+static const uint32_t system_group[] = {1, 3, 6, 1, 2, 1, 1};
+static const uint32_t sys_contact[] = {1, 3, 6, 1, 2, 1, 1, 4};
+static const uint32_t snmp_traps[] = {1, 3, 6, 1, 6, 3, 1, 1, 5};
+static const uint32_t sample[] = {SAMPLE_BASE};
+static const uint32_t level_object[] = {SAMPLE_OBJECTS, 2};
+static const struct snmp_view_family monitor[] = {
+	{.subtree = system_group, .subtree_len = ARRAY_SIZE(system_group)},
+	{.subtree = sys_contact, .subtree_len = ARRAY_SIZE(sys_contact), .excluded = true},
+	{.subtree = sample, .subtree_len = ARRAY_SIZE(sample)},
+};
+static const struct snmp_view_family all[] = {
+	{.subtree = internet, .subtree_len = ARRAY_SIZE(internet)},
+};
+static const struct snmp_view_family level_only[] = {
+	{.subtree = level_object, .subtree_len = ARRAY_SIZE(level_object)},
+};
+static const struct snmp_view_family notifications[] = {
+	{.subtree = snmp_traps, .subtree_len = ARRAY_SIZE(snmp_traps)},
+	{.subtree = sample, .subtree_len = ARRAY_SIZE(sample)},
+};
+static const struct snmp_view views[] = {
+	{"monitor", monitor, ARRAY_SIZE(monitor)},
+	{"all", all, ARRAY_SIZE(all)},
+	{"level", level_only, ARRAY_SIZE(level_only)},
+	{"notifications", notifications, ARRAY_SIZE(notifications)},
+};
+static const struct snmp_vacm_group groups[] = {
+	{"monitoring", SNMP_SECURITY_MODEL_V1, SNMP_SECURITY_NAME_READ},
+	{"monitoring", SNMP_SECURITY_MODEL_V2C, SNMP_SECURITY_NAME_READ},
+	{"operators", SNMP_SECURITY_MODEL_V1, SNMP_SECURITY_NAME_WRITE},
+	{"operators", SNMP_SECURITY_MODEL_V2C, SNMP_SECURITY_NAME_WRITE},
+	{"receivers", SNMP_SECURITY_MODEL_V1, SAMPLE_RECEIVER},
+	{"receivers", SNMP_SECURITY_MODEL_V2C, SAMPLE_RECEIVER},
+};
+static const struct snmp_vacm_access access[] = {
+	{.group_name = "monitoring", .read_view = "monitor"},
+	{.group_name = "operators", .read_view = "all", .write_view = "level"},
+	{.group_name = "receivers", .notify_view = "notifications"},
+};
+static const struct snmp_vacm_config policy = {
+	.groups = groups,
+	.group_count = ARRAY_SIZE(groups),
+	.access = access,
+	.access_count = ARRAY_SIZE(access),
+	.views = views,
+	.view_count = ARRAY_SIZE(views),
+};
+
 int main(void)
 {
 	/* Reported as sysObjectID */
 	static const uint32_t sample_object_id[] = {SAMPLE_BASE};
+	static const struct snmp_community communities[] = {
+		{
+			.name = CONFIG_SAMPLE_SNMP_WRITE_COMMUNITY,
+			.security_name = SNMP_SECURITY_NAME_WRITE,
+		},
+		{
+			.name = CONFIG_SAMPLE_SNMP_READ_COMMUNITY,
+			.security_name = SNMP_SECURITY_NAME_READ,
+		},
+		/* The community of the notifications, which no request may use */
+		{
+			.name = CONFIG_SAMPLE_SNMP_TRAP_COMMUNITY,
+			.security_name = SAMPLE_RECEIVER,
+			.notify_only = true,
+		},
+	};
 	int ret;
 
-	ret = snmp_agent_set_community(SNMP_COMMUNITY_READ, CONFIG_SAMPLE_SNMP_READ_COMMUNITY);
+	ret = snmp_agent_set_communities(communities, ARRAY_SIZE(communities));
 	if (ret != 0) {
-		LOG_ERR("Cannot set read community (%d)", ret);
+		LOG_ERR("Cannot set communities (%d)", ret);
 		return 0;
 	}
 
-	ret = snmp_agent_set_community(SNMP_COMMUNITY_WRITE, CONFIG_SAMPLE_SNMP_WRITE_COMMUNITY);
-	if (ret != 0) {
-		LOG_ERR("Cannot set write community (%d)", ret);
-		return 0;
+	if (IS_ENABLED(CONFIG_SNMP_VACM)) {
+		ret = snmp_agent_set_vacm(&policy);
+		if (ret != 0) {
+			LOG_ERR("Cannot set the access policy (%d)", ret);
+			return 0;
+		}
 	}
 
 	ret = snmp_mib2_system_set_object_id(sample_object_id, ARRAY_SIZE(sample_object_id));
@@ -192,10 +273,10 @@ int main(void)
 		return 0;
 	}
 
-	/* Receivers added before the start get the coldStart notification. */
-	ret = add_notification_receiver();
+	/* Receivers set before the start get the coldStart notification. */
+	ret = set_notification_receiver();
 	if (ret != 0) {
-		LOG_ERR("Cannot add notification receiver (%d)", ret);
+		LOG_ERR("Cannot set notification receiver (%d)", ret);
 		return 0;
 	}
 

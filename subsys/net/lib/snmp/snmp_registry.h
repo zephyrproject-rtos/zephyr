@@ -6,6 +6,7 @@
 #ifndef ZEPHYR_SUBSYS_NET_LIB_SNMP_SNMP_REGISTRY_H_
 #define ZEPHYR_SUBSYS_NET_LIB_SNMP_SNMP_REGISTRY_H_
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -30,11 +31,29 @@ enum snmp_lookup_result snmp_registry_lookup(const uint32_t *name, size_t name_l
 					     const struct snmp_object **obj, void **row);
 
 /*
- * Find the lexicographically smallest instance greater than target across all
- * registered objects. Fills inst, *inst_len and *row and returns the entry,
- * or NULL when target is at or past the end of the MIB view.
+ * The registered object whose OID is a prefix of the name, without looking
+ * at its rows, or NULL when there is none.
+ */
+const struct snmp_object *snmp_registry_object(const uint32_t *name, size_t name_len);
+
+/* The instances snmp_registry_next() leaves out. */
+struct snmp_registry_filter {
+	/* Counter64 objects, which are not in view for version 1, RFC 3584
+	 * section 4.2.2.1.
+	 */
+	bool no_counter64;
+	/* Those outside a view, unless it is NULL */
+	const struct snmp_view *view;
+};
+
+/*
+ * Find the lexicographically smallest instance greater than target across the
+ * registered objects that the filter, unless it is NULL, does not leave out.
+ * Fills inst, *inst_len and *row and returns the entry, or NULL when target is
+ * at or past the end of the MIB view.
  */
 const struct snmp_object *snmp_registry_next(const uint32_t *target, size_t target_len,
+					     const struct snmp_registry_filter *filter,
 					     uint32_t *inst, size_t *inst_len, void **row);
 
 #endif /* ZEPHYR_SUBSYS_NET_LIB_SNMP_SNMP_REGISTRY_H_ */
