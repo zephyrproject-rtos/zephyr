@@ -630,7 +630,7 @@ int zsock_connect_ctx(struct net_context *ctx, const struct sockaddr *addr,
 		return 0;
 	} else if (net_context_get_state(ctx) == NET_CONTEXT_CONNECTING) {
 		if (sock_is_error(ctx)) {
-			SET_ERRNO(sock_get_error(ctx));
+			SET_ERRNO(-sock_get_error(ctx));
 		} else {
 			SET_ERRNO(-EALREADY);
 		}
