@@ -61,7 +61,7 @@ tests:
       - nrf52dk/nrf52832
       - nrf54l15dk/nrf54l15/cpuapp
     extra_args:
-      - CONF_FILE=prj_minimal.conf
+      - FILE_SUFFIX=minimal
       - EXTRA_CONF_FILE=overlay-bt_ll_sw_split-minimal.conf
   sample.bluetooth.peripheral_hr.bt_ll_sw_split.extended:
     harness: bluetooth
