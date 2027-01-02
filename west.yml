@@ -202,6 +202,12 @@ manifest:
       path: modules/hal/microchip
       groups:
         - hal
+    - name: hal_morsemicro
+      url: https://github.com/MorseMicro/hal_morsemicro
+      revision: 1c689ca92372de4514ff20035f0cd521e4630da1
+      path: modules/hal/morsemicro
+      groups:
+        - hal
     - name: hal_nordic
       revision: a2cd08a9cedc3582a421b83610c79d9d92b3348a
       path: modules/hal/nordic

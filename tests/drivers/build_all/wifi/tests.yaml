@@ -34,3 +34,13 @@ tests:
     platform_allow:
       - native_sim
       - native_sim/native/64
+
+  drivers.net.wifi.build.morsemicro_fno:
+    extra_args: DTC_OVERLAY_FILE="morsemicro_fno.overlay"
+    extra_configs:
+      - CONFIG_NET_TCP=y
+      - CONFIG_NET_UDP=y
+    modules:
+      - hal_morsemicro
+    platform_allow:
+      - native_sim
