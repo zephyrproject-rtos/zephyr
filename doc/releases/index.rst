@@ -46,8 +46,8 @@ recommended starting point is either the **latest stable release** or the
       - EOL
       - Status
       - Supporting Documentation
-    * - `Zephyr 4.5.0`_
-      - 2026-10-28
+    * - `Zephyr 4.5.1`_
+      - 2026-12-17
       - 2027-10-28
       - Latest stable
       - * :doc:`Release Notes <release-notes-4.5>`
@@ -255,4 +255,4 @@ for example::
 .. _`Zephyr 2.7.6 (LTS2)`: https://docs.zephyrproject.org/2.7.6/
 .. _`Zephyr 3.7.0 (LTS3)`: https://docs.zephyrproject.org/3.7.0/
 .. _`Zephyr 4.4.0`: https://docs.zephyrproject.org/4.4.0/
-.. _`Zephyr 4.5.0`: https://docs.zephyrproject.org/4.5.0/
+.. _`Zephyr 4.5.1`: https://docs.zephyrproject.org/4.5.1/
