@@ -1,0 +1,80 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Basalte bv
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	conduit: conduit {
+		compatible = "vnd,dsa-conduit";
+	};
+
+	conduit_tagless: conduit-tagless {
+		compatible = "vnd,dsa-conduit";
+	};
+
+	phy0: phy-0 {
+		compatible = "ethernet-phy-fixed-link";
+		default-speeds = "100BASE Full-Duplex";
+	};
+
+	phy1: phy-1 {
+		compatible = "ethernet-phy-fixed-link";
+		default-speeds = "100BASE Full-Duplex";
+	};
+
+	phy2: phy-2 {
+		compatible = "ethernet-phy-fixed-link";
+		default-speeds = "100BASE Full-Duplex";
+	};
+
+	/* One child is not a port */
+	switch {
+		compatible = "vnd,dsa-switch";
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		port@0 {
+			compatible = "zephyr,dsa-port";
+			reg = <0>;
+			phy-handle = <&phy0>;
+			zephyr,random-mac-address;
+		};
+
+		mdio {
+			compatible = "vnd,dsa-other";
+		};
+
+		port@1 {
+			compatible = "zephyr,dsa-port";
+			reg = <1>;
+			phy-handle = <&phy1>;
+			zephyr,random-mac-address;
+		};
+
+		port@2 {
+			compatible = "zephyr,dsa-port";
+			reg = <2>;
+			ethernet = <&conduit>;
+		};
+	};
+
+	switch-tagless {
+		compatible = "vnd,dsa-switch";
+		tagless;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		port@0 {
+			compatible = "zephyr,dsa-port";
+			reg = <0>;
+			phy-handle = <&phy2>;
+			zephyr,random-mac-address;
+		};
+
+		port@1 {
+			compatible = "zephyr,dsa-port";
+			reg = <1>;
+			ethernet = <&conduit_tagless>;
+		};
+	};
+};
