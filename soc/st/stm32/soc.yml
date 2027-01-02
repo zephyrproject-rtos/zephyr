@@ -97,6 +97,7 @@ family:
     - name: stm32f767xx
     - name: stm32f769xx
     - name: stm32f777xx
+    - name: stm32f779xx
   - name: stm32g0x
     socs:
     - name: stm32g030xx

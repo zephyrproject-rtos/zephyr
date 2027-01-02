@@ -1,0 +1,11 @@
+# ST STM32F779NI MCU configuration options
+
+# Copyright (c) 2026 Bartłomiej Fijał
+# SPDX-License-Identifier: Apache-2.0
+
+if SOC_STM32F779XX
+
+configdefault CPU_HAS_FPU_DOUBLE_PRECISION
+	default y
+
+endif # SOC_STM32F779XX
