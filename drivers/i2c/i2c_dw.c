@@ -1118,6 +1118,8 @@ static int i2c_dw_configure(const struct device *dev, uint32_t config)
 	const struct i2c_dw_rom_config *const rom = dev->config;
 	uint32_t lcnt_val = 0U;
 	uint32_t hcnt_val = 0U;
+	uint32_t period_ns = 0U;
+	uint32_t low_ns = 0U;
 	uint32_t value = 0U;
 	uint32_t rc = 0U;
 	mm_reg_t reg_base = DEVICE_MMIO_GET(dev);
@@ -1128,14 +1130,20 @@ static int i2c_dw_configure(const struct device *dev, uint32_t config)
 	case I2C_SPEED_STANDARD:
 		lcnt_val = I2C_STD_LCNT + rom->lcnt_offset;
 		hcnt_val = I2C_STD_HCNT + rom->hcnt_offset;
+		period_ns = 10000U;
+		low_ns = 5000U;
 		break;
 	case I2C_SPEED_FAST:
 		lcnt_val = I2C_FS_LCNT + rom->lcnt_offset;
 		hcnt_val = I2C_FS_HCNT + rom->hcnt_offset;
+		period_ns = 2500U;
+		low_ns = 1500U;
 		break;
 	case I2C_SPEED_FAST_PLUS:
 		lcnt_val = I2C_FSP_LCNT + rom->lcnt_offset;
 		hcnt_val = I2C_FSP_HCNT + rom->hcnt_offset;
+		period_ns = 1000U;
+		low_ns = 600U;
 		break;
 	case I2C_SPEED_HIGH:
 		if (dw->support_hs_mode) {
@@ -1148,6 +1156,17 @@ static int i2c_dw_configure(const struct device *dev, uint32_t config)
 	default:
 		/* TODO change */
 		rc = -EINVAL;
+	}
+
+	if (rom->scl_timing != NULL && period_ns != 0U) {
+		uint32_t high_ns = period_ns - low_ns;
+		int32_t lcnt = DIV_ROUND_UP(CONFIG_I2C_DW_CLOCK_SPEED * low_ns, 1000U);
+		int32_t hcnt = DIV_ROUND_UP(CONFIG_I2C_DW_CLOCK_SPEED * high_ns, 1000U);
+
+		lcnt -= rom->scl_timing->lcnt_latency;
+		hcnt -= rom->scl_timing->hcnt_latency + rom->fs_spk_len;
+		lcnt_val = CLAMP(lcnt + rom->lcnt_offset, 0, UINT16_MAX);
+		hcnt_val = CLAMP(hcnt + rom->hcnt_offset, 0, UINT16_MAX);
 	}
 
 	if (I2C_SPEED_GET(config) == I2C_SPEED_HIGH) {
@@ -1723,6 +1742,17 @@ static int i2c_dw_initialize(const struct device *dev)
 #define IRQN_DW_CONFIG(n)
 #endif
 
+#if DT_HAS_COMPAT_STATUS_OKAY(raspberrypi_pico_i2c)
+/*
+ * RP2040 and RP2350 add 1 cycle to the programmed SCL low time and 7 + SPKLEN
+ * cycles to the programmed SCL high time.
+ */
+static const struct i2c_dw_scl_timing i2c_dw_rp2_scl_timing = {
+	.hcnt_latency = 7U,
+	.lcnt_latency = 1U,
+};
+#endif
+
 /* clang-format off */
 #define I2C_DEVICE_INIT_DW(n)                                                                      \
 	PINCTRL_DW_DEFINE(n);                                                                      \
@@ -1731,6 +1761,8 @@ static int i2c_dw_initialize(const struct device *dev)
 	static const struct i2c_dw_rom_config i2c_config_dw_##n = {                                \
 		I2C_CONFIG_REG_INIT(n).config_func = i2c_config_##n,                               \
 		.bitrate = DT_INST_PROP(n, clock_frequency),                                       \
+		.scl_timing = COND_CODE_1(DT_INST_NODE_HAS_COMPAT(n, raspberrypi_pico_i2c),        \
+					 (&i2c_dw_rp2_scl_timing), (NULL)),                        \
 		.sda_hold_tx = COND_CODE_1(DT_INST_NODE_HAS_PROP(n, i2c_sda_hold_time_ns),         \
 				 (HOLD_TIME_TO_TICKS(DT_INST_PROP(n, i2c_sda_hold_time_ns))),      \
 				 (DT_INST_PROP_OR(n, sda_hold_tx, SDA_HOLD_INVALID))),             \
