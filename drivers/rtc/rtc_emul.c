@@ -71,8 +71,10 @@ static const uint8_t rtc_emul_days_in_month_with_leap[12] = {
 
 static bool rtc_emul_is_leap_year(struct rtc_time *datetime)
 {
-	if ((datetime->tm_year % 400 == 0) ||
-	    (((datetime->tm_year % 100) > 0) && ((datetime->tm_year % 4) == 0))) {
+	/* tm_year is years since 1900; Gregorian leap rules need the calendar year */
+	int year = datetime->tm_year + 1900;
+
+	if (((year % 4 == 0) && (year % 100 != 0)) || (year % 400 == 0)) {
 		return true;
 	}
 
