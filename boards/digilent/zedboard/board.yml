@@ -4,3 +4,5 @@ board:
   vendor: digilent
   socs:
   - name: xc7z020
+    variants:
+    - name: smp

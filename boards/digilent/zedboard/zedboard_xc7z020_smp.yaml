@@ -1,0 +1,16 @@
+# Copyright (c) 2026 David Paul-Beier
+# SPDX-License-Identifier: Apache-2.0
+
+identifier: zedboard/xc7z020/smp
+name: Avnet ZedBoard (SMP)
+type: mcu
+arch: arm
+toolchain:
+  - zephyr
+  - gnuarmemb
+ram: 524288
+supported:
+  - gpio
+  - netif:eth
+  - smp
+vendor: digilent

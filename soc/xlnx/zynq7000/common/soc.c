@@ -18,6 +18,13 @@
 #define SLCR_UNLOCK_KEY 0xdf0d
 #define SLCR_PSS_RST_CTRL 0x0200
 #define SLCR_SOFT_RST     BIT(0)
+
+/* Snoop Control Unit (SCU) in the MPCore private region */
+#define SCU_CTRL           0xF8F00000U
+#define SCU_CTRL_ENABLE    BIT(0)
+#define SCU_INVALIDATE     0xF8F0000CU
+#define SCU_INVALIDATE_ALL 0xFFFFU
+
 #define AXI_GPIO_MMU_ENTRY(id)\
 	MMU_REGION_FLAT_ENTRY("axigpio",\
 			      DT_REG_ADDR(id),\
@@ -104,6 +111,24 @@ void soc_reset_hook(void)
 	sctlr &= ~SCTLR_C_Msk;
 	sctlr &= ~SCTLR_A_Msk;
 	__set_SCTLR(sctlr);
+
+	/*
+	 * The FSBL enables the SCU, U-Boot SPL does not. Enable it, with its tag
+	 * RAMs invalidated, before any core takes part in the coherency. Once the
+	 * first core has done this, the check skips it on the second.
+	 */
+	if ((sys_read32(SCU_CTRL) & SCU_CTRL_ENABLE) == 0U) {
+		sys_write32(SCU_INVALIDATE_ALL, SCU_INVALIDATE);
+		sys_write32(sys_read32(SCU_CTRL) | SCU_CTRL_ENABLE, SCU_CTRL);
+		__DSB();
+	}
+
+	/*
+	 * Take part in the SCU coherency (ACTLR.SMP) and broadcast cache and TLB
+	 * maintenance (ACTLR.FW) before the caches are enabled. This runs on
+	 * every core; the FSBL sets the same bits on CPU 0 only.
+	 */
+	__set_ACTLR(__get_ACTLR() | ACTLR_SMP_Msk | ACTLR_FW_Msk);
 
 #if DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(slcr))
 	mm_reg_t addr = DT_REG_ADDR(DT_NODELABEL(slcr));

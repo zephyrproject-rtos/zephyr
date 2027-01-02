@@ -79,6 +79,15 @@ because Zephyr expects to bring up the MMU and caches itself:
    Only SD-card boot via U-Boot has been verified on this board. JTAG-based
    ``west flash`` / ``west debug`` are not yet supported.
 
+SMP
+===
+
+The ``zedboard/xc7z020/smp`` target runs Zephyr on both Cortex-A9 cores. The second core is
+released from the boot ROM wait loop through its release address ``0xFFFFFFF0`` (spin-table), so
+the boot chain must leave it waiting there. It runs without the FPU: SMP needs the switch-based
+context path, which does not handle the VFP context on AArch32, so the SoC offers the VFP only
+without it.
+
 .. _Avnet ZedBoard:
    https://www.avnet.com/wps/portal/us/products/avnet-boards/avnet-board-families/zedboard/
 

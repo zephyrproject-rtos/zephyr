@@ -44,12 +44,14 @@ config PM_CPU_OPS_FVP
 config PM_CPU_OPS_SPIN_TABLE
 	bool "Support for the ARM spin-table boot protocol"
 	depends on $(dt_node_str_prop_equals,/cpus/cpu@0,enable-method,spin-table)
-	depends on ARM64 && !PM_CPU_OPS_PSCI && !PM_CPU_OPS_FVP
+	depends on (ARM64 || CPU_AARCH32_CORTEX_A) && !PM_CPU_OPS_PSCI && !PM_CPU_OPS_FVP
 	default y if SMP
 	select PM_CPU_OPS_HAS_DRIVER
 	help
-	  Say Y here if secondary CPUs are brought up via the ARM64
-	  spin-table boot protocol.
+	  Say Y here if secondary CPUs are brought up via the ARM
+	  spin-table boot protocol. The entry point is written to the
+	  release address as a native word: 64 bits on ARM64, 32 bits on
+	  32-bit Cortex-A.
 
 config PM_CPU_OPS_SBI
 	bool "Support for RISCV SBI Hart State Management Extension"
