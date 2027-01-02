@@ -1,0 +1,62 @@
+common:
+  tags:
+    - self_test
+  integration_platforms:
+    - qemu_cortex_m3
+    - frdm_mcxa156
+tests:
+  subsys.self_test.core:
+    integration_platforms:
+      - qemu_x86_64
+  subsys.self_test.budget_fails:
+    integration_platforms:
+      - qemu_x86_64
+    extra_configs:
+      - CONFIG_SELF_TEST_BUDGET_FAILS=y
+  subsys.self_test.boot_fail:
+    integration_platforms:
+      - qemu_x86_64
+    extra_configs:
+      - CONFIG_SELF_TEST_TESTS_BOOT_FAIL=y
+  subsys.self_test.boot_none:
+    integration_platforms:
+      - qemu_x86_64
+    extra_configs:
+      - CONFIG_SELF_TEST_TESTS_BOOT_NONE=y
+  # The suite uses minimal logging by default, which does not read the system timer.
+  subsys.self_test.log_deferred:
+    integration_platforms:
+      - qemu_x86_64
+    extra_configs:
+      - CONFIG_LOG_MODE_DEFERRED=y
+  # Not every architecture can run without threads.
+  subsys.self_test.no_threads:
+    platform_allow:
+      - qemu_cortex_m0
+      - qemu_cortex_m3
+      - qemu_riscv32
+      - frdm_mcxa156
+    extra_configs:
+      - CONFIG_MULTITHREADING=n
+      - arch:arm:CONFIG_SELF_TEST_STARTUP_HOOK=n
+  # Needs RAM that keeps its content over a reset.
+  subsys.self_test.reset:
+    platform_allow:
+      - qemu_cortex_m3
+      - frdm_mcxa156
+    extra_args: CONF_FILE=prj_reset.conf
+    extra_configs:
+      # Start-up clears the first 8 KiB of RAM. This moves the record behind them.
+      - platform:frdm_mcxa156/mcxa156:CONFIG_LOG_BUFFER_SIZE=8192
+    ignore_faults: true
+    harness: console
+    harness_config:
+      type: multi_line
+      ordered: true
+      regex:
+        - "boot 1"
+        - "previous boot ended during critical test 'unstable'"
+        - "boot 2"
+        - "critical test 'unstable' failed in the previous boot \\(-5\\)"
+        - "boot 3"
+        - "all tests passed"

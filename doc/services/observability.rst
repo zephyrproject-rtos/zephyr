@@ -16,5 +16,6 @@ through a shell, and monitoring runtime health.
    profiling/index.rst
    instrumentation/index.rst
    cpu_load/index.rst
+   self_test/index.rst
    shell/index.rst
    task_wdt/index.rst

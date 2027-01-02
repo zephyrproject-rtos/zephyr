@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 2024 Intel Corporation
+ * Copyright (c) 2026 Aerlync Labs, Inc.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -43,6 +44,27 @@ void soc_early_reset_hook(void);
 void soc_reset_hook(void);
 #else
 #define soc_reset_hook() do { } while (0)
+#endif
+
+#if defined(CONFIG_SELF_TEST_STARTUP_HOOK) || defined(__DOXYGEN__)
+/**
+ * @brief Self-test start-up hook, called before the C runtime is set up.
+ *
+ * Called on Cortex-M from the reset path after soc_reset_hook() and after interrupts are masked at
+ * the default priority, before z_prep_c(). The application provides it. It may only use local
+ * variables, constant data and noinit memory, and runs on the initial main stack.
+ *
+ * If it does not return 0, the reset path stops in an endless loop with interrupts masked and
+ * Zephyr does not start. Put the outputs in their safe state before returning a failure. A running
+ * watchdog still resets the device.
+ *
+ * An NMI during the hook or in the endless loop stops the CPU in a loop that sleeps on WFI. With
+ * CONFIG_RUNTIME_NMI the NMI handler is called through a pointer in .data, so this does not hold
+ * while a RAM test in the hook has overwritten that pointer.
+ *
+ * @return 0 to start Zephyr, any other value to stop.
+ */
+int self_test_startup_hook(void);
 #endif
 
 #if defined(CONFIG_SOC_PREP_HOOK) || defined(__DOXYGEN__)
