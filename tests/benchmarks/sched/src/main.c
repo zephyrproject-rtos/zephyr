@@ -135,7 +135,7 @@ int main(void)
 
 	for (int i = 0; i < N_RUNS + N_SETTLE; i++) {
 		stamp(UNPENDING);
-		LOCK_SCHED_SPINLOCK {
+		Z_SCHED_SPINLOCK {
 			z_unpend_first_thread_locked(&waitq);
 		}
 		stamp(UNPENDED_READYING);
