@@ -9,6 +9,14 @@ config TX_ENABLED
 	help
 	  Enable TX
 
+config DATA_TRANSFER_MODE
+	bool "Send data transfer mode messages"
+	depends on TX_ENABLED
+	help
+	  Send a payload of the size reported by mbox_mtu_get() instead of a
+	  NULL message. Enable this for mailboxes that only support data
+	  transfer mode.
+
 config RX_ENABLED
 	bool "RX enabled"
 	default y

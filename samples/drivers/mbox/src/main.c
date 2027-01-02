@@ -4,15 +4,30 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <string.h>
+
 #include <zephyr/kernel.h>
 #include <zephyr/drivers/mbox.h>
 #include <zephyr/sys/printk.h>
+#include <zephyr/sys/util.h>
+
+/* Largest payload this sample is able to send in data transfer mode. */
+#define MAX_MSG_SIZE 64
 
 #ifdef CONFIG_RX_ENABLED
 static void callback(const struct device *dev, mbox_channel_id_t channel_id,
 		     void *user_data, struct mbox_msg *data)
 {
-	printk("Pong (on channel %d)\n", channel_id);
+	if ((data != NULL) && (data->data != NULL) && (data->size > 0U)) {
+		uint32_t counter = 0;
+
+		memcpy(&counter, data->data, MIN(sizeof(counter), data->size));
+
+		printk("Pong (on channel %d) counter %u in %u byte(s)\n", channel_id,
+		       counter, (unsigned int)data->size);
+	} else {
+		printk("Pong (on channel %d)\n", channel_id);
+	}
 }
 #endif /* CONFIG_RX_ENABLED */
 
@@ -42,9 +57,29 @@ int main(void)
 
 #ifdef CONFIG_TX_ENABLED
 	const struct mbox_dt_spec tx_channel = MBOX_DT_SPEC_GET(DT_PATH(mbox_consumer), tx);
+	static uint8_t tx_data[MAX_MSG_SIZE];
+	struct mbox_msg msg = {.data = tx_data, .size = 0U};
+	struct mbox_msg *msg_ptr = NULL;
+	uint32_t counter = 0U;
+	int mtu;
 
-	printk("Maximum bytes of data in the TX message: %d\n", mbox_mtu_get_dt(&tx_channel));
+	mtu = mbox_mtu_get_dt(&tx_channel);
+
+	printk("Maximum bytes of data in the TX message: %d\n", mtu);
 	printk("Maximum TX channels: %d\n", mbox_max_channels_get_dt(&tx_channel));
+
+	/* Data transfer mode sends an MTU-sized payload; signalling mode sends NULL. */
+	if (IS_ENABLED(CONFIG_DATA_TRANSFER_MODE)) {
+		bool mtu_fits = (mtu > 0) && (mtu <= (int)sizeof(tx_data));
+
+		if (!mtu_fits) {
+			printk("MTU %d not supported in data transfer mode\n", mtu);
+			return 0;
+		}
+
+		msg.size = (size_t)mtu;
+		msg_ptr = &msg;
+	}
 
 	while (1) {
 #if defined(CONFIG_MULTITHREADING)
@@ -53,9 +88,15 @@ int main(void)
 		k_busy_wait(2000000);
 #endif
 
+		if (msg_ptr != NULL) {
+			counter++;
+			memset(tx_data, 0, msg.size);
+			memcpy(tx_data, &counter, MIN(sizeof(counter), msg.size));
+		}
+
 		printk("Ping (on channel %d)\n", tx_channel.channel_id);
 
-		ret = mbox_send_dt(&tx_channel, NULL);
+		ret = mbox_send_dt(&tx_channel, msg_ptr);
 		if (ret < 0) {
 			printk("Could not send (%d)\n", ret);
 			return 0;
