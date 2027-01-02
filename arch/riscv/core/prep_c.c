@@ -18,6 +18,7 @@
 #include <stddef.h>
 #include <zephyr/toolchain.h>
 #include <zephyr/kernel_structs.h>
+#include <zephyr/linker/section_tags.h>
 #include <zephyr/platform/hooks.h>
 #include <zephyr/arch/cache.h>
 #include <zephyr/arch/common/xip.h>
@@ -25,6 +26,11 @@
 
 #if defined(CONFIG_RISCV_SOC_INTERRUPT_INIT)
 void soc_interrupt_init(void);
+#endif
+
+#ifdef CONFIG_RISCV_S_MODE_EXTERNAL_SBI
+/* Set by __initialize before BSS is cleared. */
+unsigned long __noinit z_riscv_boot_hartid;
 #endif
 
 /**

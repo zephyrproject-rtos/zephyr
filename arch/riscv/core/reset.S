@@ -11,6 +11,7 @@
 #include <zephyr/offsets.h>
 #include <zephyr/arch/riscv/csr.h>
 #include <zephyr/arch/riscv/irq.h>
+#include <zephyr/arch/riscv/sbi.h>
 #include "asm_macros.inc"
 
 /* exports */
@@ -73,19 +74,23 @@ tls_skip\@:
  * the C domain
  */
 SECTION_FUNC(TEXT, __initialize)
-#ifndef CONFIG_RISCV_S_MODE_EXTERNAL_SBI
-	/*
-	 * When entered directly in S-mode by an external bootloader/SBI, a0
-	 * already holds the hart id per the RISC-V S-mode boot protocol
-	 * (a0=hartid, a1=dtb), and mhartid would trap, so only read it here.
-	 */
-	csrr a0, mhartid
-#endif /* CONFIG_RISCV_S_MODE_EXTERNAL_SBI */
+#ifdef CONFIG_RISCV_S_MODE_EXTERNAL_SBI
+	/* Firmware passes the hart ID in a0. HSM starts carry our opaque in a1. */
+#if defined(CONFIG_PM_CPU_OPS_SBI)
+	li t0, Z_RISCV_SBI_HSM_OPAQUE_SECONDARY
+	beq a1, t0, boot_secondary_core
+#elif CONFIG_MP_MAX_NUM_CPUS > 1
+	/* Without HSM, multiple harts can enter the image at reset. */
 	li t0, CONFIG_RV_BOOT_HART
-	beq a0, t0, boot_first_core
-	j boot_secondary_core
-
-boot_first_core:
+	bne a0, t0, boot_secondary_core
+#endif
+	la t0, z_riscv_boot_hartid
+	sr a0, 0(t0)
+#else
+	csrr a0, mhartid
+	li t0, CONFIG_RV_BOOT_HART
+	bne a0, t0, boot_secondary_core
+#endif
 
 #ifdef CONFIG_FPU
 	/*

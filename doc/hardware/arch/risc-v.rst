@@ -165,11 +165,8 @@ The following limitations apply to the current
 :kconfig:option:`CONFIG_RISCV_MMU` and :kconfig:option:`CONFIG_RISCV_S_MODE`
 implementation:
 
-- **No SMP support in S-mode**: Secondary harts are not brought up in S-mode.
-  ``arch_proc_id()`` always returns 0.  S-mode SMP requires passing the hart
-  ID via ``a0`` at boot and per-hart initialisation of the SBI stack and
-  page tables.  TLB shootdown on mapping changes is also not implemented;
-  ``sfence.vma`` only flushes the local hart's TLB.
+- **Local TLB invalidation**: ``sfence.vma`` only flushes the local hart's
+  TLB. Zephyr does not yet broadcast invalidations to other harts.
 
 - **No demand paging**: All virtual memory mappings are established at boot.
   Page-fault driven demand paging (``CONFIG_DEMAND_PAGING``) is not
@@ -190,6 +187,11 @@ implementation:
 
 SMP support
 ***********
+
+When external SBI firmware starts Zephyr on a single hart, that hart becomes
+logical CPU 0. Firmware passes its hart ID in ``a0``. With the SBI Hart State
+Management extension, Zephyr starts the other harts from the devicetree and
+``arch_proc_id()`` reports the physical hart ID on each CPU.
 
 SMP is supported on RISC-V for both QEMU-virtualized and hardware-based
 platforms. In order to test the SMP support, one can use
