@@ -2542,6 +2542,7 @@ static uint8_t sync_chm_update(uint8_t handle)
 	struct pdu_adv_sync_chm_upd_ind *chm_upd_ind;
 	uint8_t ad[sizeof(*chm_upd_ind) + 2U];
 	struct lll_adv_sync *lll_sync;
+	struct ll_adv_sync_set *sync;
 	struct pdu_adv *pdu_prev;
 	struct ll_adv_set *adv;
 	struct pdu_adv *pdu;
@@ -2567,6 +2568,24 @@ static uint8_t sync_chm_update(uint8_t handle)
 		return BT_HCI_ERR_CMD_DISALLOWED;
 	}
 
+	chm_last = lll_sync->chm_last + 1U;
+	if (chm_last == DOUBLE_BUFFER_SIZE) {
+		chm_last = 0U;
+	}
+	lll_sync->chm[chm_last].data_chan_count =
+		ull_chan_map_get(lll_sync->chm[chm_last].data_chan_map);
+
+	sync = HDR_LLL2ULL(lll_sync);
+	if (sync->is_started == 0U) {
+		/* Sync not running, apply new channel map now. No device stays
+		 * synchronized across a start, hence no indication is needed.
+		 */
+		lll_sync->chm_last = chm_last;
+		lll_sync->chm_first = chm_last;
+
+		return 0;
+	}
+
 	/* Allocate next Sync PDU */
 	err = ull_adv_sync_pdu_alloc(adv, ULL_ADV_PDU_EXTRA_DATA_ALLOC_IF_EXIST,
 				     &pdu_prev, &pdu, NULL, NULL, &ter_idx);
@@ -2590,13 +2609,7 @@ static uint8_t sync_chm_update(uint8_t handle)
 		return err;
 	}
 
-	/* Update the LLL to reflect the Channel Map and Instant to use */
-	chm_last = lll_sync->chm_last + 1U;
-	if (chm_last == DOUBLE_BUFFER_SIZE) {
-		chm_last = 0U;
-	}
-	lll_sync->chm[chm_last].data_chan_count =
-		ull_chan_map_get(lll_sync->chm[chm_last].data_chan_map);
+	/* Update the LLL to reflect the Instant to use */
 	lll_sync->chm_instant = instant;
 
 	/* Commit the Channel Map Indication in the ACAD field of Periodic
@@ -2606,15 +2619,6 @@ static uint8_t sync_chm_update(uint8_t handle)
 
 	/* Initiate the Channel Map Indication */
 	lll_sync->chm_last = chm_last;
-
-#if defined(CONFIG_BT_TICKER_EXT_EXPIRE_INFO)
-	struct ll_adv_sync_set *sync = HDR_LLL2ULL(lll_sync);
-
-	if (!sync->is_started) {
-		/* Sync not started yet, apply new channel map now */
-		lll_sync->chm_first = lll_sync->chm_last;
-	}
-#endif /* CONFIG_BT_TICKER_EXT_EXPIRE_INFO */
 
 	return 0;
 }

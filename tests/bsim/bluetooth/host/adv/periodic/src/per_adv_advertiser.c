@@ -17,6 +17,7 @@
 
 #include "babblekit/testcase.h"
 #include "babblekit/flags.h"
+#include "babblekit/sync.h"
 #include "common.h"
 
 extern enum bst_result_t bst_result;
@@ -425,6 +426,64 @@ static void main_per_adv_sync_term_leak_advertiser(void)
 	TEST_PASS("Periodic advertising sync terminate leak advertiser passed");
 }
 
+/* The channel maps have no channel in common, so that a synchronized device that misses an update
+ * loses the sync. The frequent extended advertising events take the place of some of the periodic
+ * ones, among them the last one before the instant of an update.
+ */
+static void main_per_adv_chan_map_advertiser(void)
+{
+	static uint8_t chan_maps[][5] = {
+		{ 0xFF, 0xFF, 0x07, 0x00, 0x00 },
+		{ 0x00, 0x00, 0xF8, 0xFF, 0x1F },
+	};
+	const uint16_t interval = BT_GAP_MS_TO_PER_ADV_INTERVAL(10);
+	struct bt_le_ext_adv *per_adv;
+	int err;
+
+	common_init();
+
+	err = bk_sync_init();
+	if (err != 0) {
+		TEST_FAIL("Failed to open the backchannel: %d", err);
+	}
+
+	err = bt_le_ext_adv_create(BT_LE_ADV_PARAM(BT_LE_ADV_OPT_EXT_ADV,
+						   BT_HCI_LE_PRIM_ADV_INTERVAL_MIN,
+						   BT_HCI_LE_PRIM_ADV_INTERVAL_MIN, NULL),
+				   NULL, &per_adv);
+	if (err != 0) {
+		TEST_FAIL("Failed to create advertising set: %d", err);
+	}
+
+	err = bt_le_per_adv_set_param(per_adv, BT_LE_PER_ADV_PARAM(interval, interval,
+								   BT_LE_PER_ADV_OPT_NONE));
+	if (err != 0) {
+		TEST_FAIL("Failed to set periodic advertising parameters: %d", err);
+	}
+
+	start_per_adv_set(per_adv);
+	start_ext_adv_set(per_adv);
+
+	/* The other device is synchronized */
+	bk_sync_wait();
+
+	for (size_t i = 0U; i < 40U; i++) {
+		err = bt_le_set_chan_map(chan_maps[i % ARRAY_SIZE(chan_maps)]);
+		if (err != 0) {
+			TEST_FAIL("Failed to set channel map: %d", err);
+		}
+
+		/* Longer than an update, whose instant is 6 to 7 intervals away, and than the
+		 * sync timeout.
+		 */
+		(void)k_sleep(K_MSEC(150));
+	}
+
+	TEST_PASS("Periodic advertising channel map advertiser passed");
+
+	bk_sync_send();
+}
+
 static const struct bst_test_instance per_adv_advertiser[] = {
 	{
 		.test_id = "per_adv_advertiser",
@@ -469,6 +528,12 @@ static const struct bst_test_instance per_adv_advertiser[] = {
 		.test_descr = "Advertises a chained periodic train for long enough "
 			      "for the scanner to sweep sync/terminate cycles.",
 		.test_main_f = main_per_adv_sync_term_leak_advertiser
+	},
+	{
+		.test_id = "per_adv_chan_map_advertiser",
+		.test_descr = "Changes the channel map of the periodic advertising "
+			      "while some of its events are skipped.",
+		.test_main_f = main_per_adv_chan_map_advertiser
 	},
 	BSTEST_END_MARKER
 };
