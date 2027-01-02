@@ -224,7 +224,8 @@ static void dwc2_set_epint(const struct device *dev,
 			   struct udc_ep_config *const cfg, const bool enabled)
 {
 	struct usb_dwc2_reg *const base = dwc2_get_base(dev);
-	mem_addr_t reg = (mem_addr_t)&base->daintmsk;
+	struct udc_dwc2_data *const priv = udc_get_private(dev);
+	mem_addr_t reg = (mem_addr_t)(priv->hibernated ? &priv->backup.daintmsk : &base->daintmsk);
 	uint8_t ep_idx = USB_EP_GET_IDX(cfg->addr);
 	uint32_t epmsk;
 
@@ -1205,9 +1206,6 @@ static void udc_dwc2_ep_disable(const struct device *dev,
 	mem_addr_t dxepctl_reg;
 	uint32_t dxepctl;
 
-	dxepctl_reg = dwc2_get_dxepctl_reg(dev, cfg->addr);
-	dxepctl = sys_read32(dxepctl_reg);
-
 	if (priv->hibernated) {
 		/* Currently USB stack calls this function while hibernated,
 		 * for example if usbd_disable() is called. We cannot access the
@@ -1239,10 +1237,14 @@ static void udc_dwc2_ep_disable(const struct device *dev,
 			priv->pending_tx_flush |= BIT(usb_dwc2_get_depctl_txfnum(dxepctl));
 		}
 
+		atomic_clear_bit(&priv->xfer_new, ep_bit);
 		k_event_post(&priv->ep_disabled, BIT(ep_bit));
 		udc_ep_set_busy(cfg, false);
 		return;
 	}
+
+	dxepctl_reg = dwc2_get_dxepctl_reg(dev, cfg->addr);
+	dxepctl = sys_read32(dxepctl_reg);
 
 	if (k_event_test(&priv->ep_disabled, BIT(ep_bit))) {
 		/* There is no active transfer, STALL if necessary */
@@ -1463,11 +1465,17 @@ static int udc_dwc2_ep_dequeue(const struct device *dev,
 static int udc_dwc2_set_address(const struct device *dev, const uint8_t addr)
 {
 	struct usb_dwc2_reg *const base = dwc2_get_base(dev);
+	struct udc_dwc2_data *const priv = udc_get_private(dev);
 	mem_addr_t dcfg_reg = (mem_addr_t)&base->dcfg;
 	uint32_t dcfg;
 
 	if (addr > (USB_DWC2_DCFG_DEVADDR_MASK >> USB_DWC2_DCFG_DEVADDR_POS)) {
 		return -EINVAL;
+	}
+
+	if (priv->hibernated) {
+		/* DWC2 controller cannot handle SetAddress() while hibernated */
+		return -EIO;
 	}
 
 	dcfg = sys_read32(dcfg_reg);
