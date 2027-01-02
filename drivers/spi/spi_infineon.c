@@ -28,6 +28,12 @@ LOG_MODULE_REGISTER(cat1_spi);
 #define IFX_CAT1_SPI_DEFAULT_OVERSAMPLE (4)
 #define IFX_CAT1_SPI_MIN_DATA_WIDTH     (8)
 #define IFX_CAT1_SPI_MAX_DATA_WIDTH     (32)
+#define IFX_CAT1_SPI_NOP_BUF_BYTES      (128)
+
+/* Zeros to send for a chunk with neither a TX nor an RX buffer. The PDL
+ * asserts on a transfer with neither buffer, which halts the CPU.
+ */
+static const uint32_t nop_tx_buf[IFX_CAT1_SPI_NOP_BUF_BYTES / sizeof(uint32_t)];
 
 /* Device config structure */
 struct ifx_cat1_spi_config {
@@ -82,16 +88,26 @@ static void transfer_chunk(const struct device *dev)
 	struct spi_context *ctx = &data->ctx;
 	int ret = 0;
 	size_t chunk_len = spi_context_max_continuous_chunk(ctx);
+	const uint8_t *hal_tx_buf = ctx->tx_buf;
 
 	if (chunk_len == 0) {
 		goto exit;
 	}
 
+	size_t hal_tx_len = spi_context_tx_buf_on(ctx) ? chunk_len : 0;
+	size_t hal_rx_len = spi_context_rx_buf_on(ctx) ? chunk_len : 0;
+
+	if (hal_tx_len == 0 && hal_rx_len == 0) {
+		/* At most one nop_tx_buf of frames, so it is never read past its end */
+		chunk_len = MIN(chunk_len, sizeof(nop_tx_buf) / data->dfs_value);
+		hal_tx_buf = (const uint8_t *)nop_tx_buf;
+		hal_tx_len = chunk_len;
+	}
+
 	data->chunk_len = chunk_len;
 
 	cy_rslt_t result = cyhal_spi_transfer_async(
-		&data->obj, ctx->tx_buf, spi_context_tx_buf_on(ctx) ? chunk_len : 0, ctx->rx_buf,
-		spi_context_rx_buf_on(ctx) ? chunk_len : 0);
+		&data->obj, hal_tx_buf, hal_tx_len, ctx->rx_buf, hal_rx_len);
 	if (result == CY_RSLT_SUCCESS) {
 		return;
 	}

@@ -1235,6 +1235,479 @@ early_exit:
 }
 
 /*
+ * NOP buffers (struct spi_buf with buf == NULL)
+ *
+ * spi.h, struct spi_buf:
+ *   "For a NOP indicator:
+ *    - If buffer is used for TX, only 0's will be sent for the length on the bus
+ *    - If buffer is used for RX, that length of data received by bus will be
+ *      ignored/skipped"
+ *   buf: "Valid pointer to a data buffer, or NULL for NOP indication"
+ *   len: "Length of the buffer @a buf in bytes, or length of NOP"
+ *
+ * The TX set and the RX set each describe the same stream of bytes on the bus. With SDO
+ * looped back to SDI, RX byte n is TX byte n, and a TX NOP byte reads back as 0x00.
+ * Where a case has both a TX and an RX set, the two have the same total length, so no
+ * expected byte depends on the controller's overrun character (SPI_SDO_OVERRUN_DT_INST).
+ * Where a case has only one set, no received byte is stored, so none depends on it either.
+ * Every segment length is even, so the layouts also hold with 16-bit frames.
+ *
+ * RX buffers are filled with NOP_SENTINEL first and are longer than the segment that
+ * points at them. The bytes past the segment are guard bytes that nothing may write.
+ * NOP_SENTINEL is not 0x00 (what a TX NOP sends), not 0xFF (a common idle SDO level) and
+ * not any data byte, so every wrong write shows.
+ */
+#define NOP_SENTINEL        0xEE
+#define NOP_BUF_SIZE        8
+#define NOP_DRAIN_LEN       CONFIG_SPI_LARGE_BUFFER_SIZE
+
+#define NOP_BUF_SET(bufs) {.buffers = (bufs), .count = ARRAY_SIZE(bufs)}
+
+static const uint8_t nop_data_a[NOP_BUF_SIZE] = {
+	0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0xA6, 0xA7, 0xA8
+};
+static const uint8_t nop_data_b[NOP_BUF_SIZE] = {
+	0xB1, 0xB2, 0xB3, 0xB4, 0xB5, 0xB6, 0xB7, 0xB8
+};
+
+/* nop_rx_a / nop_rx_b after a 4-byte RX segment received nop_data_a / nop_data_b [0..3] */
+static const uint8_t nop_expect_a[NOP_BUF_SIZE] = {
+	0xA1, 0xA2, 0xA3, 0xA4, NOP_SENTINEL, NOP_SENTINEL, NOP_SENTINEL, NOP_SENTINEL
+};
+static const uint8_t nop_expect_b[NOP_BUF_SIZE] = {
+	0xB1, 0xB2, 0xB3, 0xB4, NOP_SENTINEL, NOP_SENTINEL, NOP_SENTINEL, NOP_SENTINEL
+};
+
+static __BUF_ALIGN uint8_t nop_tx_a[NOP_BUF_SIZE] __NOCACHE;
+static __BUF_ALIGN uint8_t nop_tx_b[NOP_BUF_SIZE] __NOCACHE;
+static __BUF_ALIGN uint8_t nop_rx_a[NOP_BUF_SIZE] __NOCACHE;
+static __BUF_ALIGN uint8_t nop_rx_b[NOP_BUF_SIZE] __NOCACHE;
+
+static void spi_loopback_nop_prepare(void)
+{
+	memcpy(nop_tx_a, nop_data_a, sizeof(nop_data_a));
+	memcpy(nop_tx_b, nop_data_b, sizeof(nop_data_b));
+	memset(nop_rx_a, NOP_SENTINEL, sizeof(nop_rx_a));
+	memset(nop_rx_b, NOP_SENTINEL, sizeof(nop_rx_b));
+}
+
+/*
+ * A plain transfer with real buffers only, run before and after the NOP transfers.
+ *
+ * Before: spi_loopback_transceive() skips the case if the controller rejects the suite's
+ * spi_config (-EINVAL/-ENOTSUP), as every other case in this suite does. Once it passes,
+ * the config is known to be accepted, so an error from the NOP transfer that follows comes
+ * from its NOP buffers.
+ *
+ * After: bytes received under an RX NOP are "ignored/skipped" (struct spi_buf), so none of
+ * them may turn up in a later transfer, which must loop back exactly what it sends.
+ */
+static void spi_loopback_nop_plain_transfer(struct spi_dt_spec *spec)
+{
+	const struct spi_buf_set tx = spi_loopback_setup_xfer(tx_bufs_pool, 1,
+							      buffer_tx, BUF_SIZE);
+	const struct spi_buf_set rx = spi_loopback_setup_xfer(rx_bufs_pool, 1,
+							      buffer_rx, BUF_SIZE);
+
+	(void)memset(buffer_rx, NOP_SENTINEL, BUF_SIZE);
+	spi_loopback_transceive(spec, &tx, &rx, 2);
+	spi_loopback_compare_bufs(buffer_tx, buffer_rx, BUF_SIZE,
+				  buffer_print_tx, buffer_print_rx);
+}
+
+/*
+ * Transceive buffer sets that contain NOP buffers. Returns the cycles spent in
+ * spi_transceive_dt().
+ *
+ * spi.h, spi_transceive() @return: "0 on success in controller mode". The suite's specs
+ * set SPI_OP_MODE_CONTROLLER, so 0 is the only passing value. Unlike
+ * spi_loopback_transceive(), -EINVAL and -ENOTSUP fail here: spi.h gives them for a
+ * spi_config that is invalid or not supported, and spi_loopback_nop_plain_transfer() has
+ * just shown that this config is accepted. NOP buffers are part of struct spi_buf, so they
+ * are no reason to reject a transfer.
+ *
+ * spi.h, spi_transceive() @note: "the chip select line will remain asserted (active) for
+ * the entire duration of the transfer of all buffers in the provided buf sets. Only after
+ * all buffers have been transferred will CS be deasserted." A CS loopback GPIO, on boards
+ * that have one, must therefore see 2 edges: one assert, one deassert. More edges mean CS
+ * was released around a NOP buffer.
+ */
+static uint32_t spi_loopback_nop_transceive(struct spi_dt_spec *spec,
+					    const struct spi_buf_set *tx,
+					    const struct spi_buf_set *rx)
+{
+	uint32_t start;
+	uint32_t cycles;
+	int cs_ret;
+	int ret;
+
+	zassert_ok(pm_device_runtime_get(spec->bus));
+	spi_loopback_gpio_cs_loopback_prepare();
+	start = k_cycle_get_32();
+	ret = spi_transceive_dt(spec, tx, rx);
+	/* unsigned subtraction is exact across one wrap of the counter */
+	cycles = k_cycle_get_32() - start;
+	cs_ret = spi_loopback_gpio_cs_loopback_check(2);
+	zassert_ok(pm_device_runtime_put(spec->bus));
+
+	zassert_equal(ret, 0, "SPI transceive with NOP buffers returned %d, expected 0", ret);
+	zassert_ok(cs_ret, "CS was not held asserted for the whole transfer");
+
+	return cycles;
+}
+
+/*
+ * The least time, in us, a transfer that puts nbytes on the bus can take.
+ *
+ * spec->config.frequency is the node's spi-max-frequency, the fastest SCK the controller
+ * may use, so each bit takes at least 1 / frequency seconds:
+ *   min_us = nbytes * 8 * 1000000 / frequency
+ * One kernel tick is taken off, as in test_spi_complete_multiple_timed, for timers that
+ * only update the cycle count on a tick boundary.
+ */
+static uint64_t spi_loopback_nop_min_us(const struct spi_dt_spec *spec, size_t nbytes)
+{
+	uint32_t freq = spec->config.frequency;
+	uint64_t tick_us = k_ticks_to_us_ceil64(1);
+	uint64_t min_us;
+
+	zassert_not_equal(freq, 0, "spec has no SPI frequency");
+
+	min_us = (uint64_t)nbytes * BITS_PER_BYTE * USEC_PER_SEC / freq;
+
+	return (min_us > tick_us) ? (min_us - tick_us) : 0;
+}
+
+/*
+ * Fails if a transfer that took cycles (from spi_loopback_nop_transceive()) was shorter
+ * than min_us (from spi_loopback_nop_min_us()): it cannot have clocked every byte.
+ */
+static void spi_loopback_nop_assert_clocked(uint32_t cycles, uint64_t min_us)
+{
+	uint64_t elapsed_us = k_cyc_to_us_floor64(cycles);
+
+	TC_PRINT("NOP transfer took %llu us, minimum %llu us\n", elapsed_us, min_us);
+
+	zassert_true(elapsed_us >= min_us,
+		     "Transfer took %llu us, less than the %llu us needed to clock every byte",
+		     elapsed_us, min_us);
+}
+
+/*
+ * Requirement: struct spi_buf, NOP on TX and on RX over the same stretch, between real
+ * buffers, as when a driver drains a device's FIFO for data it has no buffer for;
+ * spi_transceive() returns 0 and holds CS for all buffers.
+ *
+ * TX: a x4 | NOP x6 | b x4        RX: rx_a x4 | NOP x6 | rx_b x4
+ * Bus bytes 0-3 = A1-A4, 4-9 = 00 (sent as zeros, received and skipped), 10-13 = B1-B4.
+ *
+ * Fails if the driver rejects or halts on a stretch that is NOP on both sides, or if the
+ * buffers after it are misaligned. Whether the 6 bytes were clocked at all does not show in
+ * the data (leaving the stretch out on both sides gives the same bytes);
+ * test_spi_nop_tx_rx_long_drain checks that by timing.
+ */
+ZTEST(spi_loopback, test_spi_nop_tx_rx_same_stretch)
+{
+	struct spi_dt_spec *spec = loopback_specs[spec_idx];
+	const struct spi_buf tx_bufs[] = {
+		{.buf = nop_tx_a, .len = 4},
+		{.buf = NULL, .len = 6},
+		{.buf = nop_tx_b, .len = 4},
+	};
+	const struct spi_buf rx_bufs[] = {
+		{.buf = nop_rx_a, .len = 4},
+		{.buf = NULL, .len = 6},
+		{.buf = nop_rx_b, .len = 4},
+	};
+	const struct spi_buf_set tx = NOP_BUF_SET(tx_bufs);
+	const struct spi_buf_set rx = NOP_BUF_SET(rx_bufs);
+
+	spi_loopback_nop_prepare();
+	spi_loopback_nop_plain_transfer(spec);
+	spi_loopback_nop_transceive(spec, &tx, &rx);
+
+	spi_loopback_compare_bufs(nop_expect_a, nop_rx_a, NOP_BUF_SIZE,
+				  buffer_print_tx, buffer_print_rx);
+	spi_loopback_compare_bufs(nop_expect_b, nop_rx_b, NOP_BUF_SIZE,
+				  buffer_print_tx, buffer_print_rx);
+}
+
+/*
+ * Requirement: struct spi_buf, a TX NOP sends 0's and an RX NOP skips, with the TX and RX
+ * NOP stretches in different places and overlapping in the middle.
+ *
+ * TX: a x4 | NOP x8 | b x2         bus bytes 0-3 = A1-A4, 4-11 = 00, 12-13 = B1 B2
+ * RX: rx_a x6 | NOP x4 | rx_b x4   rx_a = bytes 0-5, bytes 6-9 skipped, rx_b = bytes 10-13
+ * Expected rx_a = A1 A2 A3 A4 00 00 + 2 guard bytes, rx_b = 00 00 B1 B2 + 4 guard bytes.
+ *
+ * Bytes 6-9 are NOP on both sides, with real buffers before and after on both sides.
+ * Fails if the TX NOP sends anything but 0x00, or if the TX and RX sides lose step where
+ * their NOP stretches start and end at different bytes.
+ */
+ZTEST(spi_loopback, test_spi_nop_tx_rx_offset_stretches)
+{
+	static const uint8_t expected_a[NOP_BUF_SIZE] = {
+		0xA1, 0xA2, 0xA3, 0xA4, 0x00, 0x00, NOP_SENTINEL, NOP_SENTINEL
+	};
+	static const uint8_t expected_b[NOP_BUF_SIZE] = {
+		0x00, 0x00, 0xB1, 0xB2, NOP_SENTINEL, NOP_SENTINEL, NOP_SENTINEL, NOP_SENTINEL
+	};
+	struct spi_dt_spec *spec = loopback_specs[spec_idx];
+	const struct spi_buf tx_bufs[] = {
+		{.buf = nop_tx_a, .len = 4},
+		{.buf = NULL, .len = 8},
+		{.buf = nop_tx_b, .len = 2},
+	};
+	const struct spi_buf rx_bufs[] = {
+		{.buf = nop_rx_a, .len = 6},
+		{.buf = NULL, .len = 4},
+		{.buf = nop_rx_b, .len = 4},
+	};
+	const struct spi_buf_set tx = NOP_BUF_SET(tx_bufs);
+	const struct spi_buf_set rx = NOP_BUF_SET(rx_bufs);
+
+	spi_loopback_nop_prepare();
+	spi_loopback_nop_plain_transfer(spec);
+	spi_loopback_nop_transceive(spec, &tx, &rx);
+
+	spi_loopback_compare_bufs(expected_a, nop_rx_a, NOP_BUF_SIZE,
+				  buffer_print_tx, buffer_print_rx);
+	spi_loopback_compare_bufs(expected_b, nop_rx_b, NOP_BUF_SIZE,
+				  buffer_print_tx, buffer_print_rx);
+}
+
+/*
+ * Requirement: struct spi_buf, NOP on TX and on RX over the same stretch at the end of the
+ * transfer, as when a driver sends a read command and then drains a device's FIFO for data
+ * it has no buffer for.
+ *
+ * TX: a x4 | NOP x8        RX: rx_a x4 | NOP x8
+ * Bus bytes 0-3 = A1-A4, 4-11 = 00 (sent as zeros, received and skipped).
+ * Expected: return 0, rx_a = A1-A4 + 4 guard bytes, CS held. The 8 received bytes are
+ * skipped, so the next transfer must loop back exactly what it sends. Fails if bytes
+ * received under the NOP stay in the controller and turn up in the next transfer, or if
+ * the controller does not work after the NOP.
+ */
+ZTEST(spi_loopback, test_spi_nop_tx_rx_trailing)
+{
+	struct spi_dt_spec *spec = loopback_specs[spec_idx];
+	const struct spi_buf tx_bufs[] = {
+		{.buf = nop_tx_a, .len = 4},
+		{.buf = NULL, .len = 8},
+	};
+	const struct spi_buf rx_bufs[] = {
+		{.buf = nop_rx_a, .len = 4},
+		{.buf = NULL, .len = 8},
+	};
+	const struct spi_buf_set tx = NOP_BUF_SET(tx_bufs);
+	const struct spi_buf_set rx = NOP_BUF_SET(rx_bufs);
+
+	spi_loopback_nop_prepare();
+	spi_loopback_nop_plain_transfer(spec);
+	spi_loopback_nop_transceive(spec, &tx, &rx);
+
+	spi_loopback_compare_bufs(nop_expect_a, nop_rx_a, NOP_BUF_SIZE,
+				  buffer_print_tx, buffer_print_rx);
+	spi_loopback_nop_plain_transfer(spec);
+}
+
+/*
+ * Requirement: struct spi_buf, a transfer made of one NOP on TX and one NOP on RX of the
+ * same length: 8 zero bytes are sent and all 8 received bytes are skipped.
+ *
+ * Expected: return 0, CS held, and the next transfer loops back exactly what it sends.
+ * Fails if the driver rejects or halts on a transfer with no real buffer on either side,
+ * or if bytes received under the NOP turn up in the next transfer.
+ */
+ZTEST(spi_loopback, test_spi_nop_tx_rx_only)
+{
+	struct spi_dt_spec *spec = loopback_specs[spec_idx];
+	const struct spi_buf tx_bufs[] = {
+		{.buf = NULL, .len = 8},
+	};
+	const struct spi_buf rx_bufs[] = {
+		{.buf = NULL, .len = 8},
+	};
+	const struct spi_buf_set tx = NOP_BUF_SET(tx_bufs);
+	const struct spi_buf_set rx = NOP_BUF_SET(rx_bufs);
+
+	spi_loopback_nop_plain_transfer(spec);
+	spi_loopback_nop_transceive(spec, &tx, &rx);
+	spi_loopback_nop_plain_transfer(spec);
+}
+
+/*
+ * Requirement: struct spi_buf, NOP stretches made of several NOP buffers in a row, with
+ * their boundaries at different bytes on the TX and RX sides, and a NOP at the start on
+ * both sides.
+ *
+ * TX: NOP x4 | a x4 | NOP x4 | NOP x4 | b x4                  (20 bytes)
+ * RX: NOP x2 | NOP x2 | rx_a x4 | NOP x6 | NOP x2 | rx_b x4    (20 bytes)
+ * Bus bytes 0-3 = 00, 4-7 = A1-A4, 8-15 = 00, 16-19 = B1-B4.
+ * rx_a gets bytes 4-7 = A1-A4, rx_b gets bytes 16-19 = B1-B4.
+ *
+ * Fails if a NOP buffer that follows another NOP buffer, or a NOP at the start of the
+ * transfer, is mishandled on either side: the real buffers would then be misaligned.
+ */
+ZTEST(spi_loopback, test_spi_nop_tx_rx_consecutive)
+{
+	struct spi_dt_spec *spec = loopback_specs[spec_idx];
+	const struct spi_buf tx_bufs[] = {
+		{.buf = NULL, .len = 4},
+		{.buf = nop_tx_a, .len = 4},
+		{.buf = NULL, .len = 4},
+		{.buf = NULL, .len = 4},
+		{.buf = nop_tx_b, .len = 4},
+	};
+	const struct spi_buf rx_bufs[] = {
+		{.buf = NULL, .len = 2},
+		{.buf = NULL, .len = 2},
+		{.buf = nop_rx_a, .len = 4},
+		{.buf = NULL, .len = 6},
+		{.buf = NULL, .len = 2},
+		{.buf = nop_rx_b, .len = 4},
+	};
+	const struct spi_buf_set tx = NOP_BUF_SET(tx_bufs);
+	const struct spi_buf_set rx = NOP_BUF_SET(rx_bufs);
+
+	spi_loopback_nop_prepare();
+	spi_loopback_nop_plain_transfer(spec);
+	spi_loopback_nop_transceive(spec, &tx, &rx);
+
+	spi_loopback_compare_bufs(nop_expect_a, nop_rx_a, NOP_BUF_SIZE,
+				  buffer_print_tx, buffer_print_rx);
+	spi_loopback_compare_bufs(nop_expect_b, nop_rx_b, NOP_BUF_SIZE,
+				  buffer_print_tx, buffer_print_rx);
+}
+
+/*
+ * Requirement: struct spi_buf, a TX NOP is sent "for the length on the bus" and an RX NOP
+ * skips "that length of data received by bus", for a long NOP on both sides between real
+ * buffers: a driver draining a device's FIFO for data it has no buffer for, where the
+ * device only empties its FIFO if every byte is clocked. spi_transceive() returns 0 and
+ * holds CS for all buffers.
+ *
+ * TX: a x4 | NOP x L | b x4       RX: rx_a x4 | NOP x L | rx_b x4
+ * L = NOP_DRAIN_LEN = CONFIG_SPI_LARGE_BUFFER_SIZE (8192 by default).
+ * Expected: return 0, rx_a = A1-A4, rx_b = B1-B4, guard bytes untouched, CS held, and the
+ * transfer takes at least the time to clock all 4 + L + 4 bytes.
+ *
+ * Lower bound (spi_loopback_nop_min_us(), before one tick is taken off):
+ *   min_us = (4 + L + 4) * 8 * 1000000 / frequency
+ *   L = 8192 at 3 MHz: 8200 * 8 * 1000000 / 3000000 = 21866 us
+ *   L = 8192 at 2 MHz: 8200 * 8 * 1000000 / 2000000 = 32800 us
+ * A driver that leaves out the stretch that is NOP on both sides clocks only 8 bytes
+ * (about 21 us at 3 MHz) and fails.
+ */
+ZTEST(spi_loopback, test_spi_nop_tx_rx_long_drain)
+{
+	struct spi_dt_spec *spec = loopback_specs[spec_idx];
+	const struct spi_buf tx_bufs[] = {
+		{.buf = nop_tx_a, .len = 4},
+		{.buf = NULL, .len = NOP_DRAIN_LEN},
+		{.buf = nop_tx_b, .len = 4},
+	};
+	const struct spi_buf rx_bufs[] = {
+		{.buf = nop_rx_a, .len = 4},
+		{.buf = NULL, .len = NOP_DRAIN_LEN},
+		{.buf = nop_rx_b, .len = 4},
+	};
+	const struct spi_buf_set tx = NOP_BUF_SET(tx_bufs);
+	const struct spi_buf_set rx = NOP_BUF_SET(rx_bufs);
+	uint64_t min_us = spi_loopback_nop_min_us(spec, 4 + NOP_DRAIN_LEN + 4);
+	uint32_t cycles;
+
+	spi_loopback_nop_prepare();
+	spi_loopback_nop_plain_transfer(spec);
+	cycles = spi_loopback_nop_transceive(spec, &tx, &rx);
+
+	spi_loopback_compare_bufs(nop_expect_a, nop_rx_a, NOP_BUF_SIZE,
+				  buffer_print_tx, buffer_print_rx);
+	spi_loopback_compare_bufs(nop_expect_b, nop_rx_b, NOP_BUF_SIZE,
+				  buffer_print_tx, buffer_print_rx);
+
+	spi_loopback_nop_assert_clocked(cycles, min_us);
+}
+
+/*
+ * Requirement: struct spi_buf, a TX NOP: "only 0's will be sent for the length on the bus",
+ * when the NOP is the only TX buffer and there is no RX buffer set (spi_transceive()
+ * rx_bufs: "or NULL if none"). spi_transceive() returns 0, holds CS for the transfer, and
+ * the controller keeps working.
+ *
+ * TX: NOP x L        RX: rx_bufs == NULL
+ * L = NOP_DRAIN_LEN = CONFIG_SPI_LARGE_BUFFER_SIZE (8192 by default).
+ * Bus bytes 0 to L-1 = 00. The loopback receives them and there is nowhere to store them.
+ * Expected: return 0, CS held, the transfer takes at least the time to clock L bytes, and
+ * the next transfer loops back exactly what it sends.
+ *
+ * Lower bound (spi_loopback_nop_min_us(), before one tick is taken off):
+ *   min_us = L * 8 * 1000000 / frequency
+ *   L = 8192 at 3 MHz: 8192 * 8 * 1000000 / 3000000 = 21845 us (21845.3 rounded down)
+ *   L = 8192 at 2 MHz: 8192 * 8 * 1000000 / 2000000 = 32768 us
+ *
+ * Fails if the driver rejects or halts on a transfer that has no data to send and nowhere
+ * to store data, if it returns without clocking the NOP (no data shows whether it was
+ * clocked, so the timing is the check), or if bytes received during the NOP stay in the
+ * controller and turn up in the next transfer.
+ */
+ZTEST(spi_loopback, test_spi_nop_tx_null_rx_set)
+{
+	struct spi_dt_spec *spec = loopback_specs[spec_idx];
+	const struct spi_buf tx_bufs[] = {
+		{.buf = NULL, .len = NOP_DRAIN_LEN},
+	};
+	const struct spi_buf_set tx = NOP_BUF_SET(tx_bufs);
+	uint64_t min_us = spi_loopback_nop_min_us(spec, NOP_DRAIN_LEN);
+	uint32_t cycles;
+
+	spi_loopback_nop_plain_transfer(spec);
+	cycles = spi_loopback_nop_transceive(spec, &tx, NULL);
+	spi_loopback_nop_plain_transfer(spec);
+
+	spi_loopback_nop_assert_clocked(cycles, min_us);
+}
+
+/*
+ * Requirement: struct spi_buf, an RX NOP: "that length of data received by bus will be
+ * ignored/skipped", when the NOP is the only RX buffer and there is no TX buffer set
+ * (spi_transceive() tx_bufs: "or NULL if none"), as when a driver drains a device's FIFO
+ * for data it has no buffer for and has no command to send. spi_transceive() returns 0,
+ * holds CS for the transfer, clocks the NOP length, and the controller keeps working.
+ *
+ * TX: tx_bufs == NULL        RX: NOP x L
+ * L = NOP_DRAIN_LEN = CONFIG_SPI_LARGE_BUFFER_SIZE (8192 by default).
+ * Bus bytes 0 to L-1 are received and skipped. spi.h does not say what goes out on SDO
+ * with no TX buffer set; no received byte is stored, so the test does not depend on it.
+ * Expected: return 0, CS held, the transfer takes at least the time to clock L bytes, and
+ * the next transfer loops back exactly what it sends.
+ *
+ * Lower bound: same as test_spi_nop_tx_null_rx_set (21845 us at 3 MHz, 32768 us at 2 MHz,
+ * before one tick is taken off).
+ *
+ * Fails if the driver rejects or halts on a transfer that has no data to send and nowhere
+ * to store data, if it returns without clocking the NOP (it has no TX data to push the
+ * clock), or if bytes received under the NOP stay in the controller and turn up in the
+ * next transfer.
+ */
+ZTEST(spi_loopback, test_spi_nop_rx_null_tx_set)
+{
+	struct spi_dt_spec *spec = loopback_specs[spec_idx];
+	const struct spi_buf rx_bufs[] = {
+		{.buf = NULL, .len = NOP_DRAIN_LEN},
+	};
+	const struct spi_buf_set rx = NOP_BUF_SET(rx_bufs);
+	uint64_t min_us = spi_loopback_nop_min_us(spec, NOP_DRAIN_LEN);
+	uint32_t cycles;
+
+	spi_loopback_nop_plain_transfer(spec);
+	cycles = spi_loopback_nop_transceive(spec, NULL, &rx);
+	spi_loopback_nop_plain_transfer(spec);
+
+	spi_loopback_nop_assert_clocked(cycles, min_us);
+}
+
+/*
  *************************
  * Test suite definition *
  *************************
