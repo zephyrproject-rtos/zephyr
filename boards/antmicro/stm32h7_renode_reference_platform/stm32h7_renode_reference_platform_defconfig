@@ -17,3 +17,6 @@ CONFIG_UART_CONSOLE=y
 # GPIO with HOGS
 CONFIG_GPIO=y
 CONFIG_GPIO_HOGS=y
+
+# Link into zephyr,code-partition
+CONFIG_USE_DT_CODE_PARTITION=y
