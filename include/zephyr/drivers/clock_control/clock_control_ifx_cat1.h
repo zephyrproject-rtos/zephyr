@@ -1,6 +1,6 @@
 /*
- * Copyright (c) 2025 Cypress Semiconductor Corporation (an Infineon company) or
- * an affiliate of Cypress Semiconductor Corporation
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Infineon Technologies AG,
+ * SPDX-FileCopyrightText: or an affiliate of Infineon Technologies AG. All rights reserved.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -391,6 +391,35 @@ enum ifx_cat1_clock_block {
 	IFX_CAT1_CLOCK_BLOCK_BAK,  /*!< Backup Power Domain Clock */
 	IFX_CAT1_CLOCK_BLOCK_PERI, /*!< Peripheral Clock Group */
 
+#elif defined(CONFIG_SOC_FAMILY_INFINEON_CONNECT)
+
+	IFX_CAT1_CLOCK_BLOCK_PERIPHERAL_8BIT =
+		CY_SYSCLK_DIV_8_BIT, /*!< Equivalent to IFX_CAT1_CLOCK_BLOCK_PERIPHERAL0_8_BIT */
+	IFX_CAT1_CLOCK_BLOCK_PERIPHERAL_16BIT =
+		CY_SYSCLK_DIV_16_BIT, /*!< Equivalent to IFX_CAT1_CLOCK_BLOCK_PERIPHERAL0_16_BIT */
+	IFX_CAT1_CLOCK_BLOCK_PERIPHERAL_16_5BIT =
+		CY_SYSCLK_DIV_16_5_BIT, /*!< Equivalent to IFX_CAT1_CLOCK_BLOCK_PERIPHERAL0_16_5_BIT
+					 */
+	IFX_CAT1_CLOCK_BLOCK_PERIPHERAL_24_5BIT =
+		CY_SYSCLK_DIV_24_5_BIT, /*!< Equivalent to IFX_CAT1_CLOCK_BLOCK_PERIPHERAL0_24_5_BIT
+					 */
+
+#if (PERI_PERI_PCLK_PCLK_GROUP_NR >= 1)
+	IFX_CAT1_CLOCK_BLOCK_PERI_GROUP(0),
+#endif
+#if (PERI_PERI_PCLK_PCLK_GROUP_NR >= 2)
+	IFX_CAT1_CLOCK_BLOCK_PERI_GROUP(1),
+#endif
+#if (PERI_PERI_PCLK_PCLK_GROUP_NR >= 3)
+	IFX_CAT1_CLOCK_BLOCK_PERI_GROUP(2),
+#endif
+#if (PERI_PERI_PCLK_PCLK_GROUP_NR >= 4)
+	IFX_CAT1_CLOCK_BLOCK_PERI_GROUP(3),
+#endif
+#if (PERI_PERI_PCLK_PCLK_GROUP_NR >= 5)
+#warning "Unhandled PERI PCLK number"
+#endif
+
 #elif defined(CONFIG_SOC_FAMILY_INFINEON_PSOC4)
 	IFX_CAT1_CLOCK_BLOCK_PERIPHERAL_16BIT =
 		CY_SYSCLK_DIV_16_BIT, /* Equal to IFX_CAT1_CLOCK_BLOCK_PERIPHERAL0_16_BIT */
@@ -446,7 +475,8 @@ static inline uint32_t
 ifx_cat1_utils_peri_pclk_get_frequency(en_clk_dst_t clk_dest,
 				       const struct ifx_cat1_clock *peri_clock)
 {
-#if defined(COMPONENT_CAT1B) || defined(COMPONENT_CAT1C) || defined(CONFIG_SOC_FAMILY_INFINEON_EDGE)
+#if defined(COMPONENT_CAT1B) || defined(COMPONENT_CAT1C) ||                                        \
+	defined(CONFIG_INFINEON_PERI_PCLK_GROUPS)
 	return Cy_SysClk_PeriPclkGetFrequency(
 		clk_dest, IFX_CAT1_PERIPHERAL_GROUP_GET_DIVIDER_TYPE(peri_clock->block),
 		peri_clock->channel);
@@ -468,7 +498,8 @@ static inline cy_rslt_t
 ifx_cat1_utils_peri_pclk_enable_divider(en_clk_dst_t clk_dest,
 					const struct ifx_cat1_clock *peri_clock)
 {
-#if defined(COMPONENT_CAT1B) || defined(COMPONENT_CAT1C) || defined(CONFIG_SOC_FAMILY_INFINEON_EDGE)
+#if defined(COMPONENT_CAT1B) || defined(COMPONENT_CAT1C) ||                                        \
+	defined(CONFIG_INFINEON_PERI_PCLK_GROUPS)
 	return Cy_SysClk_PeriPclkEnableDivider(
 		clk_dest, IFX_CAT1_PERIPHERAL_GROUP_GET_DIVIDER_TYPE(peri_clock->block),
 		peri_clock->channel);
@@ -490,7 +521,8 @@ static inline cy_rslt_t
 ifx_cat1_utils_peri_pclk_disable_divider(en_clk_dst_t clk_dest,
 					 const struct ifx_cat1_clock *peri_clock)
 {
-#if defined(COMPONENT_CAT1B) || defined(COMPONENT_CAT1C) || defined(CONFIG_SOC_FAMILY_INFINEON_EDGE)
+#if defined(COMPONENT_CAT1B) || defined(COMPONENT_CAT1C) ||                                        \
+	defined(CONFIG_INFINEON_PERI_PCLK_GROUPS)
 	return Cy_SysClk_PeriPclkDisableDivider(
 		clk_dest, IFX_CAT1_PERIPHERAL_GROUP_GET_DIVIDER_TYPE(peri_clock->block),
 		peri_clock->channel);
@@ -532,7 +564,8 @@ static inline cy_rslt_t
 ifx_cat1_utils_peri_pclk_set_divider(en_clk_dst_t clk_dest,
 				     const struct ifx_cat1_clock *peri_clock, uint32_t div)
 {
-#if defined(COMPONENT_CAT1B) || defined(COMPONENT_CAT1C) || defined(CONFIG_SOC_FAMILY_INFINEON_EDGE)
+#if defined(COMPONENT_CAT1B) || defined(COMPONENT_CAT1C) ||                                        \
+	defined(CONFIG_INFINEON_PERI_PCLK_GROUPS)
 	return Cy_SysClk_PeriPclkSetDivider(
 		clk_dest, IFX_CAT1_PERIPHERAL_GROUP_GET_DIVIDER_TYPE(peri_clock->block),
 		peri_clock->channel, div);
@@ -558,7 +591,8 @@ ifx_cat1_utils_peri_pclk_set_frac_divider(en_clk_dst_t clk_dest,
 					  const struct ifx_cat1_clock *peri_clock, uint32_t div_int,
 					  uint32_t div_frac)
 {
-#if defined(COMPONENT_CAT1B) || defined(COMPONENT_CAT1C) || defined(CONFIG_SOC_FAMILY_INFINEON_EDGE)
+#if defined(COMPONENT_CAT1B) || defined(COMPONENT_CAT1C) ||                                        \
+	defined(CONFIG_INFINEON_PERI_PCLK_GROUPS)
 	return Cy_SysClk_PeriPclkSetFracDivider(
 		clk_dest, IFX_CAT1_PERIPHERAL_GROUP_GET_DIVIDER_TYPE(peri_clock->block),
 		peri_clock->channel, div_int, div_frac);
@@ -580,7 +614,8 @@ ifx_cat1_utils_peri_pclk_set_frac_divider(en_clk_dst_t clk_dest,
 static inline uint32_t ifx_cat1_utils_peri_pclk_get_divider(en_clk_dst_t clk_dest,
 							    const struct ifx_cat1_clock *peri_clock)
 {
-#if defined(COMPONENT_CAT1B) || defined(COMPONENT_CAT1C) || defined(CONFIG_SOC_FAMILY_INFINEON_EDGE)
+#if defined(COMPONENT_CAT1B) || defined(COMPONENT_CAT1C) ||                                        \
+	defined(CONFIG_INFINEON_PERI_PCLK_GROUPS)
 	return Cy_SysClk_PeriPclkGetDivider(
 		clk_dest, IFX_CAT1_PERIPHERAL_GROUP_GET_DIVIDER_TYPE(peri_clock->block),
 		peri_clock->channel);
@@ -604,7 +639,8 @@ ifx_cat1_utils_peri_pclk_get_frac_divider(en_clk_dst_t clk_dest,
 					  const struct ifx_cat1_clock *peri_clock,
 					  uint32_t *div_int, uint32_t *div_frac)
 {
-#if defined(COMPONENT_CAT1B) || defined(COMPONENT_CAT1C) || defined(CONFIG_SOC_FAMILY_INFINEON_EDGE)
+#if defined(COMPONENT_CAT1B) || defined(COMPONENT_CAT1C) ||                                        \
+	defined(CONFIG_INFINEON_PERI_PCLK_GROUPS)
 	Cy_SysClk_PeriPclkGetFracDivider(
 		clk_dest, IFX_CAT1_PERIPHERAL_GROUP_GET_DIVIDER_TYPE(peri_clock->block),
 		peri_clock->channel, div_int, div_frac);
@@ -627,7 +663,8 @@ static inline cy_rslt_t
 ifx_cat1_utils_peri_pclk_assign_divider(en_clk_dst_t clk_dest,
 					const struct ifx_cat1_clock *peri_clock)
 {
-#if defined(COMPONENT_CAT1B) || defined(COMPONENT_CAT1C) || defined(CONFIG_SOC_FAMILY_INFINEON_EDGE)
+#if defined(COMPONENT_CAT1B) || defined(COMPONENT_CAT1C) ||                                        \
+	defined(CONFIG_INFINEON_PERI_PCLK_GROUPS)
 	return Cy_SysClk_PeriPclkAssignDivider(
 		clk_dest, IFX_CAT1_PERIPHERAL_GROUP_GET_DIVIDER_TYPE(peri_clock->block),
 		peri_clock->channel);
@@ -721,7 +758,33 @@ static inline uint8_t ifx_cat1_utils_peri_pclk_get_hfclk(uint8_t peri_group)
 	return -EINVAL;
 }
 
-#else /* !CONFIG_SOC_FAMILY_INFINEON_EDGE && !CONFIG_SOC_FAMILY_INFINEON_CAT1B */
+#elif defined(CONFIG_SOC_FAMILY_INFINEON_CONNECT)
+/**
+ * @brief Map a peripheral group index to the HF clock that sources it.
+ *
+ * The mapping is SoC-specific and fixed in hardware.
+ *
+ * @param peri_group Peripheral group index.
+ * @return HF clock index suitable for Cy_SysClk_ClkHfGetFrequency().
+ */
+static inline uint8_t ifx_cat1_utils_peri_pclk_get_hfclk(uint8_t peri_group)
+{
+	switch (peri_group) {
+	case 0:
+		return CLK_HF0;
+	case 1:
+		return CLK_HF1;
+	case 2:
+		return CLK_HF2;
+	case 3:
+		return CLK_HF4;
+	default:
+		break;
+	}
+	return -EINVAL;
+}
+
+#else /* !EDGE && !CAT1B && !CONNECT */
 /**
  * @brief Map a peripheral group index to the HF clock that sources it.
  *
