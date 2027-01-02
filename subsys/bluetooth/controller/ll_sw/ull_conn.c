@@ -983,6 +983,7 @@ int ull_conn_llcp(struct ll_conn *conn, uint32_t ticks_at_expire,
 	conn->llcp.prep.ticks_at_expire = ticks_at_expire;
 	conn->llcp.prep.remainder = remainder;
 	conn->llcp.prep.lazy = lazy;
+	conn->llcp.prep.event_counter = ull_conn_event_counter_at_prepare(conn);
 
 	ull_cp_run(conn);
 

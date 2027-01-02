@@ -69,6 +69,7 @@ struct llcp_struct {
 		uint32_t ticks_at_expire; /* Vendor specific tick units */
 		uint32_t remainder;       /* Vendor specific remainder fraction of a tick unit */
 		uint16_t lazy;            /* Previous skipped radio event count */
+		uint16_t event_counter;   /* Connection event that ticks_at_expire belongs to */
 	} prep;
 
 	/* Version Exchange Procedure State */
