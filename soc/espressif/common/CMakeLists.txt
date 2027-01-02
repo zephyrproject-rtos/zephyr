@@ -162,6 +162,7 @@ else()
 endif()
 
 zephyr_sources_ifdef(CONFIG_DT_HAS_ESPRESSIF_ESP32_BROWNOUT_ENABLED esp_brownout.c)
+zephyr_sources_ifdef(CONFIG_SOC_FAMILY_ESPRESSIF_DEBUG_IN_WFI debug_in_wfi.c)
 zephyr_sources_ifdef(CONFIG_SOC_FAMILY_ESPRESSIF_LCD_CAM esp_lcd_cam.c)
 zephyr_sources_ifdef(CONFIG_SOC_FAMILY_ESPRESSIF_ETM esp_etm_alloc.c)
 if(NOT CONFIG_SOC_FAMILY_ESPRESSIF_LPCORE_TARGET)
