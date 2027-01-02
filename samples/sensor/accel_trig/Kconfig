@@ -12,4 +12,21 @@ config SAMPLE_TAP_DETECTION
 config ACTIVITY_DETECTION
 	bool "Set activity detection as trigger in the sample"
 
+# Drivers default to no trigger: use each driver's own thread where the
+# devicetree describes the interrupt line.
+FXOS8700_COMPAT := nxp,fxos8700
+FXLS8974_COMPAT := nxp,fxls8974
+
+choice FXOS8700_TRIGGER_MODE
+	default FXOS8700_TRIGGER_OWN_THREAD \
+		if $(dt_compat_any_has_prop,$(FXOS8700_COMPAT),int1-gpios) || \
+		$(dt_compat_any_has_prop,$(FXOS8700_COMPAT),int2-gpios)
+endchoice
+
+choice FXLS8974_TRIGGER_MODE
+	default FXLS8974_TRIGGER_OWN_THREAD \
+		if $(dt_compat_any_has_prop,$(FXLS8974_COMPAT),int1-gpios) || \
+		$(dt_compat_any_has_prop,$(FXLS8974_COMPAT),int2-gpios)
+endchoice
+
 source "Kconfig.zephyr"

@@ -40,7 +40,7 @@ config FXOS8700_TEMP
 	  uncalibrated and its output for a given temperature may vary from one
 	  device to the next.
 
-choice
+choice FXOS8700_TRIGGER_MODE
 	prompt "Trigger mode"
 	default FXOS8700_TRIGGER_NONE
 
