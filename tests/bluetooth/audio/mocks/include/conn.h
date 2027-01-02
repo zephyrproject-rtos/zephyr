@@ -34,7 +34,7 @@ struct bt_conn {
 	struct bt_iso_chan *chan;
 };
 
-void mock_bt_conn_connected(struct bt_conn *conn, uint8_t err);
+void mock_bt_conn_connected(struct bt_conn *conn, enum bt_conn_type type, uint8_t err);
 void mock_bt_conn_disconnected(struct bt_conn *conn, uint8_t err);
 void mock_bt_conn_security_changed(struct bt_conn *conn, bt_security_t level,
 				   enum bt_security_err err);

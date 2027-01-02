@@ -77,7 +77,6 @@ static uint8_t attr_found(const struct bt_gatt_attr *attr, uint16_t handle, void
 void test_conn_init(struct bt_conn *conn)
 {
 	conn->index = 0U;
-	conn->info.type = BT_CONN_TYPE_LE;
 	conn->info.role = BT_CONN_ROLE_PERIPHERAL;
 	conn->info.security.enc_key_size = BT_ENC_KEY_SIZE_MAX;
 	conn->info.security.flags = BT_SECURITY_FLAG_OOB | BT_SECURITY_FLAG_SC;
@@ -86,7 +85,7 @@ void test_conn_init(struct bt_conn *conn)
 	conn->addr =
 		(bt_addr_le_t){.type = 0x00U, .a.val = {0xCEU, 0xBFU, 0x37U, 0x37U, 0x12U, 0x56U}};
 
-	mock_bt_conn_connected(conn, BT_HCI_ERR_SUCCESS);
+	mock_bt_conn_connected(conn, BT_CONN_TYPE_LE, BT_HCI_ERR_SUCCESS);
 	mock_bt_conn_security_changed(conn, BT_SECURITY_L2, BT_SECURITY_ERR_SUCCESS);
 }
 
