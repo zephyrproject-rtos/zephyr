@@ -12,6 +12,7 @@ ram: 512
 supported:
   - clock_control
   - eeprom
+  - entropy
   - gpio
   - i2c
   - pinctrl
