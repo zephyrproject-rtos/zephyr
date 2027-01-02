@@ -244,5 +244,5 @@ const struct rts5912_sccon_config rts5912_sccon_config = {
 	.sysclk_div = 0,
 };
 
-DEVICE_DT_INST_DEFINE(0, &rts5912_clock_control_init, NULL, NULL, &rts5912_sccon_config,
+DEVICE_DT_INST_DEFINE(0, rts5912_clock_control_init, NULL, NULL, &rts5912_sccon_config,
 		      PRE_KERNEL_1, CONFIG_CLOCK_CONTROL_INIT_PRIORITY, &rts5912_clock_control_api);

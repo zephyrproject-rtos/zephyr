@@ -255,5 +255,5 @@ static const struct ifx_clk_cfg ifx_clk_config = {
 	.hf_cfgs = {IFX_CLOCK_HF_CLK_FOREACH_SEP(IFX_CLOCK_HF_CONFIG, (,))},
 };
 
-DEVICE_DT_DEFINE(DT_NODELABEL(clocks), &ifx_clk_init, NULL, NULL, &ifx_clk_config, PRE_KERNEL_1,
+DEVICE_DT_DEFINE(DT_NODELABEL(clocks), ifx_clk_init, NULL, NULL, &ifx_clk_config, PRE_KERNEL_1,
 		 CONFIG_CLOCK_CONTROL_INIT_PRIORITY, &ifx_clock_control_api);

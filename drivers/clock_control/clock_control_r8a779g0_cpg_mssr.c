@@ -237,7 +237,7 @@ static DEVICE_API(clock_control, r8a779g0_cpg_mssr_api) = {
 		.cmn.get_div_helper = r8a779g0_get_div_helper,                                     \
 		.cmn.set_rate_helper = r8a779g0_set_rate_helper};                                  \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(inst, &r8a779g0_cpg_mssr_init, NULL, &cpg_mssr##inst##_data,         \
+	DEVICE_DT_INST_DEFINE(inst, r8a779g0_cpg_mssr_init, NULL, &cpg_mssr##inst##_data,          \
 			      &cpg_mssr##inst##_cfg, PRE_KERNEL_1,                                 \
 			      CONFIG_CLOCK_CONTROL_INIT_PRIORITY, &r8a779g0_cpg_mssr_api);
 

@@ -276,7 +276,7 @@ static DEVICE_API(clock_control, r8a779f0_cpg_mssr_api) = {
 	};									\
 										\
 	DEVICE_DT_INST_DEFINE(inst,						\
-			      &r8a779f0_cpg_mssr_init,				\
+			      r8a779f0_cpg_mssr_init,				\
 			      NULL,						\
 			      &cpg_mssr##inst##_data,				\
 			      &cpg_mssr##inst##_cfg,				\

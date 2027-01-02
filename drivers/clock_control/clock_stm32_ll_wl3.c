@@ -408,7 +408,7 @@ static int stm32_clock_control_init(const struct device *dev)
 }
 
 DEVICE_DT_DEFINE(STM32_CLOCK_CONTROL_NODE,
-		 &stm32_clock_control_init,
+		 stm32_clock_control_init,
 		 NULL, NULL, NULL,
 		 PRE_KERNEL_1,
 		 CONFIG_CLOCK_CONTROL_INIT_PRIORITY,
