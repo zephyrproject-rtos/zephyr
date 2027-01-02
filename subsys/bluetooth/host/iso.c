@@ -2640,6 +2640,29 @@ static struct bt_iso_big *big_lookup_flag(int bit)
 	return NULL;
 }
 
+/* The BIG has BISes: it is neither free, nor a BIG that has ended and is kept for the
+ * bt_iso_big_terminate() that is terminating it
+ */
+static bool big_has_bis(const struct bt_iso_big *big)
+{
+	return atomic_test_bit(big->flags, BT_BIG_INITIALIZED) && big->num_bis != 0U;
+}
+
+/* The BIG has been created or synchronized, and the host has reported it or is doing so */
+static bool big_is_established(struct bt_iso_big *big)
+{
+	struct bt_iso_chan *bis;
+
+	if (!big_has_bis(big)) {
+		return false;
+	}
+
+	/* All the BISes of a BIG share the same state */
+	bis = SYS_SLIST_PEEK_HEAD_CONTAINER(&big->bis_channels, bis, node);
+
+	return bis != NULL && bis->iso->state == BT_CONN_CONNECTED;
+}
+
 static void cleanup_big(struct bt_iso_big *big)
 {
 	struct bt_iso_chan *bis, *tmp;
@@ -2650,12 +2673,28 @@ static void cleanup_big(struct bt_iso_big *big)
 		sys_slist_remove(&big->bis_channels, NULL, &bis->node);
 	}
 
+	if (big->terminating_thread != NULL) {
+		/* The command with the handle of this BIG may still be sent. Keep the BIG, for
+		 * bt_iso_big_terminate() to free it.
+		 */
+		big->num_bis = 0U;
+		atomic_clear_bit(big->flags, BT_BIG_SYNCING);
+		atomic_clear_bit(big->flags, BT_BIG_BUSY);
+
+		return;
+	}
+
 	memset(big, 0, sizeof(*big));
 }
 
 static void big_disconnect(struct bt_iso_big *big, uint8_t reason)
 {
 	struct bt_iso_chan *bis;
+
+	/* Nothing to report for a BIG that has ended already, or for a free one */
+	if (!big_has_bis(big)) {
+		return;
+	}
 
 	atomic_set_bit(big->flags, BT_BIG_BUSY);
 
@@ -3224,8 +3263,49 @@ static int hci_le_big_sync_term(uint8_t big_handle)
 	return err;
 }
 
+/* The LE BIG Terminate Sync command for @p big, which was @p established when it was sent, has
+ * completed with @p err. An HCI event may have ended the BIG sync meanwhile.
+ */
+static void big_sync_terminated(struct bt_iso_big *big, bool established, int err)
+{
+	bool disconnect = false;
+
+	bt_dev_lock();
+	k_sched_lock();
+
+	if (big->terminating_thread != k_current_get()) {
+		/* The HCI event that follows the command has ended the BIG sync and freed the BIG,
+		 * which may be another one by now
+		 */
+	} else {
+		big->terminating_thread = NULL;
+
+		if (atomic_test_bit(big->flags, BT_BIG_BUSY)) {
+			/* An HCI event is ending the BIG sync right now, and frees the BIG */
+		} else if (!big_has_bis(big)) {
+			/* An HCI event ended the BIG sync, and kept the BIG for this function */
+			cleanup_big(big);
+		} else if (err != 0) {
+			atomic_clear_bit(big->flags, BT_BIG_HOST_TERMINATING);
+		} else {
+			/* No HCI event follows for an established BIG sync, so it is ended here.
+			 * For a pending one LE BIG Sync Established follows, and ends it.
+			 */
+			disconnect = established;
+		}
+	}
+
+	k_sched_unlock();
+	bt_dev_unlock();
+
+	if (disconnect) {
+		big_disconnect(big, BT_HCI_ERR_LOCALHOST_TERM_CONN);
+	}
+}
+
 int bt_iso_big_terminate(struct bt_iso_big *big)
 {
+	bool sync_established = false;
 	enum bt_iso_chan_type type;
 	struct bt_iso_chan *bis;
 	uint8_t big_handle;
@@ -3239,12 +3319,12 @@ int bt_iso_big_terminate(struct bt_iso_big *big)
 	/* Controller events such as BIG Sync Lost tear the BIG down on the RX workqueue. That
 	 * path does not take the host lock (bt_dev_lock()) and relies on cooperative scheduling:
 	 * hold the scheduler lock as well, so that it cannot preempt a preemptible caller
-	 * between the checks and the reads below.
+	 * between the checks below and marking the BIG as being terminated.
 	 */
 	bt_dev_lock();
 	k_sched_lock();
 
-	if (!atomic_test_bit(big->flags, BT_BIG_INITIALIZED) || !big->num_bis) {
+	if (!big_has_bis(big)) {
 		k_sched_unlock();
 		bt_dev_unlock();
 		LOG_DBG("BIG not initialized");
@@ -3258,11 +3338,29 @@ int bt_iso_big_terminate(struct bt_iso_big *big)
 		return -EBUSY;
 	}
 
+	if (atomic_test_bit(big->flags, BT_BIG_HOST_TERMINATING)) {
+		k_sched_unlock();
+		bt_dev_unlock();
+		LOG_DBG("BIG %p is already being terminated", big);
+		return -EALREADY;
+	}
+
 	bis = SYS_SLIST_PEEK_HEAD_CONTAINER(&big->bis_channels, bis, node);
 	__ASSERT(bis != NULL, "bis was NULL");
 
 	big_handle = big->handle;
 	type = bis->iso->iso.info.type;
+
+	if (IS_ENABLED(CONFIG_BT_ISO_SYNC_RECEIVER) && type == BT_ISO_CHAN_TYPE_SYNC_RECEIVER) {
+		sync_established = big_is_established(big);
+
+		/* From here until the command has completed the BIG stays allocated, also when an
+		 * HCI event ends it meanwhile, so that its handle cannot become the one of another
+		 * BIG, which the command would then terminate.
+		 */
+		atomic_set_bit(big->flags, BT_BIG_HOST_TERMINATING);
+		big->terminating_thread = k_current_get();
+	}
 
 	k_sched_unlock();
 	bt_dev_unlock();
@@ -3281,10 +3379,7 @@ int bt_iso_big_terminate(struct bt_iso_big *big)
 	} else if (IS_ENABLED(CONFIG_BT_ISO_SYNC_RECEIVER) &&
 		   type == BT_ISO_CHAN_TYPE_SYNC_RECEIVER) {
 		err = hci_le_big_sync_term(big_handle);
-
-		if (!err) {
-			big_disconnect(big, BT_HCI_ERR_LOCALHOST_TERM_CONN);
-		}
+		big_sync_terminated(big, sync_established, err);
 	} else {
 		err = -EINVAL;
 	}
@@ -3334,6 +3429,7 @@ void hci_le_big_sync_established(struct net_buf *buf)
 	struct bt_hci_evt_le_big_sync_established *evt = (void *)buf->data;
 	struct bt_iso_chan *bis;
 	struct bt_iso_big *big;
+	bool terminating;
 	int i;
 
 	if (evt->big_handle >= ARRAY_SIZE(bigs)) {
@@ -3348,9 +3444,17 @@ void hci_le_big_sync_established(struct net_buf *buf)
 
 	big = lookup_big_by_handle(evt->big_handle);
 	atomic_clear_bit(big->flags, BT_BIG_SYNCING);
+	terminating = atomic_test_bit(big->flags, BT_BIG_HOST_TERMINATING);
 
 	LOG_DBG("BIG[%u] %p sync established, status 0x%02x %s", big->handle, big, evt->status,
 		bt_hci_err_to_str(evt->status));
+
+	if (terminating && evt->status == BT_HCI_ERR_OP_CANCELLED_BY_HOST && big_has_bis(big)) {
+		/* The controller has handled LE BIG Terminate Sync: do not keep the BIG for it. One
+		 * that is kept already is left for bt_iso_big_terminate() to free.
+		 */
+		big->terminating_thread = NULL;
+	}
 
 	if (evt->status || evt->num_bis != big->num_bis) {
 		if (evt->status == BT_HCI_ERR_SUCCESS && evt->num_bis != big->num_bis) {
@@ -3358,6 +3462,16 @@ void hci_le_big_sync_established(struct net_buf *buf)
 				big->num_bis);
 		}
 		big_disconnect(big, evt->status ? evt->status : BT_HCI_ERR_UNSPECIFIED);
+		return;
+	}
+
+	if (terminating) {
+		/* The controller established the BIG sync before it got LE BIG Terminate Sync,
+		 * which then terminates it with no other HCI event. As for a BIG sync that fails
+		 * to be established, it is not reported started, only stopped, and as one that
+		 * the command cancelled.
+		 */
+		big_disconnect(big, BT_HCI_ERR_OP_CANCELLED_BY_HOST);
 		return;
 	}
 
@@ -3396,6 +3510,15 @@ void hci_le_big_sync_lost(struct net_buf *buf)
 	}
 
 	big = lookup_big_by_handle(evt->big_handle);
+
+	/* The host may have stopped the BIG sync already, when it was established while
+	 * bt_iso_big_terminate() was waiting to send the command, and the BIG handle may then be
+	 * used by a BIG sync that is not established yet. Neither is lost.
+	 */
+	if (!big_is_established(big)) {
+		LOG_DBG("BIG[%u] %p sync lost, but not established", evt->big_handle, big);
+		return;
+	}
 
 	LOG_DBG("BIG[%u] %p sync lost", big->handle, big);
 
@@ -3538,11 +3661,38 @@ int bt_iso_big_sync(struct bt_le_per_adv_sync *sync, struct bt_iso_big_sync_para
 		}
 	}
 
+	/* Hold the host lock until the BIG and the PA sync refer to each other, so that only one of
+	 * two threads that create a BIG sync with the same PA sync passes the check below.
+	 */
+	bt_dev_lock();
+
+	/* LE BIG Create Sync is not allowed for a BIG that the controller is synchronized to
+	 * already. That can also be one that has stopped and is kept for bt_iso_big_terminate(),
+	 * whose command the controller may not have got yet.
+	 *
+	 * Both pointers are compared, because either object may have been reused: the BIG for
+	 * another BIG, or the PA sync, which the application can delete while it stays synchronized
+	 * to the BIG, for another PA sync.
+	 */
+	if (sync->big != NULL && sync->big->sync == sync) {
+		LOG_DBG("PA sync %p is already used by BIG %p", sync, sync->big);
+		bt_dev_unlock();
+
+		return -EALREADY;
+	}
+
 	big = get_free_big();
 
 	if (!big) {
+		bt_dev_unlock();
+
 		return -ENOMEM;
 	}
+
+	big->sync = sync;
+	sync->big = big;
+
+	bt_dev_unlock();
 
 	bitfield_copy = param->bis_bitfield;
 	bis_channels = param->bis_channels;

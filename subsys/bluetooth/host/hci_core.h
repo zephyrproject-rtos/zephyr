@@ -337,6 +337,11 @@ struct bt_le_per_adv_sync {
 	/** Flags */
 	ATOMIC_DEFINE(flags, BT_PER_ADV_SYNC_NUM_FLAGS);
 
+#if defined(CONFIG_BT_ISO_SYNC_RECEIVER)
+	/** The last BIG created with this sync. It is still in use if its sync is this one. */
+	struct bt_iso_big *big;
+#endif /* CONFIG_BT_ISO_SYNC_RECEIVER */
+
 #if defined(CONFIG_BT_PER_ADV_SYNC_RSP)
 	/** Number of subevents */
 	uint8_t num_subevents;

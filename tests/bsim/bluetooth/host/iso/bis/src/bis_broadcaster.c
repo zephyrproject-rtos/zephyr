@@ -179,8 +179,6 @@ static void init(void)
 		iso_chans[i].qos = &iso_qos;
 	}
 
-	bk_sync_init();
-
 	iso_tx_init();
 }
 
@@ -293,6 +291,7 @@ static void test_main(void)
 	struct bt_iso_big *big;
 
 	init();
+	bk_sync_init();
 
 	/* Create advertising set and BIG and start it and starting TXing */
 	create_ext_adv(&adv);
@@ -316,6 +315,7 @@ static void test_main_disable(void)
 	struct bt_iso_big *big;
 
 	init();
+	bk_sync_init();
 
 	/* Create advertising set and BIG */
 	create_ext_adv(&adv);
@@ -351,6 +351,7 @@ static void test_main_fragment(void)
 	uint32_t new_sdu_size;
 
 	init();
+	bk_sync_init();
 
 	/* Multiple the SDU by 3 so that we always fragment over HCI with a BT_ISO_START,
 	 * BT_ISO_CONT and BT_ISO_END
@@ -387,6 +388,21 @@ static void test_main_fragment(void)
 	TEST_PASS("Test passed");
 }
 
+/* A second broadcaster for a receiver that has the other one as the peer of its back channel */
+static void test_main_background(void)
+{
+	struct bt_le_ext_adv *adv;
+	struct bt_iso_big *big;
+
+	init();
+
+	create_ext_adv(&adv);
+	create_big(adv, 1U, &big);
+	start_ext_adv(adv);
+
+	TEST_PASS("Broadcasting until the end of the simulation");
+}
+
 static const struct bst_test_instance test_def[] = {
 	{
 		.test_id = "broadcaster",
@@ -402,6 +418,11 @@ static const struct bst_test_instance test_def[] = {
 		.test_id = "broadcaster_fragment",
 		.test_descr = "BIS broadcaster that tests fragmentation over HCI for ISO",
 		.test_main_f = test_main_fragment,
+	},
+	{
+		.test_id = "broadcaster_background",
+		.test_descr = "BIS broadcaster that broadcasts until the end of the simulation",
+		.test_main_f = test_main_background,
 	},
 	BSTEST_END_MARKER,
 };

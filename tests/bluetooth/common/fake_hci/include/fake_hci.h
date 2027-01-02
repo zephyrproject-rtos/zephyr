@@ -7,9 +7,9 @@
  *
  * It answers every command with a Command Complete event: the commands that the Host reads the
  * Controller's capabilities with get the values of fake_hci, any other command gets success and
- * zeroed return parameters. Host Number Of Completed Packets gets no response. A test changes
- * the values before bt_enable() and takes the commands that it is about through
- * fake_hci_cb_set().
+ * zeroed return parameters. Host Number Of Completed Packets gets no response, and LE Periodic
+ * Advertising Create Sync gets a Command Status event. A test changes the values before
+ * bt_enable() and takes the commands that it is about through fake_hci_cb_set().
  */
 
 #ifndef ZEPHYR_TESTS_BLUETOOTH_COMMON_FAKE_HCI_INCLUDE_FAKE_HCI_H_
@@ -37,6 +37,11 @@ struct fake_hci_ctlr {
 };
 
 extern struct fake_hci_ctlr fake_hci;
+
+/* A static random address from the documentation range, for a test that needs the address of
+ * some other device
+ */
+extern const bt_addr_le_t fake_hci_peer_addr;
 
 struct fake_hci_cb {
 	/* A command from the Host, in the context of the driver's send(). buf holds the

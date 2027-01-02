@@ -82,8 +82,6 @@ struct ll_sync_set {
 
 #if defined(CONFIG_BT_CTLR_SYNC_ISO)
 	struct {
-		struct node_rx_pdu *node_rx_estab;
-
 		/* Non-Null when creating sync, reset in ISR context on
 		 * synchronisation state and checked in Thread context when
 		 * cancelling sync create, hence the volatile keyword.
@@ -129,6 +127,24 @@ struct ll_sync_iso_set {
 	uint16_t volatile timeout_reload; /* Non-zero when sync established */
 	uint16_t timeout_expire; /* timeout countdown */
 	uint8_t big_handle;
+
+	/* Set when the BIG Sync Established has been generated, checked in
+	 * Thread context when terminating the sync after its ticker has been
+	 * stopped.
+	 */
+	uint8_t is_estab_generated: 1;
+
+	/* Set when the BIG sync has failed to be established or has been lost, and
+	 * its ticker is being stopped. The done events of the radio events that
+	 * were in the pipeline are then ignored.
+	 */
+	uint8_t is_ended: 1;
+
+	/* node rx to generate the BIG Sync Established, NULL once it has been
+	 * released. It is not used if the synchronization times out or is
+	 * cancelled before the event is generated, the one below is.
+	 */
+	struct node_rx_pdu *node_rx_estab;
 
 	/* Encryption */
 	uint8_t gltk[16];

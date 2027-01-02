@@ -39,6 +39,11 @@ struct fake_hci_ctlr fake_hci = {
 	.le_acl_num = 1U,
 };
 
+const bt_addr_le_t fake_hci_peer_addr = {
+	.type = BT_ADDR_LE_RANDOM,
+	.a.val = {0x01U, 0x53U, 0x00U, 0x5EU, 0x00U, 0xC0U},
+};
+
 static const struct fake_hci_cb *test_cb;
 
 void fake_hci_cb_set(const struct fake_hci_cb *cb)
@@ -258,6 +263,10 @@ static void cmd_handle(uint16_t opcode)
 	switch (opcode) {
 	case BT_HCI_OP_HOST_NUM_COMPLETED_PACKETS:
 		/* Has no response */
+		return;
+	case BT_HCI_OP_LE_PER_ADV_CREATE_SYNC:
+		/* Is not answered with a Command Complete event */
+		fake_hci_cmd_status(opcode, BT_HCI_ERR_SUCCESS);
 		return;
 	case BT_HCI_OP_READ_LOCAL_FEATURES:
 		buf = read_local_features(opcode);
