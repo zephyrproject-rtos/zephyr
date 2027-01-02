@@ -41,17 +41,6 @@ extern const struct socket_op_vtable sock_fd_op_vtable;
 
 static const struct socket_op_vtable can_sock_fd_op_vtable;
 
-static inline int k_fifo_wait_non_empty(struct k_fifo *fifo,
-					k_timeout_t timeout)
-{
-	struct k_poll_event events[] = {
-		K_POLL_EVENT_INITIALIZER(K_POLL_TYPE_FIFO_DATA_AVAILABLE,
-					 K_POLL_MODE_NOTIFY_ONLY, fifo),
-	};
-
-	return k_poll(events, ARRAY_SIZE(events), timeout);
-}
-
 int zcan_socket(int family, int type, int proto)
 {
 	struct net_context *ctx;
@@ -131,7 +120,7 @@ static void zcan_received_cb(struct net_context *ctx, struct net_pkt *pkt,
 				/* Sent the packet to at least one recipient
 				 * if there is no memory to clone the packet.
 				 */
-				clone = pkt;
+				clone = net_pkt_ref(pkt);
 			}
 		} else {
 			clone = pkt;
@@ -167,6 +156,8 @@ static void zcan_received_cb(struct net_context *ctx, struct net_pkt *pkt,
 
 				NET_DBG("Set EOF flag on pkt %p", ctx);
 			}
+		} else if (sock_is_error(ctx)) {
+			net_pkt_unref(clone);
 		} else {
 			/* Normal packet */
 			net_pkt_set_eof(clone, false);
@@ -181,7 +172,7 @@ static void zcan_received_cb(struct net_context *ctx, struct net_pkt *pkt,
 		k_condvar_signal(&ctx->cond.recv);
 	}
 
-	if (clone && clone != pkt) {
+	if (clone && ARRAY_SIZE(receivers) > 1) {
 		net_pkt_unref(pkt);
 	}
 }
@@ -292,6 +283,7 @@ static ssize_t zcan_recvfrom_ctx(struct net_context *ctx, void *buf,
 	struct can_frame zframe;
 	size_t recv_len = 0;
 	k_timeout_t timeout = K_FOREVER;
+	k_timepoint_t end;
 	struct net_pkt *pkt;
 
 	if ((flags & ZSOCK_MSG_DONTWAIT) || sock_is_nonblock(ctx)) {
@@ -305,36 +297,31 @@ static ssize_t zcan_recvfrom_ctx(struct net_context *ctx, void *buf,
 		return -1;
 	}
 
-	if (flags & ZSOCK_MSG_PEEK) {
-		int ret;
+	end = sys_timepoint_calc(timeout);
 
-		ret = k_fifo_wait_non_empty(&ctx->recv_q, timeout);
-		/* EAGAIN when timeout expired, EINTR when cancelled */
-		if (ret && ret != -EAGAIN && ret != -EINTR) {
-			errno = -ret;
+	while (k_fifo_is_empty(&ctx->recv_q)) {
+		if (sock_is_error(ctx)) {
+			errno = sock_get_error(ctx);
 			return -1;
 		}
 
-		pkt = k_fifo_peek_head(&ctx->recv_q);
-	} else {
-		/* Mechanism as in sockets.c to allow parallel rx/tx
-		 */
-		if (!K_TIMEOUT_EQ(timeout, K_NO_WAIT)) {
-			int res;
-
-			res = zsock_wait_data(ctx, &timeout);
-			if (res < 0) {
-				errno = -res;
-				return -1;
-			}
+		timeout = sys_timepoint_timeout(end);
+		if (K_TIMEOUT_EQ(timeout, K_NO_WAIT)) {
+			errno = EAGAIN;
+			return -1;
 		}
 
-		pkt = k_fifo_get(&ctx->recv_q, timeout);
+		if (zsock_wait_data(ctx, &timeout) == -EINVAL) {
+			errno = EINVAL;
+			return -1;
+		}
 	}
 
-	if (!pkt) {
-		errno = EAGAIN;
-		return -1;
+	if (flags & ZSOCK_MSG_PEEK) {
+		pkt = k_fifo_peek_head(&ctx->recv_q);
+		(void)k_condvar_signal(&ctx->cond.recv);
+	} else {
+		pkt = k_fifo_get(&ctx->recv_q, K_NO_WAIT);
 	}
 
 	/* We do not handle any headers here, just pass the whole packet to
@@ -464,9 +451,14 @@ static int can_sock_close2_vmeth(void *obj, int fd)
 {
 	ARG_UNUSED(fd);
 
+	struct net_context *ctx = obj;
 	int ret;
 
-	ret = can_close_socket(obj);
+	sock_set_error(ctx, EINTR);
+	k_fifo_cancel_wait(&ctx->recv_q);
+	(void)k_condvar_broadcast(&ctx->cond.recv);
+
+	ret = can_close_socket(ctx);
 	if (ret < 0) {
 		NET_DBG("Cannot detach net_context %p (%d)", obj, ret);
 

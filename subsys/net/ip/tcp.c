@@ -1231,6 +1231,9 @@ static void tcp_conn_release(struct tcp *conn)
 	k_mutex_unlock(&conn->lock);
 
 	k_mutex_lock(&tcp_lock, K_FOREVER);
+	if (conn->app_closed) {
+		conn->context->flags &= ~NET_CONTEXT_LOCAL_ADDR_SET;
+	}
 	net_context_unref(conn->context);
 	conn->context = NULL;
 	sys_slist_find_and_remove(&tcp_conns, &conn->next);
@@ -5638,6 +5641,8 @@ int net_tcp_put(struct net_context *context, bool force_close)
 
 		return 0;
 	}
+
+	conn->app_closed = true;
 
 #if defined(CONFIG_NET_CONTEXT_LINGER)
 	/* SO_LINGER with a zero timeout requests an abortive close: send a RST

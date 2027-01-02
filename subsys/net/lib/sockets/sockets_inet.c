@@ -197,7 +197,7 @@ static void zsock_flush_queue(struct net_context *ctx)
 	k_fifo_cancel_wait(&ctx->accept_q);
 
 	/* Wake reader if it was sleeping */
-	(void)k_condvar_signal(&ctx->cond.recv);
+	(void)k_condvar_broadcast(&ctx->cond.recv);
 }
 
 static int zsock_socket_internal(int family, int type, int proto)
@@ -445,6 +445,11 @@ static bool zsock_stream_merge(struct net_context *ctx, struct net_pkt *pkt)
 	return true;
 }
 
+static bool sock_is_closed(struct net_context *ctx)
+{
+	return sock_is_eof(ctx) && sock_is_error(ctx) && (sock_get_error(ctx) == EINTR);
+}
+
 static void zsock_received_cb(struct net_context *ctx,
 			      struct net_pkt *pkt,
 			      union net_ip_header *ip_hdr,
@@ -470,7 +475,10 @@ static void zsock_received_cb(struct net_context *ctx,
 
 	lock = zsock_recv_lock(ctx);
 
-	if (!net_context_is_used(ctx) || (pkt != NULL && sock_is_eof(ctx))) {
+	if (!net_context_is_used(ctx) || (pkt != NULL && sock_is_eof(ctx)) ||
+	    sock_is_closed(ctx) ||
+	    (ctx->recv_cb == NULL && !sock_is_eof(ctx) &&
+	     !net_if_is_ip_offloaded(net_context_get_iface(ctx)))) {
 		/* The socket was closed or shut down for reading while this
 		 * waited for the lock, after the queue was flushed.
 		 */
@@ -734,21 +742,21 @@ int zsock_listen_ctx(struct net_context *ctx, int backlog)
 	return 0;
 }
 
-static int sock_get_stream_src_addr(struct net_context *ctx, struct net_sockaddr *addr,
-				    net_socklen_t *addrlen)
+static int sock_get_stream_src_addr(const struct net_sockaddr *remote,
+				    struct net_sockaddr *addr, net_socklen_t *addrlen)
 {
 	if (addr != NULL && addrlen != NULL) {
 		size_t len;
 
-		if (ctx->remote.sa_family == NET_AF_INET) {
+		if (remote->sa_family == NET_AF_INET) {
 			len = sizeof(struct net_sockaddr_in);
-		} else if (ctx->remote.sa_family == NET_AF_INET6) {
+		} else if (remote->sa_family == NET_AF_INET6) {
 			len = sizeof(struct net_sockaddr_in6);
 		} else {
 			return -ENOTSUP;
 		}
 
-		memcpy(addr, &ctx->remote, MIN(len, *addrlen));
+		memcpy(addr, remote, MIN(len, *addrlen));
 
 		/* addrlen is a value-result argument, set to actual
 		 * size of source address
@@ -802,7 +810,7 @@ int zsock_accept_ctx(struct net_context *parent, struct net_sockaddr *addr,
 		return -1;
 	}
 
-	ret = sock_get_stream_src_addr(ctx, addr, addrlen);
+	ret = sock_get_stream_src_addr(&ctx->remote, addr, addrlen);
 	if (ret < 0) {
 		zvfs_free_fd(fd);
 		errno = -ret;
@@ -826,6 +834,8 @@ static int send_check_and_wait(struct net_context *ctx, int status,
 			       k_timepoint_t buf_timeout, k_timeout_t timeout,
 			       uint32_t *retry_timeout)
 {
+	struct k_mutex *lock = ctx->cond.lock;
+
 	if (K_TIMEOUT_EQ(timeout, K_NO_WAIT)) {
 		goto out;
 	}
@@ -856,8 +866,8 @@ static int send_check_and_wait(struct net_context *ctx, int status,
 			MIN(*retry_timeout, k_ticks_to_ms_ceil32(timeout.ticks));
 	}
 
-	if (ctx->cond.lock) {
-		(void)k_mutex_unlock(ctx->cond.lock);
+	if (lock != NULL) {
+		(void)k_mutex_unlock(lock);
 	}
 
 	if (status == -ENOBUFS) {
@@ -886,8 +896,13 @@ static int send_check_and_wait(struct net_context *ctx, int status,
 	 */
 	*retry_timeout = MIN(WAIT_BUFS_MAX_MS, *retry_timeout << 1);
 
-	if (ctx->cond.lock) {
-		(void)k_mutex_lock(ctx->cond.lock, K_FOREVER);
+	if (lock != NULL) {
+		(void)k_mutex_lock(lock, K_FOREVER);
+	}
+
+	if (!net_context_is_used(ctx) || (ctx->cond.lock != lock) || sock_is_closed(ctx)) {
+		status = -EBADF;
+		goto out;
 	}
 
 	return 0;
@@ -1246,9 +1261,11 @@ void net_socket_update_tc_rx_time(struct net_pkt *pkt, uint32_t end_tick)
 	}
 }
 
-int zsock_wait_data(struct net_context *ctx, k_timeout_t *timeout)
+static int wait_data(struct net_context *ctx, k_timeout_t *timeout, bool more, bool *closed)
 {
 	int ret;
+
+	*closed = false;
 
 	if (ctx->cond.lock == NULL) {
 		/* For some reason the lock pointer is not set properly
@@ -1260,20 +1277,43 @@ int zsock_wait_data(struct net_context *ctx, k_timeout_t *timeout)
 		return -EINVAL;
 	}
 
-	if (k_fifo_is_empty(&ctx->recv_q)) {
+	if (more || k_fifo_is_empty(&ctx->recv_q)) {
+		struct k_mutex *lock = ctx->cond.lock;
+		bool hold = !net_if_is_ip_offloaded(net_context_get_iface(ctx));
+
+		if (hold) {
+			net_context_ref(ctx);
+		}
+
 		/* Wait for the data to arrive but without holding a lock */
 		ret = k_condvar_wait(&ctx->cond.recv, ctx->cond.lock,
 				     *timeout);
-		if (ret < 0) {
-			return ret;
+		if (!net_context_is_used(ctx) || (ctx->cond.lock != lock)) {
+			*closed = true;
+			return -EINTR;
 		}
 
-		if (sock_is_error(ctx)) {
-			return -sock_get_error(ctx);
+		if (ret == 0 && sock_is_error(ctx)) {
+			ret = -sock_get_error(ctx);
 		}
+
+		*closed = sock_is_closed(ctx);
+
+		if (hold) {
+			net_context_unref(ctx);
+		}
+
+		return ret;
 	}
 
 	return 0;
+}
+
+int zsock_wait_data(struct net_context *ctx, k_timeout_t *timeout)
+{
+	bool closed;
+
+	return wait_data(ctx, timeout, false, &closed);
 }
 
 static int insert_pktinfo(struct net_msghdr *msg, int level, int type,
@@ -1580,6 +1620,7 @@ static ssize_t zsock_recv_dgram(struct net_context *ctx,
 		}
 	} else {
 		k_timepoint_t end;
+		bool closed;
 		int err;
 		int ret;
 
@@ -1604,7 +1645,12 @@ static ssize_t zsock_recv_dgram(struct net_context *ctx,
 				return -1;
 			}
 
-			ret = zsock_wait_data(ctx, &timeout);
+			ret = wait_data(ctx, &timeout, false, &closed);
+			if (closed) {
+				errno = EINTR;
+				return -1;
+			}
+
 			if (!k_fifo_is_empty(&ctx->recv_q)) {
 				break;
 			}
@@ -1947,22 +1993,9 @@ static void zsock_recv_stream_consumed(struct net_context *ctx, size_t len, int 
 /* Wait for the next packet, even if the queue already holds data */
 static int zsock_wait_more_data(struct net_context *ctx, k_timeout_t *timeout)
 {
-	int ret;
+	bool closed;
 
-	if (ctx->cond.lock == NULL) {
-		return -EINVAL;
-	}
-
-	ret = k_condvar_wait(&ctx->cond.recv, ctx->cond.lock, *timeout);
-	if (ret < 0) {
-		return ret;
-	}
-
-	if (sock_is_error(ctx)) {
-		return -sock_get_error(ctx);
-	}
-
-	return 0;
+	return wait_data(ctx, timeout, true, &closed);
 }
 
 /* True when MSG_PEEK has already copied everything queued */
@@ -2130,6 +2163,7 @@ static ssize_t zsock_recv_stream(struct net_context *ctx, struct net_msghdr *msg
 	ssize_t res;
 	size_t recv_len = 0;
 	k_timeout_t timeout = K_FOREVER;
+	struct net_sockaddr remote;
 
 	if (!net_context_is_used(ctx)) {
 		errno = EBADF;
@@ -2152,6 +2186,7 @@ static ssize_t zsock_recv_stream(struct net_context *ctx, struct net_msghdr *msg
 		return 0;
 	}
 
+	remote = ctx->remote;
 	res = zsock_recv_stream_timed(ctx, msg, buf, max_len, flags, timeout);
 	recv_len += MAX(0, res);
 
@@ -2160,7 +2195,7 @@ static ssize_t zsock_recv_stream(struct net_context *ctx, struct net_msghdr *msg
 		return -1;
 	}
 
-	res = sock_get_stream_src_addr(ctx, src_addr, addrlen);
+	res = sock_get_stream_src_addr(&remote, src_addr, addrlen);
 	if (res < 0) {
 		errno = -res;
 		return -1;

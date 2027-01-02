@@ -23,40 +23,43 @@ struct k_spinlock zsock_flag_lock;
 #define VTABLE_CALL(fn, sock, ...)			     \
 	({						     \
 		const struct socket_op_vtable *vtable;	     \
-		struct k_mutex *lock;			     \
+		struct zvfs_fd_ref *ref;			     \
 		void *obj;				     \
 		int retval;				     \
 							     \
-		obj = get_sock_vtable(sock, &vtable, &lock); \
+		obj = get_sock_vtable_held(sock, &vtable, &ref); \
 		if (obj == NULL) {			     \
 			errno = EBADF;			     \
 			return -1;			     \
 		}					     \
 							     \
 		if (vtable->fn == NULL) {		     \
+			zvfs_fd_put(ref);		     \
 			errno = EOPNOTSUPP;		     \
 			return -1;			     \
 		}					     \
 							     \
-		(void)k_mutex_lock(lock, K_FOREVER);         \
+		obj = lock_sock_vtable(sock, &vtable, ref);  \
+		if (obj == NULL) {			     \
+			errno = EBADF;			     \
+			return -1;			     \
+		}					     \
+							     \
+		if (vtable->fn == NULL) {		     \
+			zvfs_fd_unlock_put(ref);	     \
+			errno = EOPNOTSUPP;		     \
+			return -1;			     \
+		}					     \
 							     \
 		retval = vtable->fn(obj, __VA_ARGS__);	     \
 							     \
-		k_mutex_unlock(lock);                        \
+		zvfs_fd_unlock_put(ref);		     \
 							     \
 		retval;					     \
 	})
 
-static inline void *get_sock_vtable(int sock,
-				    const struct socket_op_vtable **vtable,
-				    struct k_mutex **lock)
+static void *check_sock_access(int sock, void *ctx)
 {
-	void *ctx;
-
-	ctx = zvfs_get_fd_obj_and_vtable(sock,
-				      (const struct fd_op_vtable **)vtable,
-				      lock);
-
 #ifdef CONFIG_USERSPACE
 	if (ctx != NULL && k_is_in_user_syscall()) {
 		if (!k_object_is_valid(ctx, K_OBJ_NET_SOCKET)) {
@@ -81,6 +84,65 @@ static inline void *get_sock_vtable(int sock,
 	}
 
 	return ctx;
+}
+
+static inline void *get_sock_vtable(int sock,
+				    const struct socket_op_vtable **vtable,
+				    struct k_mutex **lock)
+{
+	void *ctx;
+
+	ctx = zvfs_get_fd_obj_and_vtable(sock,
+				      (const struct fd_op_vtable **)vtable,
+				      lock);
+
+	return check_sock_access(sock, ctx);
+}
+
+static void *get_sock_vtable_held(int sock, const struct socket_op_vtable **vtable,
+				  struct zvfs_fd_ref **ref)
+{
+	void *ctx;
+
+	*ref = zvfs_fd_get(sock);
+	if (*ref == NULL) {
+		return check_sock_access(sock, NULL);
+	}
+
+	ctx = get_sock_vtable(sock, vtable, NULL);
+	if (ctx == NULL) {
+		zvfs_fd_put(*ref);
+	}
+
+	return ctx;
+}
+
+static void *lock_sock_vtable(int sock, const struct socket_op_vtable **vtable,
+			      struct zvfs_fd_ref *ref)
+{
+	void *ctx;
+
+	if (zvfs_fd_lock(ref, &ctx, (const struct fd_op_vtable **)vtable) < 0) {
+		zvfs_fd_put(ref);
+		return check_sock_access(sock, NULL);
+	}
+
+	ctx = check_sock_access(sock, ctx);
+	if (ctx == NULL) {
+		zvfs_fd_unlock_put(ref);
+	}
+
+	return ctx;
+}
+
+static void *get_sock_vtable_locked(int sock, const struct socket_op_vtable **vtable,
+				    struct zvfs_fd_ref **ref)
+{
+	if (get_sock_vtable_held(sock, vtable, ref) == NULL) {
+		return NULL;
+	}
+
+	return lock_sock_vtable(sock, vtable, *ref);
 }
 
 size_t msghdr_non_empty_iov_count(const struct net_msghdr *msg)
@@ -199,13 +261,13 @@ static inline int z_vrfy_zsock_close(int sock)
 int z_impl_zsock_shutdown(int sock, int how)
 {
 	const struct socket_op_vtable *vtable;
-	struct k_mutex *lock;
+	struct zvfs_fd_ref *ref;
 	void *ctx;
 	int ret;
 
 	SYS_PORT_TRACING_OBJ_FUNC_ENTER(socket, shutdown, sock, how);
 
-	ctx = get_sock_vtable(sock, &vtable, &lock);
+	ctx = get_sock_vtable_held(sock, &vtable, &ref);
 	if (ctx == NULL) {
 		errno = EBADF;
 		SYS_PORT_TRACING_OBJ_FUNC_EXIT(socket, shutdown, sock, -errno);
@@ -213,18 +275,31 @@ int z_impl_zsock_shutdown(int sock, int how)
 	}
 
 	if (!vtable->shutdown) {
+		zvfs_fd_put(ref);
 		errno = ENOTSUP;
 		SYS_PORT_TRACING_OBJ_FUNC_EXIT(socket, shutdown, sock, -errno);
 		return -1;
 	}
 
-	(void)k_mutex_lock(lock, K_FOREVER);
+	ctx = lock_sock_vtable(sock, &vtable, ref);
+	if (ctx == NULL) {
+		errno = EBADF;
+		SYS_PORT_TRACING_OBJ_FUNC_EXIT(socket, shutdown, sock, -errno);
+		return -1;
+	}
+
+	if (vtable->shutdown == NULL) {
+		zvfs_fd_unlock_put(ref);
+		errno = ENOTSUP;
+		SYS_PORT_TRACING_OBJ_FUNC_EXIT(socket, shutdown, sock, -errno);
+		return -1;
+	}
 
 	NET_DBG("shutdown: ctx=%p, fd=%d, how=%d", ctx, sock, how);
 
 	ret = vtable->shutdown(ctx, how);
 
-	k_mutex_unlock(lock);
+	zvfs_fd_unlock_put(ref);
 
 	SYS_PORT_TRACING_OBJ_FUNC_EXIT(socket, shutdown, sock, ret < 0 ? -errno : ret);
 
@@ -823,25 +898,23 @@ fail:
 int z_impl_zsock_fcntl_impl(int sock, int cmd, int flags)
 {
 	const struct socket_op_vtable *vtable;
-	struct k_mutex *lock;
+	struct zvfs_fd_ref *ref;
 	void *obj;
 	int ret;
 
 	SYS_PORT_TRACING_OBJ_FUNC_ENTER(socket, fcntl, sock, cmd, flags);
 
-	obj = get_sock_vtable(sock, &vtable, &lock);
+	obj = get_sock_vtable_locked(sock, &vtable, &ref);
 	if (obj == NULL) {
 		errno = EBADF;
 		SYS_PORT_TRACING_OBJ_FUNC_EXIT(socket, fcntl, sock, -errno);
 		return -1;
 	}
 
-	(void)k_mutex_lock(lock, K_FOREVER);
-
 	ret = zvfs_fdtable_call_ioctl((const struct fd_op_vtable *)vtable,
 				   obj, cmd, flags);
 
-	k_mutex_unlock(lock);
+	zvfs_fd_unlock_put(ref);
 
 	SYS_PORT_TRACING_OBJ_FUNC_EXIT(socket, fcntl, sock,
 				       ret < 0 ? -errno : ret);
@@ -872,26 +945,24 @@ static inline int z_vrfy_zsock_fcntl_impl(int sock, int cmd, int flags)
 int z_impl_zsock_ioctl_impl(int sock, unsigned long request, void *arg)
 {
 	const struct socket_op_vtable *vtable;
-	struct k_mutex *lock;
+	struct zvfs_fd_ref *ref;
 	void *ctx;
 	int ret;
 
 	SYS_PORT_TRACING_OBJ_FUNC_ENTER(socket, ioctl, sock, request);
 
-	ctx = get_sock_vtable(sock, &vtable, &lock);
+	ctx = get_sock_vtable_locked(sock, &vtable, &ref);
 	if (ctx == NULL) {
 		errno = EBADF;
 		SYS_PORT_TRACING_OBJ_FUNC_EXIT(socket, ioctl, sock, -errno);
 		return -1;
 	}
 
-	(void)k_mutex_lock(lock, K_FOREVER);
-
 	NET_DBG("ioctl: ctx=%p, fd=%d, request=%lu", ctx, sock, request);
 
 	ret = zvfs_fdtable_call_ioctl((const struct fd_op_vtable *)vtable, ctx, request, arg);
 
-	k_mutex_unlock(lock);
+	zvfs_fd_unlock_put(ref);
 
 	SYS_PORT_TRACING_OBJ_FUNC_EXIT(socket, ioctl, sock,
 				       ret < 0 ? -errno : ret);

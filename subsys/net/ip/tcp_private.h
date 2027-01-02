@@ -404,6 +404,7 @@ struct tcp { /* TCP connection */
 	bool in_connect : 1;
 	bool connect_done : 1;
 	bool in_close : 1;
+	bool app_closed : 1;
 #if defined(CONFIG_NET_TCP_KEEPALIVE)
 	bool keep_alive : 1;
 #endif /* CONFIG_NET_TCP_KEEPALIVE */

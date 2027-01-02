@@ -11,6 +11,7 @@ LOG_MODULE_REGISTER(net_test, CONFIG_NET_SOCKETS_LOG_LEVEL);
 #include <zephyr/net/net_context.h>
 #include <zephyr/net/socket.h>
 #include <zephyr/net/loopback.h>
+#include <zephyr/sys/fdtable.h>
 
 #include "../../socket_helpers.h"
 
@@ -4276,6 +4277,399 @@ ZTEST(net_socket_tcp, test_zsock_send_all_failure)
 	test_close(sock);
 }
 
+#define CLOSE_ACCEPTORS 2
+
+static K_THREAD_STACK_ARRAY_DEFINE(close_acceptor_stack, CLOSE_ACCEPTORS, 2048);
+static struct k_thread close_acceptor_thread[CLOSE_ACCEPTORS];
+static bool close_acceptor_created[CLOSE_ACCEPTORS];
+static K_SEM_DEFINE(close_acceptor_started, 0, CLOSE_ACCEPTORS);
+static volatile bool close_acceptor_done[CLOSE_ACCEPTORS];
+static volatile int close_acceptor_ret[CLOSE_ACCEPTORS];
+static volatile int close_acceptor_errno[CLOSE_ACCEPTORS];
+
+static void close_acceptor(void *p1, void *p2, void *p3)
+{
+	int i = POINTER_TO_INT(p2);
+
+	ARG_UNUSED(p3);
+
+	k_sem_give(&close_acceptor_started);
+	close_acceptor_ret[i] = zsock_accept(POINTER_TO_INT(p1), NULL, NULL);
+	close_acceptor_errno[i] = errno;
+	close_acceptor_done[i] = true;
+}
+
+static void start_close_acceptor(int i, int sock)
+{
+	char state[32];
+
+	close_acceptor_done[i] = false;
+	close_acceptor_created[i] = true;
+	(void)k_thread_create(&close_acceptor_thread[i], close_acceptor_stack[i],
+			      K_THREAD_STACK_SIZEOF(close_acceptor_stack[i]), close_acceptor,
+			      INT_TO_POINTER(sock), INT_TO_POINTER(i), NULL, K_PRIO_PREEMPT(9), 0,
+			      K_NO_WAIT);
+	zassert_ok(k_sem_take(&close_acceptor_started, K_NO_WAIT), "acceptor %d did not start", i);
+	zassert_not_null(strstr(k_thread_state_str(&close_acceptor_thread[i], state,
+						   sizeof(state)),
+				"pending"),
+			 "acceptor %d is not blocked in accept(): %s", i, state);
+}
+
+static void join_close_acceptor(int i)
+{
+	zassert_ok(k_thread_join(&close_acceptor_thread[i], K_SECONDS(1)),
+		   "acceptor %d did not return", i);
+	close_acceptor_created[i] = false;
+	zassert_equal(close_acceptor_ret[i], -1, "accept() on a closed socket returned %d",
+		      close_acceptor_ret[i]);
+	zassert_equal(close_acceptor_errno[i], EINTR, "wrong errno %d", close_acceptor_errno[i]);
+}
+
+ZTEST(net_socket_tcp, test_close_wakes_all_acceptors)
+{
+	int prio = k_thread_priority_get(k_current_get());
+	struct net_sockaddr_in addr;
+	int sock;
+
+	if (arch_num_cpus() > 1) {
+		ztest_test_skip();
+	}
+
+	prepare_sock_tcp_v4(MY_IPV4_ADDR, SERVER_PORT, &sock, &addr);
+	test_bind(sock, (struct net_sockaddr *)&addr, sizeof(addr));
+	test_listen(sock);
+
+	k_thread_priority_set(k_current_get(), K_PRIO_PREEMPT(10));
+	for (int i = 0; i < CLOSE_ACCEPTORS; i++) {
+		start_close_acceptor(i, sock);
+	}
+
+	k_thread_priority_set(k_current_get(), prio);
+	test_close(sock);
+
+	for (int i = 0; i < CLOSE_ACCEPTORS; i++) {
+		join_close_acceptor(i);
+	}
+}
+
+ZTEST(net_socket_tcp, test_close_during_accept_then_reuse)
+{
+	int prio = k_thread_priority_get(k_current_get());
+	struct net_sockaddr_in addr_a, addr_b, addr_c;
+	int sock_a, sock_b, sock_c, new_sock;
+	void *ctx_a, *ctx_b;
+
+	if (arch_num_cpus() > 1) {
+		ztest_test_skip();
+	}
+
+	prepare_sock_tcp_v4(MY_IPV4_ADDR, SERVER_PORT, &sock_a, &addr_a);
+	test_bind(sock_a, (struct net_sockaddr *)&addr_a, sizeof(addr_a));
+	test_listen(sock_a);
+	ctx_a = zvfs_get_fd_obj(sock_a, NULL, 0);
+	zassert_not_null(ctx_a, "no context for socket A");
+
+	k_thread_priority_set(k_current_get(), K_PRIO_PREEMPT(10));
+	start_close_acceptor(0, sock_a);
+
+	k_thread_priority_set(k_current_get(), K_PRIO_PREEMPT(8));
+	test_close(sock_a);
+	prepare_sock_tcp_v4(MY_IPV4_ADDR, SERVER_PORT, &sock_b, &addr_b);
+	ctx_b = zvfs_get_fd_obj(sock_b, NULL, 0);
+	test_bind(sock_b, (struct net_sockaddr *)&addr_b, sizeof(addr_b));
+	test_listen(sock_b);
+	zassert_false(close_acceptor_done[0], "acceptor ran between close() and listen()");
+	zassert_not_equal(ctx_b, ctx_a,
+			  "socket B got context %p, which the acceptor still waits on", ctx_b);
+
+	k_thread_priority_set(k_current_get(), prio);
+	join_close_acceptor(0);
+
+	prepare_sock_tcp_v4(MY_IPV4_ADDR, ANY_PORT, &sock_c, &addr_c);
+	test_connect(sock_c, (struct net_sockaddr *)&addr_b, sizeof(addr_b));
+	test_accept(sock_b, &new_sock, NULL, NULL);
+
+	test_close(sock_c);
+	test_close(new_sock);
+	test_close(sock_b);
+
+	k_sleep(TCP_TEARDOWN_TIMEOUT);
+}
+
+static K_THREAD_STACK_DEFINE(close_peeker_stack, 2048);
+static struct k_thread close_peeker_thread;
+static bool close_peeker_created;
+static volatile bool close_peeker_done;
+static volatile ssize_t close_peeker_ret;
+
+static void close_peeker(void *p1, void *p2, void *p3)
+{
+	static char buf[2 * sizeof(TEST_STR_SMALL)];
+
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	close_peeker_ret = zsock_recv(POINTER_TO_INT(p1), buf, sizeof(buf),
+				      ZSOCK_MSG_PEEK | ZSOCK_MSG_WAITALL);
+	close_peeker_done = true;
+}
+
+ZTEST(net_socket_tcp, test_close_during_peek_waitall_then_reuse)
+{
+	int prio = k_thread_priority_get(k_current_get());
+	struct net_linger linger = {.l_onoff = 1, .l_linger = 0};
+	struct net_sockaddr_in addr_s, addr_c;
+	int sock_s, sock_c, sock_a, sock_b;
+	char state[32];
+	void *ctx_a, *ctx_b;
+
+	if (arch_num_cpus() > 1) {
+		ztest_test_skip();
+	}
+
+	prepare_sock_tcp_v4(MY_IPV4_ADDR, SERVER_PORT, &sock_s, &addr_s);
+	prepare_sock_tcp_v4(MY_IPV4_ADDR, ANY_PORT, &sock_c, &addr_c);
+	test_bind(sock_s, (struct net_sockaddr *)&addr_s, sizeof(addr_s));
+	test_listen(sock_s);
+	test_connect(sock_c, (struct net_sockaddr *)&addr_s, sizeof(addr_s));
+	test_accept(sock_s, &sock_a, NULL, NULL);
+	zassert_ok(zsock_setsockopt(sock_a, ZSOCK_SOL_SOCKET, ZSOCK_SO_LINGER, &linger,
+				    sizeof(linger)), "setsockopt failed (%d)", errno);
+	test_send(sock_c, TEST_STR_SMALL, strlen(TEST_STR_SMALL), 0);
+	k_msleep(50);
+	ctx_a = zvfs_get_fd_obj(sock_a, NULL, 0);
+	zassert_not_null(ctx_a, "no context for socket A");
+
+	k_thread_priority_set(k_current_get(), K_PRIO_PREEMPT(10));
+	close_peeker_done = false;
+	close_peeker_created = true;
+	(void)k_thread_create(&close_peeker_thread, close_peeker_stack,
+			      K_THREAD_STACK_SIZEOF(close_peeker_stack), close_peeker,
+			      INT_TO_POINTER(sock_a), NULL, NULL, K_PRIO_PREEMPT(9), 0, K_NO_WAIT);
+	zassert_not_null(strstr(k_thread_state_str(&close_peeker_thread, state, sizeof(state)),
+				"pending"),
+			 "reader is not blocked in recv(): %s", state);
+
+	k_thread_priority_set(k_current_get(), K_PRIO_PREEMPT(8));
+	test_close(sock_a);
+	prepare_sock_tcp_v4(MY_IPV4_ADDR, ANY_PORT, &sock_b, &addr_c);
+	ctx_b = zvfs_get_fd_obj(sock_b, NULL, 0);
+	zassert_false(close_peeker_done, "reader ran between close() and socket()");
+	zassert_not_equal(ctx_b, ctx_a,
+			  "socket B got context %p, which the reader still waits on", ctx_b);
+
+	k_thread_priority_set(k_current_get(), prio);
+	zassert_ok(k_thread_join(&close_peeker_thread, K_SECONDS(1)), "reader did not return");
+	close_peeker_created = false;
+	zassert_equal(close_peeker_ret, strlen(TEST_STR_SMALL), "recv() returned %zd",
+		      close_peeker_ret);
+
+	test_close(sock_b);
+	test_close(sock_c);
+	test_close(sock_s);
+
+	k_sleep(TCP_TEARDOWN_TIMEOUT);
+}
+
+static void test_close_frees_port_during_recv(bool peer_reset)
+{
+	int prio = k_thread_priority_get(k_current_get());
+	struct net_linger linger = {.l_onoff = 1, .l_linger = 0};
+	struct net_sockaddr_in addr_s, addr_c, addr_b;
+	int sock_s, sock_c, sock_a, sock_b;
+	char state[32];
+	int ret, err;
+
+	if (arch_num_cpus() > 1) {
+		ztest_test_skip();
+	}
+
+	prepare_sock_tcp_v4(MY_IPV4_ADDR, SERVER_PORT, &sock_s, &addr_s);
+	prepare_sock_tcp_v4(MY_IPV4_ADDR, CLIENT_PORT, &sock_c, &addr_c);
+	test_bind(sock_s, (struct net_sockaddr *)&addr_s, sizeof(addr_s));
+	test_listen(sock_s);
+	test_bind(sock_c, (struct net_sockaddr *)&addr_c, sizeof(addr_c));
+	test_connect(sock_c, (struct net_sockaddr *)&addr_s, sizeof(addr_s));
+	test_accept(sock_s, &sock_a, NULL, NULL);
+	prepare_sock_tcp_v4(MY_IPV4_ADDR, CLIENT_PORT, &sock_b, &addr_b);
+	zassert_ok(zsock_setsockopt(peer_reset ? sock_a : sock_c, ZSOCK_SOL_SOCKET,
+				    ZSOCK_SO_LINGER, &linger, sizeof(linger)),
+		   "setsockopt failed (%d)", errno);
+
+	k_thread_priority_set(k_current_get(), K_PRIO_PREEMPT(10));
+	close_peeker_done = false;
+	close_peeker_created = true;
+	(void)k_thread_create(&close_peeker_thread, close_peeker_stack,
+			      K_THREAD_STACK_SIZEOF(close_peeker_stack), close_peeker,
+			      INT_TO_POINTER(sock_c), NULL, NULL, K_PRIO_PREEMPT(9), 0, K_NO_WAIT);
+	zassert_not_null(strstr(k_thread_state_str(&close_peeker_thread, state, sizeof(state)),
+				"pending"),
+			 "reader is not blocked in recv(): %s", state);
+
+	k_thread_priority_set(k_current_get(), K_PRIO_PREEMPT(8));
+	if (peer_reset) {
+		test_close(sock_a);
+	}
+	test_close(sock_c);
+
+	ret = zsock_bind(sock_b, (struct net_sockaddr *)&addr_b, sizeof(addr_b));
+	err = errno;
+	zassert_false(close_peeker_done, "reader ran between close() and bind()");
+
+	k_thread_priority_set(k_current_get(), prio);
+	zassert_ok(k_thread_join(&close_peeker_thread, K_SECONDS(1)), "reader did not return");
+	close_peeker_created = false;
+	zassert_ok(ret, "the port of the closed socket is still in use (%d)", err);
+
+	test_close(sock_b);
+	if (!peer_reset) {
+		test_close(sock_a);
+	}
+	test_close(sock_s);
+
+	k_sleep(TCP_TEARDOWN_TIMEOUT);
+}
+
+ZTEST(net_socket_tcp, test_close_frees_port_during_recv)
+{
+	test_close_frees_port_during_recv(false);
+}
+
+ZTEST(net_socket_tcp, test_close_frees_port_during_recv_after_reset)
+{
+	test_close_frees_port_during_recv(true);
+}
+
+ZTEST(net_socket_tcp, test_iface_down_keeps_port)
+{
+	struct net_if *iface = net_if_get_first_by_type(&NET_L2_GET_NAME(DUMMY));
+	struct net_sockaddr_in addr_a, addr_b;
+	int sock_a, sock_b;
+	int optval = 1;
+
+	prepare_sock_tcp_v4(MY_IPV4_ADDR, SERVER_PORT, &sock_a, &addr_a);
+	prepare_sock_tcp_v4(MY_IPV4_ADDR, SERVER_PORT, &sock_b, &addr_b);
+	test_bind(sock_a, (struct net_sockaddr *)&addr_a, sizeof(addr_a));
+
+	zassert_ok(net_if_down(iface));
+	k_msleep(50);
+	zassert_ok(net_if_up(iface));
+
+	zassert_equal(zsock_bind(sock_b, (struct net_sockaddr *)&addr_b, sizeof(addr_b)), -1,
+		      "bound to the port of an open socket");
+	zassert_equal(errno, EADDRINUSE, "wrong errno %d", errno);
+
+	zassert_ok(zsock_setsockopt(sock_b, ZSOCK_SOL_SOCKET, ZSOCK_SO_REUSEADDR, &optval,
+				    sizeof(optval)), "setsockopt failed (%d)", errno);
+	zassert_equal(zsock_bind(sock_b, (struct net_sockaddr *)&addr_b, sizeof(addr_b)), -1,
+		      "bound to the port of an open socket with SO_REUSEADDR");
+	zassert_equal(errno, EADDRINUSE, "wrong errno %d", errno);
+
+	test_close(sock_b);
+	test_close(sock_a);
+}
+
+ZTEST(net_socket_tcp, test_listen_after_listener_closed)
+{
+	int prio = k_thread_priority_get(k_current_get());
+	struct net_sockaddr_in addr;
+	int sock_a, sock_b;
+	int ret = -1;
+	int err;
+
+	prepare_sock_tcp_v4(MY_IPV4_ADDR, SERVER_PORT, &sock_a, &addr);
+	prepare_sock_tcp_v4(MY_IPV4_ADDR, SERVER_PORT, &sock_b, &addr);
+	test_bind(sock_a, (struct net_sockaddr *)&addr, sizeof(addr));
+	test_listen(sock_a);
+
+	k_thread_priority_set(k_current_get(), K_PRIO_COOP(0));
+	test_close(sock_a);
+	for (int i = 0; i < 10 && ret != 0; i++) {
+		ret = zsock_bind(sock_b, (struct net_sockaddr *)&addr, sizeof(addr));
+		if (ret != 0) {
+			k_msleep(THREAD_SLEEP);
+		}
+	}
+	zassert_ok(ret, "bind() failed (%d)", errno);
+	ret = zsock_listen(sock_b, 1);
+	err = errno;
+	k_thread_priority_set(k_current_get(), prio);
+
+	zassert_ok(ret, "listen() failed on a port that bind() took (%d)", err);
+	test_close(sock_b);
+}
+
+ZTEST(net_socket_tcp, test_close_frees_port_after_iface_down)
+{
+	struct net_if *iface = net_if_get_first_by_type(&NET_L2_GET_NAME(DUMMY));
+	int prio = k_thread_priority_get(k_current_get());
+	struct net_sockaddr_in addr;
+	int sock_a, sock_b;
+	int ret, err;
+
+	if (arch_num_cpus() > 1) {
+		ztest_test_skip();
+	}
+
+	prepare_sock_tcp_v4(MY_IPV4_ADDR, SERVER_PORT, &sock_a, &addr);
+	prepare_sock_tcp_v4(MY_IPV4_ADDR, SERVER_PORT, &sock_b, &addr);
+	test_bind(sock_a, (struct net_sockaddr *)&addr, sizeof(addr));
+
+	zassert_ok(net_if_down(iface));
+	k_msleep(THREAD_SLEEP);
+	zassert_ok(net_if_up(iface));
+
+	k_thread_priority_set(k_current_get(), K_PRIO_PREEMPT(10));
+	start_close_acceptor(0, sock_a);
+
+	k_thread_priority_set(k_current_get(), K_PRIO_PREEMPT(8));
+	test_close(sock_a);
+	ret = zsock_bind(sock_b, (struct net_sockaddr *)&addr, sizeof(addr));
+	err = errno;
+	zassert_false(close_acceptor_done[0], "acceptor ran between close() and bind()");
+
+	k_thread_priority_set(k_current_get(), prio);
+	join_close_acceptor(0);
+	zassert_ok(ret, "the port of the closed socket is still in use (%d)", err);
+	test_close(sock_b);
+}
+
+ZTEST(net_socket_tcp, test_reset_during_shutdown)
+{
+	struct net_linger linger = {.l_onoff = 1, .l_linger = 0};
+	struct net_sockaddr_in addr_s, addr_c;
+	const struct fd_op_vtable *vtable;
+	int sock_s, sock_c, sock_a;
+	struct k_mutex *lock;
+	int error = 0;
+	net_socklen_t len = sizeof(error);
+
+	prepare_sock_tcp_v4(MY_IPV4_ADDR, SERVER_PORT, &sock_s, &addr_s);
+	prepare_sock_tcp_v4(MY_IPV4_ADDR, ANY_PORT, &sock_c, &addr_c);
+	test_bind(sock_s, (struct net_sockaddr *)&addr_s, sizeof(addr_s));
+	test_listen(sock_s);
+	test_connect(sock_c, (struct net_sockaddr *)&addr_s, sizeof(addr_s));
+	test_accept(sock_s, &sock_a, NULL, NULL);
+	zassert_ok(zsock_setsockopt(sock_a, ZSOCK_SOL_SOCKET, ZSOCK_SO_LINGER, &linger,
+				    sizeof(linger)), "setsockopt failed (%d)", errno);
+
+	zassert_not_null(zvfs_get_fd_obj_and_vtable(sock_c, &vtable, &lock));
+	zassert_ok(k_mutex_lock(lock, K_FOREVER));
+	test_close(sock_a);
+	k_msleep(THREAD_SLEEP);
+	test_shutdown(sock_c, ZSOCK_SHUT_RD);
+	zassert_ok(k_mutex_unlock(lock));
+	k_msleep(THREAD_SLEEP);
+
+	zassert_ok(zsock_getsockopt(sock_c, ZSOCK_SOL_SOCKET, ZSOCK_SO_ERROR, &error, &len));
+	zassert_equal(error, ECONNRESET, "SO_ERROR is %d", error);
+
+	test_close(sock_c);
+	test_close(sock_s);
+	k_sleep(TCP_TEARDOWN_TIMEOUT);
+}
+
 static void after(void *arg)
 {
 	ARG_UNUSED(arg);
@@ -4284,6 +4678,21 @@ static void after(void *arg)
 
 	for (int i = 0; i < ZVFS_OPEN_SIZE; ++i) {
 		(void)zsock_close(i);
+	}
+
+	for (int i = 0; i < CLOSE_ACCEPTORS; i++) {
+		if (close_acceptor_created[i]) {
+			if (k_thread_join(&close_acceptor_thread[i], K_SECONDS(1)) != 0) {
+				k_thread_abort(&close_acceptor_thread[i]);
+			}
+			close_acceptor_created[i] = false;
+		}
+	}
+	k_sem_reset(&close_acceptor_started);
+
+	if (close_peeker_created) {
+		k_thread_abort(&close_peeker_thread);
+		close_peeker_created = false;
 	}
 }
 
