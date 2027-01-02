@@ -59,8 +59,9 @@ static int nct75_sample_fetch(const struct device *dev, enum sensor_channel chan
 		return result;
 	}
 
-	raw_value = arithmetic_shift_right(sys_be16_to_cpu(read_buffer), 4);
-	data->value = (raw_value * 1000 * 1000) * 100 / 0x640;
+	/* 12-bit two's complement value in the upper bits, 62500 micro-degrees per LSB */
+	raw_value = arithmetic_shift_right((int16_t)sys_be16_to_cpu(read_buffer), 4);
+	data->value = raw_value * 62500;
 
 	return 0;
 }

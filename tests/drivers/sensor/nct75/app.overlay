@@ -1,0 +1,13 @@
+/*
+ * Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+&i2c0 {
+	status = "okay";
+
+	nct75: nct75@48 {
+		compatible = "onnn,nct75";
+		reg = <0x48>;
+	};
+};
