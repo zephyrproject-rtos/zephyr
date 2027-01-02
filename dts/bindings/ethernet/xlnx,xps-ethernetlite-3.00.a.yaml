@@ -1,21 +1,20 @@
 # Copyright (c) 2025 CISPA Helmholtz Center for Information Security
 # SPDX-License-Identifier: Apache-2.0
 
-title: Xilinx AXI Ethernet Lite subsystem (MAC and MDIO) bindings.
+description: |
+  Xilinx AXI Ethernet Lite subsystem (MAC and MDIO) bindings.
 
-examples:
-  - |
+  The MAC and MDIO controllers share the subsystem's register block, so
+  both are described as child nodes of this subsystem node, which owns the
+  reg property. Example:
 
-    arty_ethernetlite_0:axi-ethernet-lite@40E00000{
-
+    axi-ethernet-lite@40e00000 {
             /* shared between MAC and MDIO */
-            reg = <0x40E00000 0x10000>;
-
+            reg = <0x40e00000 0x10000>;
             compatible = "xlnx,xps-ethernetlite-3.00.a";
-
             status = "okay";
 
-            arty_ethernetlite_0_mac:axi-ethernet-lite-mac {
+            axi-ethernet-lite-mac {
                     compatible = "xlnx,xps-ethernetlite-3.00.a-mac";
                     interrupt-parent = <&plic>;
                     interrupts = <12 0x4>;
@@ -24,21 +23,19 @@ examples:
                     xlnx,rx-ping-pong;
                     xlnx,tx-ping-pong;
                     phy-handle = <&arty_phy0>;
-
                     status = "okay";
             };
-            axi_ethernetlite_0_mdio: mdio {
+
+            mdio {
                     #address-cells = <1>;
                     #size-cells = <0>;
                     compatible = "xlnx,xps-ethernetlite-3.00.a-mdio";
                     status = "okay";
 
                     arty_phy0: phy@1 {
-                            #address-cells = <1>;
-                            #size-cells = <0>;
                             compatible = "ethernet-phy";
                             reg = <1>;
-                            status="okay";
+                            status = "okay";
                     };
             };
     };
