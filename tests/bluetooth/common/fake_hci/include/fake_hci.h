@@ -44,6 +44,12 @@ struct fake_hci_cb {
 	 * or never, and false for the Controller to answer it.
 	 */
 	bool (*cmd)(uint16_t opcode, struct net_buf *buf);
+
+	/* An ACL data packet from the Host, in the context of the driver's send(). buf starts
+	 * with the ACL header. The Controller keeps its buffer: the Host can send le_acl_num
+	 * packets. Without this callback the Host must not send any.
+	 */
+	void (*acl)(struct net_buf *buf);
 };
 
 /* Set the callbacks of the test, or clear them with NULL */

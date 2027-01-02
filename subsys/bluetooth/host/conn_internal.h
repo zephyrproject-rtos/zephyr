@@ -93,6 +93,7 @@ enum {
 	BT_CONN_LE_TAK_PRESENT,               /* bt_conn.le.tak holds a key for the Central */
 	BT_CONN_LE_TAK_ENC_CLAIMED,           /* A TAK is being put to use, no result yet */
 	BT_CONN_LE_TAK_ENC_PENDING,           /* ... and an Encryption Change event will follow */
+	BT_CONN_LE_PAIRING_ENC_FAILED,        /* Pairing failed before its encryption event */
 #if defined(CONFIG_BT_GATT_CLIENT)
 	BT_CONN_ATT_MTU_EXCHANGED,            /* If ATT MTU has been exchanged. */
 #endif /* CONFIG_BT_GATT_CLIENT */
@@ -487,6 +488,11 @@ void bt_conn_recv(struct bt_conn *conn, struct net_buf *buf, uint8_t flags);
 
 /* Check if a connection object with the peer already exists */
 bool bt_conn_exists_le(uint8_t id, const bt_addr_le_t *peer);
+
+/* Whether conn->le.keys of an LE connection points to keys. Neither logs nor blocks, so it can be
+ * called with a spinlock held.
+ */
+bool bt_conn_le_uses_keys(const struct bt_keys *keys);
 
 /* Add a new LE connection */
 struct bt_conn *bt_conn_add_le(uint8_t id, const bt_addr_le_t *peer);
