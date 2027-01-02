@@ -11,7 +11,7 @@
 #include <zephyr/fs/virtiofs.h>
 #include <zephyr/kernel.h>
 
-#define VIRTIO_DEV DEVICE_DT_GET(DT_NODELABEL(virtio_pci))
+#define VIRTIO_DEV DEVICE_DT_GET(DT_ALIAS(virtiofs))
 
 #define MOUNT_POINT "/virtiofs"
 

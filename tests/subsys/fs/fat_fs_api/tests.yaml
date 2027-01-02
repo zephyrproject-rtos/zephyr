@@ -104,6 +104,7 @@ tests:
     extra_args: FILE_SUFFIX=virtio_blk
     platform_allow:
       - qemu_cortex_a53
+      - qemu_hexagon/qemu_hexagon_virt
   filesystem.fat.api.virtio_blk.blk4096:
     # Same as filesystem.fat.api.virtio_blk, but the QEMU virtio-blk device is
     # given a 4096-byte logical block so the driver reports a 4096-byte sector;
@@ -129,3 +130,4 @@ tests:
       - CONFIG_TEST_EXTRA_STACK_SIZE=8192
     platform_allow:
       - qemu_cortex_a53
+      - qemu_hexagon/qemu_hexagon_virt
