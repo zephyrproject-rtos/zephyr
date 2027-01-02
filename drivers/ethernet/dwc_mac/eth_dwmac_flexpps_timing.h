@@ -5,8 +5,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-#ifndef ZEPHYR_DRIVERS_ETHERNET_ETH_STM32_HAL_PTP_OUTPUT_H_
-#define ZEPHYR_DRIVERS_ETHERNET_ETH_STM32_HAL_PTP_OUTPUT_H_
+#ifndef ZEPHYR_DRIVERS_ETHERNET_DWC_MAC_ETH_DWMAC_FLEXPPS_TIMING_H_
+#define ZEPHYR_DRIVERS_ETHERNET_DWC_MAC_ETH_DWMAC_FLEXPPS_TIMING_H_
 
 #include <errno.h>
 #include <stdbool.h>
@@ -16,14 +16,26 @@
 #include <zephyr/sys/math_extras.h>
 #include <zephyr/sys/util.h>
 
-struct eth_stm32_ptp_output_rearm_timing {
+/* Keep the PHC addend below half scale while making a whole second representable. */
+static inline uint32_t dwmac_flexpps_increment(uint32_t minimum_ns)
+{
+	for (uint32_t ns = minimum_ns; ns <= UINT8_MAX; ns++) {
+		if (NSEC_PER_SEC % ns == 0U) {
+			return ns;
+		}
+	}
+
+	return 0U;
+}
+
+struct dwmac_flexpps_rearm_timing {
 	uint64_t target_ns;
 	uint64_t safe_after_ns;
 	uint64_t safe_after_monotonic_ns;
 	bool monotonic_guard_active;
 };
 
-struct eth_stm32_ptp_output_rearm_limits {
+struct dwmac_flexpps_rearm_limits {
 	uint64_t period_ns;
 	uint64_t min_lead_time_ns;
 	uint64_t falling_edge_guard_ns;
@@ -34,9 +46,8 @@ struct eth_stm32_ptp_output_rearm_limits {
 	uint32_t max_rate_pct;
 };
 
-static inline int eth_stm32_ptp_output_real_duration_ceil(uint64_t clock_duration_ns,
-							  uint32_t rate_pct,
-							  uint64_t *real_duration_ns)
+static inline int dwmac_flexpps_real_duration_ceil(uint64_t clock_duration_ns, uint32_t rate_pct,
+						   uint64_t *real_duration_ns)
 {
 	uint64_t scaled_remainder;
 	uint64_t scaled_whole;
@@ -59,9 +70,8 @@ static inline int eth_stm32_ptp_output_real_duration_ceil(uint64_t clock_duratio
 	return 0;
 }
 
-static inline int eth_stm32_ptp_output_real_duration_floor(uint64_t clock_duration_ns,
-							   uint32_t rate_pct,
-							   uint64_t *real_duration_ns)
+static inline int dwmac_flexpps_real_duration_floor(uint64_t clock_duration_ns, uint32_t rate_pct,
+						    uint64_t *real_duration_ns)
 {
 	uint64_t scaled_remainder;
 	uint64_t scaled_whole;
@@ -84,9 +94,8 @@ static inline int eth_stm32_ptp_output_real_duration_floor(uint64_t clock_durati
 	return 0;
 }
 
-static inline int eth_stm32_ptp_output_clock_duration_floor(uint64_t real_duration_ns,
-							    uint32_t rate_pct,
-							    uint64_t *clock_duration_ns)
+static inline int dwmac_flexpps_clock_duration_floor(uint64_t real_duration_ns, uint32_t rate_pct,
+						     uint64_t *clock_duration_ns)
 {
 	uint64_t scaled_remainder;
 	uint64_t scaled_whole;
@@ -109,9 +118,8 @@ static inline int eth_stm32_ptp_output_clock_duration_floor(uint64_t real_durati
 	return 0;
 }
 
-static inline int
-eth_stm32_ptp_output_max_pulse_width(const struct eth_stm32_ptp_output_rearm_limits *limits,
-				     uint64_t *max_width_ns)
+static inline int dwmac_flexpps_max_pulse_width(const struct dwmac_flexpps_rearm_limits *limits,
+						uint64_t *max_width_ns)
 {
 	uint64_t available_real_ns;
 	uint64_t trailing_clock_ns;
@@ -124,8 +132,8 @@ eth_stm32_ptp_output_max_pulse_width(const struct eth_stm32_ptp_output_rearm_lim
 		return -EINVAL;
 	}
 
-	ret = eth_stm32_ptp_output_real_duration_floor(limits->period_ns - limits->min_lead_time_ns,
-						       limits->max_rate_pct, &available_real_ns);
+	ret = dwmac_flexpps_real_duration_floor(limits->period_ns - limits->min_lead_time_ns,
+						limits->max_rate_pct, &available_real_ns);
 	if (ret < 0) {
 		return ret;
 	}
@@ -134,8 +142,8 @@ eth_stm32_ptp_output_max_pulse_width(const struct eth_stm32_ptp_output_rearm_lim
 	}
 	available_real_ns -= limits->scheduling_margin_ns;
 
-	ret = eth_stm32_ptp_output_clock_duration_floor(available_real_ns, limits->min_rate_pct,
-							&trailing_clock_ns);
+	ret = dwmac_flexpps_clock_duration_floor(available_real_ns, limits->min_rate_pct,
+						 &trailing_clock_ns);
 	if (ret < 0) {
 		return ret;
 	}
@@ -155,9 +163,8 @@ eth_stm32_ptp_output_max_pulse_width(const struct eth_stm32_ptp_output_rearm_lim
 	return 0;
 }
 
-static inline int
-eth_stm32_ptp_output_rearm_timing_init(struct eth_stm32_ptp_output_rearm_timing *timing,
-				       uint64_t target_ns, uint64_t trailing_ns)
+static inline int dwmac_flexpps_rearm_timing_init(struct dwmac_flexpps_rearm_timing *timing,
+						  uint64_t target_ns, uint64_t trailing_ns)
 {
 	uint64_t safe_after_ns;
 
@@ -170,7 +177,7 @@ eth_stm32_ptp_output_rearm_timing_init(struct eth_stm32_ptp_output_rearm_timing 
 		return -ERANGE;
 	}
 
-	*timing = (struct eth_stm32_ptp_output_rearm_timing){
+	*timing = (struct dwmac_flexpps_rearm_timing){
 		.target_ns = target_ns,
 		.safe_after_ns = safe_after_ns,
 	};
@@ -178,10 +185,9 @@ eth_stm32_ptp_output_rearm_timing_init(struct eth_stm32_ptp_output_rearm_timing 
 	return 0;
 }
 
-static inline int
-eth_stm32_ptp_output_rearm_guard_start(struct eth_stm32_ptp_output_rearm_timing *timing,
-				       uint64_t now_monotonic_ns, uint32_t min_rate_pct,
-				       uint64_t tick_ns)
+static inline int dwmac_flexpps_rearm_guard_start(struct dwmac_flexpps_rearm_timing *timing,
+						  uint64_t now_monotonic_ns, uint32_t min_rate_pct,
+						  uint64_t tick_ns)
 {
 	uint64_t real_duration_ns;
 	uint64_t trailing_ns;
@@ -192,7 +198,7 @@ eth_stm32_ptp_output_rearm_guard_start(struct eth_stm32_ptp_output_rearm_timing 
 	}
 
 	trailing_ns = timing->safe_after_ns - timing->target_ns;
-	ret = eth_stm32_ptp_output_real_duration_ceil(trailing_ns, min_rate_pct, &real_duration_ns);
+	ret = dwmac_flexpps_real_duration_ceil(trailing_ns, min_rate_pct, &real_duration_ns);
 	if (ret < 0 || u64_add_overflow(real_duration_ns, tick_ns, &real_duration_ns) ||
 	    u64_add_overflow(now_monotonic_ns, real_duration_ns,
 			     &timing->safe_after_monotonic_ns)) {
@@ -204,10 +210,9 @@ eth_stm32_ptp_output_rearm_guard_start(struct eth_stm32_ptp_output_rearm_timing 
 	return 0;
 }
 
-static inline int
-eth_stm32_ptp_output_rearm_observe(struct eth_stm32_ptp_output_rearm_timing *timing,
-				   uint64_t now_ns, uint64_t now_monotonic_ns,
-				   uint32_t min_rate_pct, uint64_t tick_ns)
+static inline int dwmac_flexpps_rearm_observe(struct dwmac_flexpps_rearm_timing *timing,
+					      uint64_t now_ns, uint64_t now_monotonic_ns,
+					      uint32_t min_rate_pct, uint64_t tick_ns)
 {
 	if (timing == NULL) {
 		return -EINVAL;
@@ -216,23 +221,21 @@ eth_stm32_ptp_output_rearm_observe(struct eth_stm32_ptp_output_rearm_timing *tim
 		return 0;
 	}
 
-	return eth_stm32_ptp_output_rearm_guard_start(timing, now_monotonic_ns, min_rate_pct,
-						      tick_ns);
+	return dwmac_flexpps_rearm_guard_start(timing, now_monotonic_ns, min_rate_pct, tick_ns);
 }
 
-static inline bool
-eth_stm32_ptp_output_rearm_ready(const struct eth_stm32_ptp_output_rearm_timing *timing,
-				 uint64_t now_ns, uint64_t now_monotonic_ns)
+static inline bool dwmac_flexpps_rearm_ready(const struct dwmac_flexpps_rearm_timing *timing,
+					     uint64_t now_ns, uint64_t now_monotonic_ns)
 {
 	return timing != NULL && timing->monotonic_guard_active &&
 	       now_ns >= timing->safe_after_ns &&
 	       now_monotonic_ns >= timing->safe_after_monotonic_ns;
 }
 
-static inline int
-eth_stm32_ptp_output_rearm_delay(const struct eth_stm32_ptp_output_rearm_timing *timing,
-				 uint64_t now_ns, uint64_t now_monotonic_ns, uint32_t max_rate_pct,
-				 uint64_t max_delay_ns, uint64_t *delay_ns)
+static inline int dwmac_flexpps_rearm_delay(const struct dwmac_flexpps_rearm_timing *timing,
+					    uint64_t now_ns, uint64_t now_monotonic_ns,
+					    uint32_t max_rate_pct, uint64_t max_delay_ns,
+					    uint64_t *delay_ns)
 {
 	uint64_t monotonic_delay_ns = 0U;
 	uint64_t phc_delay_ns = 0U;
@@ -253,8 +256,7 @@ eth_stm32_ptp_output_rearm_delay(const struct eth_stm32_ptp_output_rearm_timing 
 		phc_remaining_ns = timing->target_ns > now_ns ? timing->target_ns - now_ns : 0U;
 	}
 
-	ret = eth_stm32_ptp_output_real_duration_floor(phc_remaining_ns, max_rate_pct,
-						       &phc_delay_ns);
+	ret = dwmac_flexpps_real_duration_floor(phc_remaining_ns, max_rate_pct, &phc_delay_ns);
 	if (ret < 0) {
 		return ret;
 	}
@@ -268,4 +270,4 @@ eth_stm32_ptp_output_rearm_delay(const struct eth_stm32_ptp_output_rearm_timing 
 	return 0;
 }
 
-#endif /* ZEPHYR_DRIVERS_ETHERNET_ETH_STM32_HAL_PTP_OUTPUT_H_ */
+#endif /* ZEPHYR_DRIVERS_ETHERNET_DWC_MAC_ETH_DWMAC_FLEXPPS_TIMING_H_ */

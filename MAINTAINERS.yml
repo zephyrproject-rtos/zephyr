@@ -5772,8 +5772,11 @@ Precision Timing:
     - jukkar
   files:
     - drivers/ethernet/Kconfig.stm32_hal
+    - drivers/ethernet/dwc_mac/eth_dwmac_flexpps.c
+    - drivers/ethernet/dwc_mac/eth_dwmac_flexpps.h
+    - drivers/ethernet/dwc_mac/eth_dwmac_flexpps_timing.h
+    - drivers/ethernet/dwc_mac/eth_dwmac_ptp_regs.h
     - drivers/ethernet/eth_stm32_hal_ptp.c
-    - drivers/ethernet/eth_stm32_hal_ptp_output.h
     - include/zephyr/precision_timing/
     - samples/net/pps_out/
     - samples/subsys/precision_timing/

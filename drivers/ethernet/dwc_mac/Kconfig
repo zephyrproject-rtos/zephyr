@@ -262,4 +262,30 @@ rsource "Kconfig.ptp"
 
 endif # ETH_DWC_ETHER_QOS_CORE || ETH_DWC_ETHER_1000_CORE
 
+# The STM32 HAL driver uses FlexPPS without selecting a DWC core.
+config ETH_DWMAC_FLEXPPS_REARM
+	bool
+	default y
+	depends on PTP_CLOCK_STM32_HAL_OUTPUT
+	depends on SOC_STM32H562XX || SOC_STM32H563XX || SOC_STM32H573XX
+	help
+	  Work around ES0565 section 2.22.9 by rearming absolute single pulses
+	  instead of using a pulse train in fine timestamp mode.
+
+if ETH_DWMAC_FLEXPPS_REARM
+
+config ETH_DWMAC_FLEXPPS_REARM_STACK_SIZE
+	int
+	default PTP_CLOCK_STM32_HAL_OUTPUT_REARM_STACK_SIZE
+	help
+	  Stack size in bytes for the dedicated single-pulse rearm workqueue.
+
+config ETH_DWMAC_FLEXPPS_REARM_PRIORITY
+	int
+	default PTP_CLOCK_STM32_HAL_OUTPUT_REARM_PRIORITY
+	help
+	  Thread priority of the dedicated single-pulse rearm workqueue.
+
+endif # ETH_DWMAC_FLEXPPS_REARM
+
 endmenu
