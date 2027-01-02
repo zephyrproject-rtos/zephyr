@@ -136,7 +136,7 @@ ZTEST(hwinfo_device_id_api, test_clear_reset_cause)
 		      "Unexpected negative return value: %zd", ret);
 
 	ret = hwinfo_clear_reset_cause();
-	if (ret == -ENOSYS) {
+	if (ret == -ENOSYS || ret == -ENOTSUP) {
 		ztest_test_skip();
 		return;
 	}

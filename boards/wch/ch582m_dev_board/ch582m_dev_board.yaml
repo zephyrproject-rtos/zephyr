@@ -10,5 +10,6 @@ flash: 448
 vendor: wch
 supported:
   - gpio
+  - hwinfo
   - led
   - uart
