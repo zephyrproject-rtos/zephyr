@@ -1,0 +1,18 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Analog Devices Inc.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* LPI2S loopback: wire J9 pin 39 (P13_5, data out) to J9 pin 37 (P13_4, data in) */
+
+/ {
+	aliases {
+		i2s-rxtx0 = &lpi2s;
+	};
+};
+
+&lpi2s {
+	pinctrl-0 = <&lpi2s_loopback>;
+	pinctrl-names = "default";
+	status = "okay";
+};

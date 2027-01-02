@@ -34,6 +34,13 @@
 		startup-delay-us = <2000>;
 	};
 
+	/* 12.288 MHz oscillator on the MCLK pin of the WM8904 audio codec */
+	codec_mclk: codec-mclk {
+		compatible = "fixed-clock";
+		clock-frequency = <12288000>;
+		#clock-cells = <0>;
+	};
+
 	sd_vsel: regulator-sd-vsel {
 		compatible = "regulator-gpio";
 		regulator-name = "sd-vsel";
@@ -173,6 +180,26 @@
 	pinctrl-0 = <&i2c0_default>;
 	pinctrl-names = "default";
 	status = "okay";
+};
+
+&i2c1 {
+	pinctrl-0 = <&i2c1_default>;
+	pinctrl-names = "default";
+	status = "okay";
+
+	/* WM8904 audio codec on I2S3, with its headphone output on J12 */
+	audio_codec: wm8904@1a {
+		compatible = "wolfson,wm8904";
+		reg = <0x1a>;
+		clocks = <&codec_mclk>;
+		clock-names = "mclk";
+		clock-source = "MCLK";
+	};
+};
+
+&i2s3 {
+	pinctrl-0 = <&i2s3_default>;
+	pinctrl-names = "default";
 };
 
 &i3c0 {

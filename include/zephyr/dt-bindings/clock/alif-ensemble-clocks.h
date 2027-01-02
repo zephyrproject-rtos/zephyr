@@ -101,6 +101,14 @@
 /** UART control register offset in CLKCTL_PER_SLV */
 #define ALIF_UART_CTRL_REG		0x08U
 
+/** I2S0 control register offset in CLKCTL_PER_SLV */
+#define ALIF_I2S0_CTRL_REG		0x10U
+/** I2S1 control register offset in CLKCTL_PER_SLV */
+#define ALIF_I2S1_CTRL_REG		0x14U
+/** I2S2 control register offset in CLKCTL_PER_SLV */
+#define ALIF_I2S2_CTRL_REG		0x18U
+/** I2S3 control register offset in CLKCTL_PER_SLV */
+#define ALIF_I2S3_CTRL_REG		0x1CU
 /** I3C control register offset in CLKCTL_PER_SLV */
 #define ALIF_I3C_CTRL_REG		0x24U
 /** OSPI control register offset in CLKCTL_PER_SLV */
@@ -119,6 +127,8 @@
 
 /** HE_CLK_ENA register offset in M55HE_CFG */
 #define ALIF_HE_CLK_ENA_REG		0x10U
+/** LPI2S control register offset in M55HE_CFG */
+#define ALIF_HE_I2S_CTRL_REG		0x14U
 
 /** @} */
 
@@ -376,6 +386,39 @@
 #define ALIF_SDMMC_AXI_HCLK_CLK       \
 	ALIF_CLK_CFG(CLKCTL_PER_MST, PERIPH_CLK_ENA, 16U, 1U, 0U, 0U, 0U, \
 		     ALIF_PARENT_CLK_SYST_HCLK)
+
+/** @} */
+
+/**
+ * @name I2S peripheral clocks
+ *
+ * The control register of each instance holds the clock enable bit, the
+ * source selection between 76M8_CLK and the audio clock, and a divider of
+ * the selected source that sets the bit clock rate. The clock driver
+ * programs the divider through clock_control_set_rate().
+ *
+ * 76M8_CLK has its own gate in the CGU clock enable register, shared by
+ * every peripheral fed from it. The clock driver enables that gate when one
+ * of these clocks is turned on.
+ *
+ * @{
+ */
+
+/** I2S0 clock sourced from 76M8_CLK */
+#define ALIF_I2S0_76M8_CLK          \
+	ALIF_CLK_CFG(CLKCTL_PER_SLV, I2S0_CTRL, 12U, 1U, 0U, 1U, 16U, ALIF_PARENT_CLK_76M8)
+/** I2S1 clock sourced from 76M8_CLK */
+#define ALIF_I2S1_76M8_CLK          \
+	ALIF_CLK_CFG(CLKCTL_PER_SLV, I2S1_CTRL, 12U, 1U, 0U, 1U, 16U, ALIF_PARENT_CLK_76M8)
+/** I2S2 clock sourced from 76M8_CLK */
+#define ALIF_I2S2_76M8_CLK          \
+	ALIF_CLK_CFG(CLKCTL_PER_SLV, I2S2_CTRL, 12U, 1U, 0U, 1U, 16U, ALIF_PARENT_CLK_76M8)
+/** I2S3 clock sourced from 76M8_CLK */
+#define ALIF_I2S3_76M8_CLK          \
+	ALIF_CLK_CFG(CLKCTL_PER_SLV, I2S3_CTRL, 12U, 1U, 0U, 1U, 16U, ALIF_PARENT_CLK_76M8)
+/** LPI2S clock sourced from 76M8_CLK */
+#define ALIF_LPI2S_76M8_CLK         \
+	ALIF_CLK_CFG(M55HE_CFG, HE_I2S_CTRL, 12U, 1U, 0U, 1U, 16U, ALIF_PARENT_CLK_76M8)
 
 /** @} */
 

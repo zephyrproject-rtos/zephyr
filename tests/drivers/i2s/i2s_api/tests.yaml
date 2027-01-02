@@ -38,6 +38,20 @@ tests:
       - phyboard_atlas/mimxrt1176/cm7
     harness_config:
       fixture: gpio_loopback
+  drivers.i2s.gpio_loopback.lpi2s:
+    depends_on:
+      - i2s
+      - gpio
+    tags:
+      - drivers
+      - userspace
+    filter: CONFIG_I2S_TEST_USE_GPIO_LOOPBACK
+    harness: ztest
+    harness_config:
+      fixture: gpio_loopback
+    extra_args: FILE_SUFFIX=lpi2s
+    platform_allow:
+      - ensemble_e8_dk/ae822fa0e5597ls0/rtss_he
   drivers.i2s.gpio_loopback.nrf54h:
     depends_on: i2s
     tags:

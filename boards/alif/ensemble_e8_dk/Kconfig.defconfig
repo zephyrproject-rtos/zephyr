@@ -11,6 +11,10 @@ configdefault I2C_DW_CLOCK_SPEED
 configdefault ETH_DRIVER
 	default y if $(dt_nodelabel_enabled,eth)
 
+# The WM8904 codec takes its MCLK from a fixed-clock node
+configdefault CLOCK_CONTROL_FIXED_RATE_CLOCK
+	default y if AUDIO_CODEC_WM8904
+
 config GPIO
 	default y if SPI
 
