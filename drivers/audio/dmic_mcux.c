@@ -716,7 +716,7 @@ static DEVICE_API(dmic, dmic_ops) = {
 	};									\
 										\
 	PINCTRL_DT_INST_DEFINE(idx);						\
-	static struct mcux_dmic_cfg mcux_dmic_cfg##idx = {			\
+	static const struct mcux_dmic_cfg mcux_dmic_cfg##idx = {		\
 		.pcfg = PINCTRL_DT_INST_DEV_CONFIG_GET(idx),			\
 		.clock_dev = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR(idx)),		\
 		.clock_name = (clock_control_subsys_t)				\
