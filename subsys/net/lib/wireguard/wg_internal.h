@@ -387,8 +387,8 @@ ZTESTABLE_STATIC int handle_transport_data(struct wg_peer *peer,
 					   size_t ip_udp_hdr_len,
 					   size_t data_len);
 ZTESTABLE_STATIC void keypair_destroy(struct wg_keypair *keypair);
-static void wg_encrypt_packet(uint8_t *dst, const uint8_t *src, size_t src_len,
-			      struct wg_keypair *keypair);
+static int wg_encrypt_packet(uint8_t *dst, const uint8_t *src, size_t src_len,
+			     struct wg_keypair *keypair);
 static int wg_set_interface_private_key(struct wg_iface_context *ctx,
 					const uint8_t *private_key_data);
 static void wg_cleanup_interface_keys(struct wg_iface_context *ctx);

@@ -179,6 +179,22 @@ int wireguard_test_install_session(int peer_id,
 	return 0;
 }
 
+int wireguard_test_destroy_sending_key(int peer_id)
+{
+	struct wg_peer *peer;
+
+	peer = peer_lookup_by_id(peer_id);
+	if (peer == NULL) {
+		return -ENOENT;
+	}
+
+	if (psa_destroy_key(peer->session.keypair.current.sending_key_id) != PSA_SUCCESS) {
+		return -EINVAL;
+	}
+
+	return 0;
+}
+
 int wireguard_test_encrypt(const uint8_t key[32], uint64_t counter,
 			   const uint8_t *plaintext, size_t plaintext_len,
 			   uint8_t *ciphertext, size_t ciphertext_size,

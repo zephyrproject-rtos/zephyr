@@ -1152,15 +1152,20 @@ static int wg_create_cookie_reply(struct wg_iface_context *ctx,
 
 /**
  * @brief Encrypt packet using PSA session key
+ *
+ * The contents of dst must not be sent if this fails. When encrypting in place,
+ * it can still hold the plaintext.
+ *
+ * @return 0 if ok, <0 if the packet was not encrypted
  */
-static void wg_encrypt_packet(uint8_t *dst, const uint8_t *src, size_t src_len,
-			      struct wg_keypair *keypair)
+static int wg_encrypt_packet(uint8_t *dst, const uint8_t *src, size_t src_len,
+			     struct wg_keypair *keypair)
 {
 	int ret;
 
 	if (!keypair->is_sending_valid) {
 		NET_DBG("Sending key not valid");
-		return;
+		return -ENOTCONN;
 	}
 
 	ret = wg_psa_aead_encrypt_by_id(dst, src, src_len,
@@ -1172,6 +1177,8 @@ static void wg_encrypt_packet(uint8_t *dst, const uint8_t *src, size_t src_len,
 	} else {
 		NET_DBG("Packet encryption failed");
 	}
+
+	return ret;
 }
 
 /**

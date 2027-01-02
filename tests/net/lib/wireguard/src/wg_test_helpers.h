@@ -78,6 +78,17 @@ int wireguard_test_install_session(int peer_id,
 				   const struct wireguard_test_session *session);
 
 /**
+ * @brief Destroy the sending key of the current session, leaving the session valid.
+ *
+ * Every encryption with the session fails after this.
+ *
+ * @param peer_id Peer id.
+ *
+ * @return 0 on success, negative errno otherwise.
+ */
+int wireguard_test_destroy_sending_key(int peer_id);
+
+/**
  * @brief Encrypt transport plaintext with a raw session key.
  *
  * @param key 32-byte ChaCha20-Poly1305 key.

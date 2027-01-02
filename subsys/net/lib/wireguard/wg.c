@@ -1368,8 +1368,14 @@ static int interface_send(struct net_if *iface, struct net_pkt *pkt)
 		return -EMSGSIZE;
 	}
 
-	wg_encrypt_packet(buf->data + sizeof(hdr), buf->data + sizeof(hdr),
-			  padded_len, keypair);
+	ret = wg_encrypt_packet(buf->data + sizeof(hdr), buf->data + sizeof(hdr),
+				padded_len, keypair);
+	if (ret < 0) {
+		net_buf_unref(buf);
+		vpn_stats_update_drop_tx(ctx);
+		return ret;
+	}
+
 	net_buf_add(buf, padded_len + WG_AUTHTAG_LEN);
 
 	/* Figure out the network interface where the packet is sent */
