@@ -1573,6 +1573,98 @@ ZTEST_USER(userspace, test_userspace_oops_stackcheck)
 	test_oops(K_ERR_STACK_CHK_FAIL, K_ERR_STACK_CHK_FAIL);
 }
 
+/**
+ * @brief Verify that a fatal reason raised past the Xtensa user wrapper is
+ *        downgraded to oops.
+ *
+ * @ingroup kernel_memprotect_tests
+ *
+ * @details
+ * On Xtensa, z_except_reason() from user mode goes through a system call
+ * that filters the reason, but the kernel mode entry point
+ * xtensa_arch_except() sits in text that user threads can execute. Calling
+ * it directly must not let a user thread choose the reason either.
+ *
+ * Test steps:
+ * - Call xtensa_arch_except() with K_ERR_KERNEL_PANIC from user mode.
+ *
+ * Expected result:
+ * - The fault arrives as K_ERR_KERNEL_OOPS.
+ */
+ZTEST_USER(userspace, test_userspace_oops_xtensa_except_panic)
+{
+#if defined(CONFIG_XTENSA)
+	set_fault(K_ERR_KERNEL_OOPS);
+
+	xtensa_arch_except(K_ERR_KERNEL_PANIC);
+	zassert_unreachable("xtensa_arch_except() did not fault");
+#else
+	ztest_test_skip();
+#endif
+}
+
+/**
+ * @brief Verify that a stack check failure raised past the Xtensa user
+ *        wrapper keeps its reason.
+ *
+ * @ingroup kernel_memprotect_tests
+ *
+ * @details
+ * K_ERR_STACK_CHK_FAIL is the one reason other than an oops that a user
+ * thread may raise. Calling xtensa_arch_except() directly from user mode
+ * must report it unchanged, as z_except_reason() does.
+ *
+ * Test steps:
+ * - Call xtensa_arch_except() with K_ERR_STACK_CHK_FAIL from user mode.
+ *
+ * Expected result:
+ * - The fault arrives as K_ERR_STACK_CHK_FAIL.
+ */
+ZTEST_USER(userspace, test_userspace_oops_xtensa_except_stackcheck)
+{
+#if defined(CONFIG_XTENSA)
+	set_fault(K_ERR_STACK_CHK_FAIL);
+
+	xtensa_arch_except(K_ERR_STACK_CHK_FAIL);
+	zassert_unreachable("xtensa_arch_except() did not fault");
+#else
+	ztest_test_skip();
+#endif
+}
+
+/**
+ * @brief Verify that a stack frame pointer supplied from user mode is not
+ *        used when reporting a kernel oops on Xtensa.
+ *
+ * @ingroup kernel_memprotect_tests
+ *
+ * @details
+ * xtensa_arch_kernel_oops() takes the stack frame to report as its second
+ * argument and sits in text that user threads can execute. The kernel must
+ * not read through a frame pointer that a user thread passes, otherwise it
+ * takes a second exception while it handles the first one. The core dump
+ * is what reads the frame, so only a build with CONFIG_DEBUG_COREDUMP
+ * can tell the two apart.
+ *
+ * Test steps:
+ * - Call xtensa_arch_kernel_oops() with an invalid frame pointer from user
+ *   mode.
+ *
+ * Expected result:
+ * - The fault arrives as K_ERR_KERNEL_OOPS, with no nested CPU exception.
+ */
+ZTEST_USER(userspace, test_userspace_oops_xtensa_frame_pointer)
+{
+#if defined(CONFIG_XTENSA)
+	set_fault(K_ERR_KERNEL_OOPS);
+
+	xtensa_arch_kernel_oops(K_ERR_KERNEL_OOPS, (void *)0xdeadbeefU);
+	zassert_unreachable("xtensa_arch_kernel_oops() did not fault");
+#else
+	ztest_test_skip();
+#endif
+}
+
 void z_impl_check_syscall_context(void)
 {
 	unsigned int key = irq_lock();
