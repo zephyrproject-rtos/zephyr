@@ -99,11 +99,16 @@ static void arc_connect_debug_mask_update(int cpu_num)
 #endif
 
 void arc_core_private_intc_init(void);
+extern void arc_mpu_init(void);
 
 /* the C entry of secondary cores */
 void arch_secondary_cpu_init(int cpu_num)
 {
 	arch_cpustart_t fn;
+
+#ifdef CONFIG_ARC_MPU
+	arc_mpu_init();
+#endif
 
 #ifdef CONFIG_SMP
 	struct arc_connect_bcr bcr;
