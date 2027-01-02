@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+common:
+  extra_args:
+    - EXTRA_DTC_OVERLAY_FILE="test.overlay"
+  platform_allow:
+    - native_sim
+    - native_sim/native/64
+  integration_platforms:
+    - native_sim
+  tags:
+    - bluetooth
+    - host
+
+tests:
+  bluetooth.classic.sdp_server: {}
+  # A misaligned load is undefined behavior that x86 does not trap on
+  bluetooth.classic.sdp_server.ubsan:
+    extra_configs:
+      - CONFIG_UBSAN=y
+      - CONFIG_UBSAN_TRAP=y
