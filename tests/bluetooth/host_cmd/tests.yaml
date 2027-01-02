@@ -1,0 +1,16 @@
+common:
+  extra_dtc_overlay_files:
+    - test.overlay
+  platform_allow:
+    - native_sim
+    - native_sim/native/64
+  integration_platforms:
+    - native_sim
+  tags:
+    - bluetooth
+    - host
+tests:
+  bluetooth.host_cmd: {}
+  bluetooth.host_cmd.tx_processor_syswq:
+    extra_configs:
+      - CONFIG_BT_TX_PROCESSOR_THREAD=n
