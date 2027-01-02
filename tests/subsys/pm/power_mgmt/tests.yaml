@@ -1,16 +1,22 @@
 # Copyright 2026 NXP
 
 common:
-  platform_allow:
-    - native_sim
-    - qemu_cortex_m3
   tags: pm
 tests:
-  pm.system: {}
+  pm.system:
+    platform_allow:
+      - native_sim
+      - qemu_cortex_m3
   pm.system.no.device.pm:
+    platform_allow:
+      - native_sim
+      - qemu_cortex_m3
     extra_args:
       - CONF_FILE="no-device-pm.conf"
   pm.system.custom.ticks.hook:
+    platform_allow:
+      - native_sim
+      - qemu_cortex_m3
     extra_args:
       - CONF_FILE="custom-ticks.conf"
   pm.system.timer.restart:

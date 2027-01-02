@@ -77,6 +77,8 @@ void idle(void *unused1, void *unused2, void *unused3)
 
 		if (system_suspended) {
 			arch_irq_unlock(key);
+			/* Resume may ready threads without a subsequent interrupt. */
+			k_reschedule();
 		} else {
 			k_cpu_idle();
 		}
