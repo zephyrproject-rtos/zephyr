@@ -304,7 +304,7 @@ static DEVICE_API(dac, dac_mspm0_driver_api) = {
 		.lock = Z_MUTEX_INITIALIZER(dac_mspm0_data_##id.lock),				\
 	};											\
 												\
-	DEVICE_DT_INST_DEFINE(id, &dac_mspm0_init, NULL, &dac_mspm0_data_##id,			\
+	DEVICE_DT_INST_DEFINE(id, dac_mspm0_init, NULL, &dac_mspm0_data_##id,			\
 			      &dac_mspm0_config_##id, POST_KERNEL, CONFIG_DAC_INIT_PRIORITY,	\
 			      &dac_mspm0_driver_api);
 

@@ -179,7 +179,7 @@ static DEVICE_API(dac, dacx3508_driver_api) = {
 		.resolution = res, \
 	}; \
 	DEVICE_DT_DEFINE(INST_DT_DACX3508(n, t), \
-			    &dacx3508_init, NULL, \
+			    dacx3508_init, NULL, \
 			    &dac##t##_data_##n, \
 			    &dac##t##_config_##n, POST_KERNEL, \
 			    CONFIG_DAC_DACX3508_INIT_PRIORITY, \
