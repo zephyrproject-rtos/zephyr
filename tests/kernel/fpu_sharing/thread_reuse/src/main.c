@@ -23,6 +23,8 @@
 
 #if defined(CONFIG_RISCV)
 #include "float_regs_riscv_gcc.h"
+#elif defined(CONFIG_ARM64)
+#include "float_regs_arm64_gcc.h"
 #else
 #error "Architecture not supported for this test"
 #endif
@@ -227,10 +229,22 @@ ZTEST(fpu_thread_reuse, test_dead_thread_fp_access_other_data)
 {
 	uint8_t *storage = (uint8_t *)&reused_thread;
 	size_t changed_bytes = 0;
+	int ret;
 
-	run_dying_fp_user();
+	/*
+	 * Don't use zassert or memset until the thread object is overwritten.
+	 * They may use FP registers on arm64, which flushes the FPU too early.
+	 */
+	atomic_clear(&retake_hits);
+	atomic_set(&retake_armed, 1);
+	k_thread_create(&reused_thread, reused_stack, K_THREAD_STACK_SIZEOF(reused_stack),
+			dirty_entry, NULL, NULL, NULL, PRIORITY, K_FP_REGS, K_NO_WAIT);
+	ret = k_thread_join(&reused_thread, K_SECONDS(5));
+	atomic_clear(&retake_armed);
 
-	memset(storage, 0x5a, sizeof(reused_thread));
+	for (size_t i = 0; i < sizeof(reused_thread); i++) {
+		((volatile uint8_t *)storage)[i] = 0x5a;
+	}
 
 	/* FP access from this thread flushes whatever owner the FPU still has */
 	(void)ctrl_read();
@@ -240,6 +254,9 @@ ZTEST(fpu_thread_reuse, test_dead_thread_fp_access_other_data)
 	}
 	memset(storage, 0, sizeof(reused_thread));
 
+	zassert_ok(ret);
+	zassert_equal(atomic_get(&retake_hits), 1,
+		      "switched_out hook did not run in the dying thread");
 	zassert_equal(changed_bytes, 0, "%zu bytes of the dead thread object changed",
 		      changed_bytes);
 }
