@@ -131,7 +131,7 @@ static int wdt_rpi_pico_install_timeout(const struct device *dev, const struct w
 
 	if (cfg->window.min != 0U || cfg->window.max == 0U) {
 		return -EINVAL;
-	} else if (cfg->window.max * USEC_PER_MSEC > RPI_PICO_MAX_WDT_TIME) {
+	} else if (cfg->window.max > RPI_PICO_MAX_WDT_TIME / USEC_PER_MSEC) {
 		return -EINVAL;
 	} else if (cfg->callback != NULL) {
 		return -ENOTSUP;
