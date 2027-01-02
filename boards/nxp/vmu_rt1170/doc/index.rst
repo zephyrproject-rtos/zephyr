@@ -42,9 +42,11 @@ Hardware
 - Sensor
 
   - BMI088 6-axis IMU
-  - BMM150 Magnetometer
-  - Dual BMP388 Barometer
-  - Dual ICM-42688 6-axis IMU
+  - BMM150 or BMM350 Magnetometer, depending on the board revision
+  - BMP390 Barometer
+  - BMP388 or BMP390 Barometer, depending on the board revision
+  - ICM-42686P and ICM-42688P, or dual ICM-45686 6-axis IMU, depending on the
+    board revision
   - IST8310 3-axis Magnetometer
   - U-blox NEO-M8N GNSS module
 
@@ -72,6 +74,36 @@ VMU-RT1170 is a "Vehicle Management Unit" based on the general i.MX RT1170
 family of processors.
 
 .. zephyr:board-supported-hw::
+
+Board Revisions
+===============
+
+The sensor population of the board changed between hardware revisions. The
+revision is not detected at runtime; it is selected at build time with the
+Zephyr board revision, whose number matches the hardware ID. All revisions
+have a BMP390 barometer at 0x76 on LPI2C2.
+
++----------+------------+------------+---------+----------------+----------------+
+| Revision | IMU on     | IMU on     | IMU on  | Magnetometer   | Barometer on   |
+| (HW ID)  | LPSPI1     | LPSPI2     | LPSPI3  | on LPI2C3      | LPI2C3         |
++==========+============+============+=========+================+================+
+| 0        | ICM-42686P | ICM-42688P | BMI088  | BMM150 at 0x10 | BMP388 at 0x77 |
+| V6XRT000 |            |            |         |                |                |
++----------+------------+------------+---------+----------------+----------------+
+| 1        | ICM-42686P | ICM-42688P | BMI088  | BMM350 at 0x14 | BMP388 at 0x77 |
+| V6XRT001 |            |            |         |                |                |
++----------+------------+------------+---------+----------------+----------------+
+| 2        | ICM-45686  | ICM-45686  | BMI088  | BMM350 at 0x14 | BMP390 at 0x77 |
+| V6XRT002 |            |            |         |                |                |
++----------+------------+------------+---------+----------------+----------------+
+
+Revision 0 is the default. To build for another revision, append it to the
+board name, for example for revision 2:
+
+.. zephyr-app-commands::
+   :zephyr-app: samples/sensor/sensor_shell
+   :board: vmu_rt1170@2/mimxrt1176/cm7
+   :goals: build
 
 Connections and I/Os
 ====================
