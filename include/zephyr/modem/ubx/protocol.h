@@ -283,10 +283,17 @@ enum ubx_cfg_rst_start_mode {
 	UBX_CFG_RST_COLD_START = 0xFFFF,
 };
 
+/** @brief Reset modes for UBX-CFG-RST. */
 enum ubx_cfg_rst_mode {
+	/** Reset the receiver immediately via watchdog. */
 	UBX_CFG_RST_MODE_HW = 0x00,
+	/** Perform a controlled software reset. */
 	UBX_CFG_RST_MODE_SW = 0x01,
+	/** Perform a controlled software reset of GNSS only. */
+	UBX_CFG_RST_MODE_SW_GNSS_ONLY = 0x02,
+	/** Stop GNSS. */
 	UBX_CFG_RST_MODE_GNSS_STOP = 0x08,
+	/** Start GNSS. */
 	UBX_CFG_RST_MODE_GNSS_START = 0x09,
 };
 
