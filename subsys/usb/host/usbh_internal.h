@@ -12,4 +12,6 @@
 
 int usbh_init_device_intl(struct usbh_context *const uhs_ctx);
 
+void usbh_disconnect_root(struct usbh_context *const ctx);
+
 #endif /* ZEPHYR_INCLUDE_USBH_INTERNAL_H */

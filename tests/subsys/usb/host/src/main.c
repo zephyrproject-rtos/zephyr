@@ -272,7 +272,7 @@ USBH_CONTROLLER_DEFINE(test_uhs_ctx, DEVICE_DT_GET(DT_NODELABEL(zephyr_uhc0)));
 
 struct usbh_context *const uhs_ctx = &test_uhs_ctx;
 
-void *usbh_test_enable(void)
+static void enable_host(void)
 {
 	int ret;
 
@@ -292,12 +292,11 @@ void *usbh_test_enable(void)
 	zassert_ok(ret, "Failed to enable SoF generator");
 
 	LOG_INF("Host controller enabled");
+}
 
-	test_usbd = sample_usbd_setup_device(NULL);
-	zassert_not_null(test_usbd, "Failed to setup USB device");
-
-	ret = usbd_init(test_usbd);
-	zassert_ok(ret, "Failed to initialize device support");
+static void enable_device(void)
+{
+	int ret;
 
 	ret = usbd_enable(test_usbd);
 	zassert_ok(ret, "Failed to enable device support");
@@ -306,8 +305,43 @@ void *usbh_test_enable(void)
 
 	/* Allow the host time to reset the device. */
 	k_msleep(200);
+}
+
+void *usbh_test_enable(void)
+{
+	int ret;
+
+	enable_host();
+
+	test_usbd = sample_usbd_setup_device(NULL);
+	zassert_not_null(test_usbd, "Failed to setup USB device");
+
+	ret = usbd_init(test_usbd);
+	zassert_ok(ret, "Failed to initialize device support");
+
+	enable_device();
 
 	return NULL;
+}
+
+ZTEST(usbh_test, test_disable_with_device)
+{
+	struct usb_device *udev;
+
+	zassert_not_null(usbh_device_get_root(uhs_ctx));
+	zassert_ok(usbh_disable(uhs_ctx));
+	zassert_is_null(usbh_device_get_root(uhs_ctx));
+	zassert_is_null(usbh_device_get_any(uhs_ctx));
+	zassert_ok(usbh_shutdown(uhs_ctx));
+
+	/* Reattach the device after restarting the host. */
+	zassert_ok(usbd_disable(test_usbd));
+	enable_host();
+	enable_device();
+
+	udev = usbh_device_get_root(uhs_ctx);
+	zassert_not_null(udev);
+	zassert_true(usbh_class_is_any_iface_bound(udev));
 }
 
 void usbh_test_shutdown(void *f)
