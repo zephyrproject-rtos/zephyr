@@ -11,6 +11,7 @@
 #include <zephyr/drivers/dma.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/irq.h>
+#include <zephyr/linker/devicetree_regions.h>
 #include <zephyr/sys/barrier.h>
 #include <zephyr/sys/sys_io.h>
 #include <zephyr/sys/util.h>
@@ -230,13 +231,10 @@ struct dma_xilinx_axi_dma_channel {
 struct dma_xilinx_axi_dma_data {
 	struct dma_context ctx;
 	struct dma_xilinx_axi_dma_channel *channels;
+	struct dma_xilinx_axi_dma_sg_descriptor *descriptors_tx;
+	struct dma_xilinx_axi_dma_sg_descriptor *descriptors_rx;
 	/* Set by dma_stop(); dma_configure() performs a DMA soft-reset then clears it. */
 	bool needs_dma_soft_reset;
-
-	__aligned(64) struct dma_xilinx_axi_dma_sg_descriptor
-		descriptors_tx[CONFIG_DMA_XILINX_AXI_DMA_SG_DESCRIPTOR_NUM_TX];
-	__aligned(64) struct dma_xilinx_axi_dma_sg_descriptor
-		descriptors_rx[CONFIG_DMA_XILINX_AXI_DMA_SG_DESCRIPTOR_NUM_RX];
 };
 
 /*
@@ -1013,14 +1011,14 @@ static int dma_xilinx_axi_dma_init(const struct device *dev)
 
 	data->channels[XILINX_AXI_DMA_TX_CHANNEL_NUM].descriptors = data->descriptors_tx;
 	data->channels[XILINX_AXI_DMA_TX_CHANNEL_NUM].num_descriptors =
-		ARRAY_SIZE(data->descriptors_tx);
+		CONFIG_DMA_XILINX_AXI_DMA_SG_DESCRIPTOR_NUM_TX;
 	data->channels[XILINX_AXI_DMA_TX_CHANNEL_NUM].channel_regs =
 		cfg->reg + XILINX_AXI_DMA_MM2S_REG_OFFSET;
 	data->channels[XILINX_AXI_DMA_TX_CHANNEL_NUM].direction = MEMORY_TO_PERIPHERAL;
 
 	data->channels[XILINX_AXI_DMA_RX_CHANNEL_NUM].descriptors = data->descriptors_rx;
 	data->channels[XILINX_AXI_DMA_RX_CHANNEL_NUM].num_descriptors =
-		ARRAY_SIZE(data->descriptors_rx);
+		CONFIG_DMA_XILINX_AXI_DMA_SG_DESCRIPTOR_NUM_RX;
 	data->channels[XILINX_AXI_DMA_RX_CHANNEL_NUM].channel_regs =
 		cfg->reg + XILINX_AXI_DMA_S2MM_REG_OFFSET;
 	data->channels[XILINX_AXI_DMA_RX_CHANNEL_NUM].direction = PERIPHERAL_TO_MEMORY;
@@ -1045,6 +1043,12 @@ static int dma_xilinx_axi_dma_init(const struct device *dev)
 	return 0;
 }
 
+#define XILINX_AXI_DMA_DESC_SECTION(inst)                                                          \
+	COND_CODE_1(DT_INST_NODE_HAS_PROP(inst, memory_region),                                    \
+		    (Z_GENERIC_SECTION(LINKER_DT_NODE_REGION_NAME_TOKEN(                           \
+			    DT_INST_PHANDLE(inst, memory_region)))),                               \
+		    ())
+
 #define XILINX_AXI_DMA_INIT(inst)                                                                  \
 	static void dma_xilinx_axi_dma##inst##_irq_configure(struct dma_xilinx_axi_dma_data *data) \
 	{                                                                                          \
@@ -1062,11 +1066,21 @@ static int dma_xilinx_axi_dma_init(const struct device *dev)
 		.channels = DT_INST_PROP(inst, dma_channels),                                      \
 		.irq_configure = dma_xilinx_axi_dma##inst##_irq_configure,                         \
 	};                                                                                         \
+	static __aligned(64) XILINX_AXI_DMA_DESC_SECTION(inst)                                     \
+		struct dma_xilinx_axi_dma_sg_descriptor                                            \
+			dma_xilinx_axi_dma##inst##_descriptors_tx                                  \
+				[CONFIG_DMA_XILINX_AXI_DMA_SG_DESCRIPTOR_NUM_TX];                  \
+	static __aligned(64) XILINX_AXI_DMA_DESC_SECTION(inst)                                     \
+		struct dma_xilinx_axi_dma_sg_descriptor                                            \
+			dma_xilinx_axi_dma##inst##_descriptors_rx                                  \
+				[CONFIG_DMA_XILINX_AXI_DMA_SG_DESCRIPTOR_NUM_RX];                  \
 	static struct dma_xilinx_axi_dma_channel                                                   \
 		dma_xilinx_axi_dma##inst##_channels[DT_INST_PROP(inst, dma_channels)];             \
 	static struct dma_xilinx_axi_dma_data dma_xilinx_axi_dma##inst##_data = {                  \
 		.ctx = {.magic = DMA_MAGIC, .atomic = NULL},                                       \
 		.channels = dma_xilinx_axi_dma##inst##_channels,                                   \
+		.descriptors_tx = dma_xilinx_axi_dma##inst##_descriptors_tx,                       \
+		.descriptors_rx = dma_xilinx_axi_dma##inst##_descriptors_rx,                       \
 	};                                                                                         \
                                                                                                    \
 	DEVICE_DT_INST_DEFINE(inst, dma_xilinx_axi_dma_init, NULL,                                 \

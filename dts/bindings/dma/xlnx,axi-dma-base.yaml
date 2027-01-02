@@ -13,6 +13,14 @@ properties:
     description: DMA Control registers
     required: true
 
+  memory-region:
+    type: phandle
+    description: |
+      Optional reference to a memory region (with a zephyr,memory-region
+      property) used to store the scatter-gather TX and RX descriptor rings.
+      This is required on systems where the AXI DMA scatter-gather master port
+      cannot access the default system SRAM (for example, MicroBlaze LMB RAM).
+
   interrupts:
     type: array
     description: TX IRQ number followed by RX IRQ number
