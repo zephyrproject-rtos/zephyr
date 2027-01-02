@@ -148,6 +148,8 @@ static int rts_fp_wdt_init(const struct device *dev)
 #ifdef CONFIG_PM_DEVICE
 static int rts_fp_wdt_pm_action(const struct device *dev, enum pm_device_action action)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	switch (action) {
 	case PM_DEVICE_ACTION_SUSPEND:
 		break;

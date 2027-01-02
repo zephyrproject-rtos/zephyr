@@ -436,6 +436,8 @@ static int xen_wdt_stop_nonblocking_locked(struct xen_wdt_data *data, unsigned i
 static int xen_wdt_pm_action(const struct device *dev,
 			     enum pm_device_action action)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct xen_wdt_config *config = dev->config;
 	struct xen_wdt_data *data = dev->data;
 	int ret = 0;

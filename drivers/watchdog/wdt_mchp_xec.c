@@ -178,6 +178,8 @@ static void wdt_xec_isr(const struct device *dev)
 #ifdef CONFIG_PM_DEVICE
 static int wdt_xec_pm_action(const struct device *dev, enum pm_device_action action)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct wdt_xec_config const *cfg = dev->config;
 	struct wdt_xec_data *data = dev->data;
 	struct wdt_regs *regs = cfg->regs;
