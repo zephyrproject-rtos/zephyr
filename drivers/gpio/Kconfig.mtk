@@ -1,0 +1,15 @@
+# Copyright (c) 2026 MediaTek Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+config GPIO_MT8188
+	bool "MediaTek MT8188 GPIO driver"
+	default y
+	depends on DT_HAS_MEDIATEK_MT8188_GPIO_ENABLED
+	select PINCTRL
+	select INTC_MT8188_EINT
+	help
+	  Enable the GPIO driver for MediaTek MT8188.
+
+	  Interrupts on these pins are delivered by the external interrupt
+	  controller, so its driver is selected as well.  The devicetree has
+	  to enable that controller together with the bank.
