@@ -123,6 +123,9 @@ static void tmag5273_wake_up(const struct device *dev)
 	 * Error isn't handled, the operation is known to fail.
 	 */
 	i2c_transfer_dt(&drv_cfg->i2c, &msg, 1);
+
+	/* Wait for the device to transition from sleep to standby mode. */
+	k_usleep(TMAG5273_T_START_SLEEP_US);
 }
 
 /**
