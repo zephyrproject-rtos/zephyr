@@ -165,3 +165,35 @@ tests:
     extra_configs:
       - CONFIG_UART_INTERRUPT_DRIVEN=y
       - CONFIG_UART_ASYNC_API=n
+
+  drivers.uart.pm.generic.async:
+    filter: dt_label_compat_enabled("dut", "nxp,lpuart")
+    vendor_allow: [nxp]
+    harness_config: {}
+    platform_allow: &async_loopback_platforms
+      - frdm_mcxa153/mcxa153
+      - frdm_mcxa266/mcxa266
+      - frdm_mcxa287/mcxa287
+      - frdm_mcxa344/mcxa344
+      - frdm_mcxa346/mcxa346
+      - frdm_mcxa366/mcxa366
+      - frdm_mcxa577/mcxa577
+      - frdm_mcxn236/mcxn236
+      - mcx_n5xx_evk/mcxn547/cpu0
+      - mcx_n9xx_evk/mcxn947/cpu0
+      - mr_mcxn_t1/mcxn947/cpu0
+    integration_platforms: *async_loopback_platforms
+    extra_configs:
+      - CONFIG_UART_INTERRUPT_DRIVEN=n
+      - CONFIG_UART_ASYNC_API=y
+
+  drivers.uart.pm.generic.async.external_loopback:
+    filter: dt_label_compat_enabled("dut", "nxp,lpuart")
+    vendor_allow: [nxp]
+    platform_allow: &async_external_loopback_platforms
+      - frdm_mcxa156/mcxa156
+      - frdm_mcxn947/mcxn947/cpu0
+    integration_platforms: *async_external_loopback_platforms
+    extra_configs:
+      - CONFIG_UART_INTERRUPT_DRIVEN=n
+      - CONFIG_UART_ASYNC_API=y

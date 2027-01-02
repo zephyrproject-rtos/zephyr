@@ -650,6 +650,8 @@
 
 		/* Empty ranges property implies parent and child address space is identical */
 		ranges;
+		#power-domain-cells = <0>;
+		power-domains = <&core_domain>;
 		interrupts = <35 0>;
 		#address-cells = <1>;
 		#size-cells = <1>;
@@ -659,6 +661,9 @@
 			compatible = "nxp,lpuart";
 			reg = <0x92000 0x1000>;
 			clocks = <&syscon MCUX_FLEXCOMM0_CLK>;
+			power-domains = <&flexcomm0>;
+			/* Low-power UART operation requires a retained functional clock. */
+			zephyr,disabling-power-states = <&deepsleep &powerdown &deeppowerdown>;
 			status = "disabled";
 		};
 
@@ -688,6 +693,8 @@
 		reg = <0x93000 0x1000>;
 
 		ranges;
+		#power-domain-cells = <0>;
+		power-domains = <&core_domain>;
 		interrupts = <36 0>;
 		#address-cells = <1>;
 		#size-cells = <1>;
@@ -697,9 +704,11 @@
 			compatible = "nxp,lpuart";
 			reg = <0x93000 0x1000>;
 			clocks = <&syscon MCUX_FLEXCOMM1_CLK>;
+			power-domains = <&flexcomm1>;
 			/* DMA channels 0 and 1, muxed to LPUART1 RX and TX */
 			dmas = <&edma0 0 71>, <&edma0 1 72>;
 			dma-names = "rx", "tx";
+			zephyr,disabling-power-states = <&deepsleep &powerdown &deeppowerdown>;
 			status = "disabled";
 		};
 
@@ -732,6 +741,8 @@
 		reg = <0x94000 0x1000>;
 
 		ranges;
+		#power-domain-cells = <0>;
+		power-domains = <&core_domain>;
 		interrupts = <37 0>;
 		#address-cells = <1>;
 		#size-cells = <1>;
@@ -741,9 +752,11 @@
 			compatible = "nxp,lpuart";
 			reg = <0x94000 0x1000>;
 			clocks = <&syscon MCUX_FLEXCOMM2_CLK>;
+			power-domains = <&flexcomm2>;
 			/* DMA channels 4 and 5, muxed to LPUART2 RX and TX */
 			dmas = <&edma0 4 73>, <&edma0 5 74>;
 			dma-names = "rx", "tx";
+			zephyr,disabling-power-states = <&deepsleep &powerdown &deeppowerdown>;
 			status = "disabled";
 		};
 
@@ -776,6 +789,8 @@
 		reg = <0x95000 0x1000>;
 
 		ranges;
+		#power-domain-cells = <0>;
+		power-domains = <&core_domain>;
 		interrupts = <38 0>;
 		#address-cells = <1>;
 		#size-cells = <1>;
@@ -785,6 +800,8 @@
 			compatible = "nxp,lpuart";
 			reg = <0x95000 0x1000>;
 			clocks = <&syscon MCUX_FLEXCOMM3_CLK>;
+			power-domains = <&flexcomm3>;
+			zephyr,disabling-power-states = <&deepsleep &powerdown &deeppowerdown>;
 			status = "disabled";
 		};
 
@@ -898,6 +915,8 @@
 		reg = <0xb4000 0x1000>;
 
 		ranges;
+		#power-domain-cells = <0>;
+		power-domains = <&core_domain>;
 		interrupts = <39 0>;
 		#address-cells = <1>;
 		#size-cells = <1>;
@@ -907,9 +926,11 @@
 			compatible = "nxp,lpuart";
 			reg = <0xb4000 0x1000>;
 			clocks = <&syscon MCUX_FLEXCOMM4_CLK>;
+			power-domains = <&flexcomm4>;
 			/* DMA channels 2 and 3, muxed to LPUART4 RX and TX */
 			dmas = <&edma0 2 77>, <&edma0 3 78>;
 			dma-names = "rx", "tx";
+			zephyr,disabling-power-states = <&deepsleep &powerdown &deeppowerdown>;
 			status = "disabled";
 		};
 
@@ -942,6 +963,8 @@
 		reg = <0xb5000 0x1000>;
 
 		ranges;
+		#power-domain-cells = <0>;
+		power-domains = <&core_domain>;
 		interrupts = <40 0>;
 		#address-cells = <1>;
 		#size-cells = <1>;
@@ -951,6 +974,8 @@
 			compatible = "nxp,lpuart";
 			reg = <0xb5000 0x1000>;
 			clocks = <&syscon MCUX_FLEXCOMM5_CLK>;
+			power-domains = <&flexcomm5>;
+			zephyr,disabling-power-states = <&deepsleep &powerdown &deeppowerdown>;
 			status = "disabled";
 		};
 
@@ -980,6 +1005,8 @@
 		reg = <0xb6000 0x1000>;
 
 		ranges;
+		#power-domain-cells = <0>;
+		power-domains = <&core_domain>;
 		interrupts = <41 0>;
 		#address-cells = <1>;
 		#size-cells = <1>;
@@ -989,6 +1016,8 @@
 			compatible = "nxp,lpuart";
 			reg = <0xb6000 0x1000>;
 			clocks = <&syscon MCUX_FLEXCOMM6_CLK>;
+			power-domains = <&flexcomm6>;
+			zephyr,disabling-power-states = <&deepsleep &powerdown &deeppowerdown>;
 			status = "disabled";
 		};
 
@@ -1018,6 +1047,8 @@
 		reg = <0xb7000 0x1000>;
 
 		ranges;
+		#power-domain-cells = <0>;
+		power-domains = <&core_domain>;
 		interrupts = <42 0>;
 		#address-cells = <1>;
 		#size-cells = <1>;
@@ -1027,6 +1058,8 @@
 			compatible = "nxp,lpuart";
 			reg = <0xb7000 0x1000>;
 			clocks = <&syscon MCUX_FLEXCOMM7_CLK>;
+			power-domains = <&flexcomm7>;
+			zephyr,disabling-power-states = <&deepsleep &powerdown &deeppowerdown>;
 			status = "disabled";
 		};
 
@@ -1056,6 +1089,8 @@
 		reg = <0xb8000 0x1000>;
 
 		ranges;
+		#power-domain-cells = <0>;
+		power-domains = <&core_domain>;
 		interrupts = <43 0>;
 		#address-cells = <1>;
 		#size-cells = <1>;
@@ -1065,6 +1100,8 @@
 			compatible = "nxp,lpuart";
 			reg = <0xb8000 0x1000>;
 			clocks = <&syscon MCUX_FLEXCOMM8_CLK>;
+			power-domains = <&flexcomm8>;
+			zephyr,disabling-power-states = <&deepsleep &powerdown &deeppowerdown>;
 			status = "disabled";
 		};
 
@@ -1094,6 +1131,8 @@
 		reg = <0xb9000 0x1000>;
 
 		ranges;
+		#power-domain-cells = <0>;
+		power-domains = <&core_domain>;
 		interrupts = <44 0>;
 		#address-cells = <1>;
 		#size-cells = <1>;
@@ -1103,6 +1142,8 @@
 			compatible = "nxp,lpuart";
 			reg = <0xb9000 0x1000>;
 			clocks = <&syscon MCUX_FLEXCOMM9_CLK>;
+			power-domains = <&flexcomm9>;
+			zephyr,disabling-power-states = <&deepsleep &powerdown &deeppowerdown>;
 			status = "disabled";
 		};
 

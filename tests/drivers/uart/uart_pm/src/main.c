@@ -6,6 +6,7 @@
 
 #include <zephyr/drivers/uart.h>
 #include <zephyr/device.h>
+#include <zephyr/devicetree/dma.h>
 #include <zephyr/kernel.h>
 #include <zephyr/pm/device.h>
 #include <zephyr/sys/atomic.h>
@@ -15,6 +16,18 @@
 #define UART_NODE DT_NODELABEL(dut)
 #define DISABLED_RX DT_PROP_OR(UART_NODE, disable_rx, 0)
 #define UART_PM_TIMEOUT_US (100 * USEC_PER_MSEC)
+#define MCUX_ASYNC_DUT \
+	(DT_NODE_HAS_COMPAT(UART_NODE, nxp_lpuart) && IS_ENABLED(CONFIG_UART_ASYNC_API))
+
+#if MCUX_ASYNC_DUT
+BUILD_ASSERT(!DT_SAME_NODE(UART_NODE, DT_CHOSEN(zephyr_console)),
+	     "The UART under test must not be the console");
+BUILD_ASSERT(DT_DMAS_HAS_NAME(UART_NODE, rx) && DT_DMAS_HAS_NAME(UART_NODE, tx),
+	     "Async UART PM requires RX and TX DMA channels");
+BUILD_ASSERT(DT_NODE_HAS_STATUS_OKAY(DT_DMAS_CTLR_BY_NAME(UART_NODE, rx)) &&
+	     DT_NODE_HAS_STATUS_OKAY(DT_DMAS_CTLR_BY_NAME(UART_NODE, tx)),
+	     "The UART DMA controllers must be enabled");
+#endif
 
 #define state_verify(dev, exp_state) do {\
 	enum pm_device_state power_state; \
@@ -125,7 +138,7 @@ static bool async_verify(const struct device *dev, bool suspend_during_tx)
 	atomic_clear(&events.rx_disabled);
 
 	err = uart_callback_set(dev, async_callback, &events);
-	if (err == -ENOTSUP) {
+	if (err == -ENOTSUP && !MCUX_ASYNC_DUT) {
 		return false;
 	}
 
@@ -141,6 +154,12 @@ static bool async_verify(const struct device *dev, bool suspend_during_tx)
 		memset(rxbuf, 0, sizeof(rxbuf));
 		err = uart_rx_enable(dev, rxbuf, sizeof(rxbuf), 1 * USEC_PER_MSEC);
 		zassert_equal(err, 0, "Unexpected err: %d", err);
+
+		if (MCUX_ASYNC_DUT && suspend_during_tx) {
+			err = pm_device_action_run(dev, PM_DEVICE_ACTION_SUSPEND);
+			zassert_equal(err, -EBUSY, "Active RX DMA did not veto device suspend");
+			state_verify(dev, PM_DEVICE_STATE_ACTIVE);
+		}
 	}
 
 	zassert_ok(uart_tx(dev, tx, len, 10 * USEC_PER_MSEC));

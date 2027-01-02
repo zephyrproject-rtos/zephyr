@@ -6,11 +6,12 @@
  */
 
 /*
- * With device runtime PM enabled, the caller owns the reference for polling
- * I/O. Acquire it with a successful pm_device_runtime_get() before calling
- * uart_poll_in() or uart_poll_out() and hold it for the entire session.
- * Release it with pm_device_runtime_put() once polling has ended and any
- * pending TX has finished on the wire.
+ * With device runtime PM enabled, uart_poll_out() acquires its own reference
+ * before accessing the UART and releases it after transmission completes.
+ *
+ * For polling RX, the caller must acquire a reference with a successful
+ * pm_device_runtime_get() before calling uart_poll_in(). Hold the reference
+ * for the entire RX session, then release it with pm_device_runtime_put().
  */
 
 #define DT_DRV_COMPAT nxp_lpuart
@@ -27,6 +28,7 @@
 #include <zephyr/kernel.h>
 #include <zephyr/pm/policy.h>
 #include <zephyr/pm/device.h>
+#include <zephyr/pm/device_runtime.h>
 #include <zephyr/drivers/pinctrl.h>
 #if LPUART_ASYNC_ENABLE
 #include <zephyr/drivers/dma.h>
@@ -52,6 +54,10 @@ LOG_MODULE_REGISTER(uart_mcux_lpuart, LOG_LEVEL_ERR);
 
 #if defined(FSL_FEATURE_LPUART_HAS_MCR) && FSL_FEATURE_LPUART_HAS_MCR
 #define LPUART_HAS_MCR 1
+#endif
+
+#if defined(CONFIG_PM) && defined(CONFIG_PM_DEVICE) && defined(CONFIG_PM_POLICY_DEVICE_CONSTRAINTS)
+#define LPUART_HAS_PM_DEVICE_CONSTRAINTS 1
 #endif
 
 #if LPUART_ASYNC_ENABLE && defined(CONFIG_UART_INTERRUPT_DRIVEN)
@@ -80,6 +86,9 @@ struct mcux_lpuart_config {
 	uint32_t baud_rate;
 	uint8_t flow_ctrl;
 	uint8_t parity;
+#ifdef LPUART_HAS_PM_DEVICE_CONSTRAINTS
+	bool pm_device_constraints;
+#endif
 	bool rs485_de_active_low;
 	bool loopback_en;
 	bool single_wire;
@@ -133,6 +142,9 @@ struct mcux_lpuart_async_data {
 	 * or the LPUART is reinitialized.
 	 */
 	uint32_t rx_errors;
+#ifdef CONFIG_PM_DEVICE
+	bool rx_active;
+#endif
 };
 #endif
 
@@ -152,8 +164,11 @@ struct mcux_lpuart_data {
 #endif
 #ifdef CONFIG_PM
 	bool pm_state_lock_on;
-	bool tx_poll_stream_on;
+	bool tx_drain_pending;
 	bool tx_int_stream_on;
+#ifdef CONFIG_PM_DEVICE
+	bool rx_irq_stream_on;
+#endif
 #endif /* CONFIG_PM */
 #ifdef CONFIG_PM_DEVICE
 	/* Interrupts enabled before suspend, restored on resume (the peripheral
@@ -198,15 +213,61 @@ static inline bool mcux_lpuart_pm_active(const struct device *dev)
 #endif
 }
 
+static inline bool mcux_lpuart_require_active(const struct device *dev)
+{
+	bool active = mcux_lpuart_pm_active(dev);
+
+	__ASSERT(active, "LPUART is not active");
+	return active;
+}
+
+static inline void mcux_lpuart_pm_constraints_get(const struct device *dev)
+{
+#ifdef LPUART_HAS_PM_DEVICE_CONSTRAINTS
+	const struct mcux_lpuart_config *config = dev->config;
+
+	if (config->pm_device_constraints) {
+		pm_policy_device_power_lock_get(dev);
+		return;
+	}
+#else
+	ARG_UNUSED(dev);
+#endif
+
 #ifdef CONFIG_PM
+	pm_policy_state_lock_get(PM_STATE_SUSPEND_TO_IDLE, PM_ALL_SUBSTATES);
+	pm_policy_state_lock_get(PM_STATE_STANDBY, PM_ALL_SUBSTATES);
+#endif
+}
+
+static inline void mcux_lpuart_pm_constraints_put(const struct device *dev)
+{
+#ifdef LPUART_HAS_PM_DEVICE_CONSTRAINTS
+	const struct mcux_lpuart_config *config = dev->config;
+
+	if (config->pm_device_constraints) {
+		pm_policy_device_power_lock_put(dev);
+		return;
+	}
+#else
+	ARG_UNUSED(dev);
+#endif
+
+#ifdef CONFIG_PM
+	pm_policy_state_lock_put(PM_STATE_SUSPEND_TO_IDLE, PM_ALL_SUBSTATES);
+	pm_policy_state_lock_put(PM_STATE_STANDBY, PM_ALL_SUBSTATES);
+#endif
+}
+
+#ifdef CONFIG_PM
+#if defined(CONFIG_UART_INTERRUPT_DRIVEN) || (defined(CONFIG_PM_DEVICE) && LPUART_ASYNC_ENABLE)
 static void mcux_lpuart_pm_policy_state_lock_get(const struct device *dev)
 {
 	struct mcux_lpuart_data *data = dev->data;
 
 	if (!data->pm_state_lock_on) {
 		data->pm_state_lock_on = true;
-		pm_policy_state_lock_get(PM_STATE_SUSPEND_TO_IDLE, PM_ALL_SUBSTATES);
-		pm_policy_state_lock_get(PM_STATE_STANDBY, PM_ALL_SUBSTATES);
+		mcux_lpuart_pm_constraints_get(dev);
 	}
 }
 
@@ -214,17 +275,44 @@ static void mcux_lpuart_pm_policy_state_lock_put(const struct device *dev)
 {
 	struct mcux_lpuart_data *data = dev->data;
 
+#ifdef CONFIG_PM_DEVICE
+	if (data->tx_drain_pending || data->tx_int_stream_on || data->rx_irq_stream_on) {
+		return;
+	}
+#if LPUART_ASYNC_ENABLE
+	if (data->async.rx_active || data->async.tx_dma_params.buf != NULL) {
+		return;
+	}
+#endif
+#endif
 	if (data->pm_state_lock_on) {
 		data->pm_state_lock_on = false;
-		pm_policy_state_lock_put(PM_STATE_SUSPEND_TO_IDLE, PM_ALL_SUBSTATES);
-		pm_policy_state_lock_put(PM_STATE_STANDBY, PM_ALL_SUBSTATES);
+		mcux_lpuart_pm_constraints_put(dev);
 	}
 }
+
+#ifdef CONFIG_PM_DEVICE
+static void mcux_lpuart_pm_tx_drain(const struct device *dev)
+{
+	struct mcux_lpuart_data *data = dev->data;
+	LPUART_Type *base = get_base(dev);
+
+	if ((base->STAT & LPUART_STAT_TC_MASK) == 0U) {
+		data->tx_drain_pending = true;
+		LPUART_EnableInterrupts(base, kLPUART_TransmissionCompleteInterruptEnable);
+	}
+}
+#endif
+#endif /* CONFIG_UART_INTERRUPT_DRIVEN || (CONFIG_PM_DEVICE && LPUART_ASYNC_ENABLE) */
 #endif /* CONFIG_PM */
 
 static int mcux_lpuart_poll_in(const struct device *dev, unsigned char *c)
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
+
+	if (!mcux_lpuart_pm_active(dev)) {
+		return -1;
+	}
 
 	uint32_t flags = LPUART_GetStatusFlags(get_base(dev));
 	int ret = -1;
@@ -243,9 +331,20 @@ static void mcux_lpuart_poll_out(const struct device *dev, unsigned char c)
 
 	const struct mcux_lpuart_config *config = dev->config;
 	unsigned int key;
-#ifdef CONFIG_PM
-	struct mcux_lpuart_data *data = dev->data;
-#endif
+	int ret = pm_device_runtime_get(dev);
+
+	if (ret < 0) {
+		LOG_ERR_PM_DEVICE_RUNTIME_GET(dev, ret);
+		return;
+	}
+
+	if (!mcux_lpuart_require_active(dev)) {
+		goto runtime_put;
+	}
+
+	/* Each polled write holds its own constraint until the transmission completes. */
+	mcux_lpuart_pm_constraints_get(dev);
+
 	/*
 	 * Wait for the transmitter with interrupts enabled, then lock interrupts
 	 * and check again, as another context may have written in between.
@@ -268,22 +367,6 @@ static void mcux_lpuart_poll_out(const struct device *dev, unsigned char c)
 		get_base(dev)->CTRL |= LPUART_CTRL_TXDIR(true);
 	}
 
-#ifdef CONFIG_PM
-	/*
-	 * We must keep the part from entering lower power mode until the
-	 * transmission completes or if single wire mode is enabled.
-	 * Set the power constraint, and enable the transmission complete interrupt
-	 * so we know when transmission is completed.
-	 */
-	if (!config->single_wire && !data->tx_poll_stream_on && !data->tx_int_stream_on) {
-		data->tx_poll_stream_on = true;
-		mcux_lpuart_pm_policy_state_lock_get(dev);
-		/* Enable TC interrupt */
-		LPUART_EnableInterrupts(get_base(dev),
-			kLPUART_TransmissionCompleteInterruptEnable);
-	}
-#endif /* CONFIG_PM */
-
 	LPUART_WriteByte(get_base(dev), c);
 
 	/* Switch Pin back to RX direction */
@@ -296,11 +379,28 @@ static void mcux_lpuart_poll_out(const struct device *dev, unsigned char c)
 	}
 
 	irq_unlock(key);
+
+	if (!config->single_wire) {
+		while ((get_base(dev)->STAT & LPUART_STAT_TC_MASK) == 0U) {
+		}
+	}
+
+	mcux_lpuart_pm_constraints_put(dev);
+
+runtime_put:
+	ret = pm_device_runtime_put(dev);
+	if (ret < 0) {
+		LOG_ERR_PM_DEVICE_RUNTIME_PUT(dev, ret);
+	}
 }
 
 static int mcux_lpuart_err_check(const struct device *dev)
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
+
+	if (!mcux_lpuart_pm_active(dev)) {
+		return -EACCES;
+	}
 
 	uint32_t flags = LPUART_GetStatusFlags(get_base(dev));
 	int err = 0;
@@ -345,6 +445,10 @@ static int mcux_lpuart_fifo_fill(const struct device *dev,
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
+	if (!mcux_lpuart_pm_active(dev)) {
+		return 0;
+	}
+
 	int num_tx = 0U;
 
 	while ((len - num_tx > 0) &&
@@ -360,6 +464,10 @@ static int mcux_lpuart_fifo_read(const struct device *dev, uint8_t *rx_data,
 				 const int len)
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
+
+	if (!mcux_lpuart_pm_active(dev)) {
+		return 0;
+	}
 
 	int num_rx = 0U;
 
@@ -377,6 +485,10 @@ static void mcux_lpuart_irq_tx_enable(const struct device *dev)
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
+	if (!mcux_lpuart_require_active(dev)) {
+		return;
+	}
+
 	uint32_t mask = kLPUART_TxDataRegEmptyInterruptEnable;
 #ifdef CONFIG_PM
 	struct mcux_lpuart_data *data = dev->data;
@@ -385,7 +497,7 @@ static void mcux_lpuart_irq_tx_enable(const struct device *dev)
 
 #ifdef CONFIG_PM
 	key = irq_lock();
-	data->tx_poll_stream_on = false;
+	data->tx_drain_pending = false;
 	data->tx_int_stream_on = true;
 	/* Transmission complete interrupt no longer required */
 	LPUART_DisableInterrupts(get_base(dev),
@@ -403,6 +515,10 @@ static void mcux_lpuart_irq_tx_disable(const struct device *dev)
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
+	if (!mcux_lpuart_pm_active(dev)) {
+		return;
+	}
+
 	uint32_t mask = kLPUART_TxDataRegEmptyInterruptEnable;
 #ifdef CONFIG_PM
 	struct mcux_lpuart_data *data = dev->data;
@@ -414,10 +530,9 @@ static void mcux_lpuart_irq_tx_disable(const struct device *dev)
 	LPUART_DisableInterrupts(get_base(dev), mask);
 #ifdef CONFIG_PM
 	data->tx_int_stream_on = false;
-	/*
-	 * If transmission IRQ is no longer enabled,
-	 * transmission is complete. Release pm constraint.
-	 */
+#ifdef CONFIG_PM_DEVICE
+	mcux_lpuart_pm_tx_drain(dev);
+#endif
 	mcux_lpuart_pm_policy_state_lock_put(dev);
 	irq_unlock(key);
 #endif
@@ -427,6 +542,11 @@ static int mcux_lpuart_irq_tx_complete(const struct device *dev)
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
+	if (!mcux_lpuart_pm_active(dev)) {
+		/* Suspension is possible only after the last character has left the wire. */
+		return 1;
+	}
+
 	uint32_t flags = LPUART_GetStatusFlags(get_base(dev));
 
 	return (flags & kLPUART_TransmissionCompleteFlag) != 0U;
@@ -435,6 +555,10 @@ static int mcux_lpuart_irq_tx_complete(const struct device *dev)
 static int mcux_lpuart_irq_tx_ready(const struct device *dev)
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
+
+	if (!mcux_lpuart_pm_active(dev)) {
+		return 0;
+	}
 
 	uint32_t mask = kLPUART_TxDataRegEmptyInterruptEnable;
 	uint32_t flags = LPUART_GetStatusFlags(get_base(dev));
@@ -447,23 +571,54 @@ static void mcux_lpuart_irq_rx_enable(const struct device *dev)
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
+	if (!mcux_lpuart_require_active(dev)) {
+		return;
+	}
+
 	uint32_t mask = kLPUART_RxDataRegFullInterruptEnable | kLPUART_RxOverrunInterruptEnable;
 
+#if defined(CONFIG_PM_DEVICE) && defined(CONFIG_PM)
+	struct mcux_lpuart_data *data = dev->data;
+	unsigned int key = irq_lock();
+
+	data->rx_irq_stream_on = true;
+	mcux_lpuart_pm_policy_state_lock_get(dev);
+#endif
 	LPUART_EnableInterrupts(get_base(dev), mask);
+#if defined(CONFIG_PM_DEVICE) && defined(CONFIG_PM)
+	irq_unlock(key);
+#endif
 }
 
 static void mcux_lpuart_irq_rx_disable(const struct device *dev)
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
+	if (!mcux_lpuart_pm_active(dev)) {
+		return;
+	}
+
 	uint32_t mask = kLPUART_RxDataRegFullInterruptEnable | kLPUART_RxOverrunInterruptEnable;
 
+#if defined(CONFIG_PM_DEVICE) && defined(CONFIG_PM)
+	struct mcux_lpuart_data *data = dev->data;
+	unsigned int key = irq_lock();
+#endif
 	LPUART_DisableInterrupts(get_base(dev), mask);
+#if defined(CONFIG_PM_DEVICE) && defined(CONFIG_PM)
+	data->rx_irq_stream_on = false;
+	mcux_lpuart_pm_policy_state_lock_put(dev);
+	irq_unlock(key);
+#endif
 }
 
 static int mcux_lpuart_irq_rx_full(const struct device *dev)
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
+
+	if (!mcux_lpuart_pm_active(dev)) {
+		return 0;
+	}
 
 	uint32_t flags = LPUART_GetStatusFlags(get_base(dev));
 
@@ -482,6 +637,10 @@ static void mcux_lpuart_irq_err_enable(const struct device *dev)
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
+	if (!mcux_lpuart_require_active(dev)) {
+		return;
+	}
+
 	uint32_t mask = kLPUART_NoiseErrorInterruptEnable |
 			kLPUART_FramingErrorInterruptEnable |
 			kLPUART_ParityErrorInterruptEnable;
@@ -493,6 +652,10 @@ static void mcux_lpuart_irq_err_disable(const struct device *dev)
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
+	if (!mcux_lpuart_require_active(dev)) {
+		return;
+	}
+
 	uint32_t mask = kLPUART_NoiseErrorInterruptEnable |
 			kLPUART_FramingErrorInterruptEnable |
 			kLPUART_ParityErrorInterruptEnable;
@@ -503,6 +666,10 @@ static void mcux_lpuart_irq_err_disable(const struct device *dev)
 static int mcux_lpuart_irq_is_pending(const struct device *dev)
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
+
+	if (!mcux_lpuart_pm_active(dev)) {
+		return 0;
+	}
 
 	return (mcux_lpuart_irq_tx_ready(dev)
 		|| mcux_lpuart_irq_rx_pending(dev));
@@ -570,6 +737,9 @@ static void async_evt_tx_done(struct device *dev)
 	data->async.tx_dma_params.buf = NULL;
 	data->async.tx_dma_params.buf_len = 0U;
 
+#if defined(CONFIG_PM_DEVICE) && defined(CONFIG_PM)
+	mcux_lpuart_pm_policy_state_lock_put(dev);
+#endif
 	async_user_callback(dev, &event);
 }
 
@@ -711,6 +881,10 @@ static int mcux_lpuart_rx_disable(const struct device *dev)
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
+	if (!mcux_lpuart_pm_active(dev)) {
+		return -EFAULT;
+	}
+
 	LOG_INF("Disabling UART RX DMA");
 	const struct mcux_lpuart_config *config = dev->config;
 	struct mcux_lpuart_data *data = (struct mcux_lpuart_data *)dev->data;
@@ -753,6 +927,14 @@ static int mcux_lpuart_rx_disable(const struct device *dev)
 	if (ret != 0) {
 		LOG_ERR("Error stopping rx DMA. Reason: %x", ret);
 	}
+#ifdef CONFIG_PM_DEVICE
+	if (ret == 0) {
+		data->async.rx_active = false;
+#ifdef CONFIG_PM
+		mcux_lpuart_pm_policy_state_lock_put(dev);
+#endif
+	}
+#endif
 	LOG_DBG("RX: Disabled");
 	struct uart_event disabled_event = {
 		.type = UART_RX_DISABLED
@@ -800,6 +982,7 @@ static int configure_and_start_rx_dma(
 		LOG_ERR("Failed to start DMA(Rx) Ch %d(%d)",
 			config->rx_dma_config.dma_channel,
 			ret);
+		return ret;
 	}
 	LPUART_EnableRxDMA(lpuart, true);
 	return ret;
@@ -947,12 +1130,16 @@ static void dma_callback(const struct device *dma_dev, void *callback_arg, uint3
 	}
 }
 
-static int mcux_lpuart_configure_async(const struct device *dev);
+static void mcux_lpuart_configure_async(const struct device *dev);
 
 static int mcux_lpuart_callback_set(const struct device *dev, uart_callback_t callback,
 				    void *user_data)
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
+
+	if (!mcux_lpuart_pm_active(dev)) {
+		return -EACCES;
+	}
 
 	struct mcux_lpuart_data *data = dev->data;
 
@@ -972,13 +1159,18 @@ static int mcux_lpuart_callback_set(const struct device *dev, uart_callback_t ca
 	data->api_type = LPUART_ASYNC;
 #endif
 
-	return mcux_lpuart_configure_async(dev);
+	mcux_lpuart_configure_async(dev);
+	return 0;
 }
 
 static int mcux_lpuart_tx(const struct device *dev, const uint8_t *buf, size_t len,
 			  int32_t timeout_us)
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
+
+	if (!mcux_lpuart_pm_active(dev)) {
+		return -EACCES;
+	}
 
 	struct mcux_lpuart_data *data = dev->data;
 	const struct mcux_lpuart_config *config = dev->config;
@@ -1041,6 +1233,9 @@ static int mcux_lpuart_tx(const struct device *dev, const uint8_t *buf, size_t l
 
 	data->async.tx_dma_params.buf = buf;
 	data->async.tx_dma_params.buf_len = len;
+#if defined(CONFIG_PM_DEVICE) && defined(CONFIG_PM)
+	mcux_lpuart_pm_policy_state_lock_get(dev);
+#endif
 	LPUART_EnableTxDMA(lpuart, true);
 	if (timeout_us > 0 &&
 	    data->uart_config.flow_ctrl == UART_CFG_FLOW_CTRL_RTS_CTS) {
@@ -1054,6 +1249,10 @@ static int mcux_lpuart_tx(const struct device *dev, const uint8_t *buf, size_t l
 static int mcux_lpuart_tx_abort(const struct device *dev)
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
+
+	if (!mcux_lpuart_pm_active(dev)) {
+		return -EACCES;
+	}
 
 	struct mcux_lpuart_data *data = dev->data;
 	const struct mcux_lpuart_config *config = dev->config;
@@ -1094,6 +1293,10 @@ static int mcux_lpuart_tx_abort(const struct device *dev)
 
 		data->async.tx_dma_params.buf = NULL;
 		data->async.tx_dma_params.buf_len = 0U;
+#if defined(CONFIG_PM_DEVICE) && defined(CONFIG_PM)
+		mcux_lpuart_pm_tx_drain(dev);
+		mcux_lpuart_pm_policy_state_lock_put(dev);
+#endif
 		irq_unlock(key);
 		async_user_callback(dev, &tx_aborted_event);
 		return 0;
@@ -1107,6 +1310,10 @@ static int mcux_lpuart_rx_enable(const struct device *dev, uint8_t *buf, const s
 				 const int32_t timeout_us)
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
+
+	if (!mcux_lpuart_pm_active(dev)) {
+		return -EACCES;
+	}
 
 	LOG_DBG("Enabling UART RX DMA");
 	struct mcux_lpuart_data *data = dev->data;
@@ -1144,13 +1351,27 @@ static int mcux_lpuart_rx_enable(const struct device *dev, uint8_t *buf, const s
 	data->async.next_rx_buffer = NULL;
 	data->async.next_rx_buffer_len = 0U;
 
-	LPUART_EnableInterrupts(get_base(dev), kLPUART_IdleLineInterruptEnable |
-					      kLPUART_RxOverrunInterruptEnable |
-					      kLPUART_NoiseErrorInterruptEnable |
-					      kLPUART_FramingErrorInterruptEnable |
-					      kLPUART_ParityErrorInterruptEnable);
 	prepare_rx_dma_block_config(dev);
 	const int ret = configure_and_start_rx_dma(config, data, lpuart);
+
+	if (ret != 0) {
+		rx_dma_params->buf = NULL;
+		rx_dma_params->buf_len = 0U;
+		irq_unlock(key);
+		return ret;
+	}
+
+#ifdef CONFIG_PM_DEVICE
+	data->async.rx_active = true;
+#ifdef CONFIG_PM
+	mcux_lpuart_pm_policy_state_lock_get(dev);
+#endif
+#endif
+	LPUART_EnableInterrupts(lpuart, kLPUART_IdleLineInterruptEnable |
+				       kLPUART_RxOverrunInterruptEnable |
+				       kLPUART_NoiseErrorInterruptEnable |
+				       kLPUART_FramingErrorInterruptEnable |
+				       kLPUART_ParityErrorInterruptEnable);
 
 	/* Request the next buffer for when this buffer is full for continuous reception */
 	async_evt_rx_buf_request(dev);
@@ -1169,6 +1390,10 @@ static int mcux_lpuart_rx_enable(const struct device *dev, uint8_t *buf, const s
 static int mcux_lpuart_rx_buf_rsp(const struct device *dev, uint8_t *buf, size_t len)
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
+
+	if (!mcux_lpuart_pm_active(dev)) {
+		return -EACCES;
+	}
 
 	struct mcux_lpuart_data *data = dev->data;
 	const struct mcux_lpuart_config *config = dev->config;
@@ -1344,18 +1569,14 @@ static void mcux_lpuart_isr(const struct device *dev)
 	const struct mcux_lpuart_config *config = dev->config;
 #endif
 
-#if CONFIG_PM
-	if (status & kLPUART_TransmissionCompleteFlag) {
-
-		if (data->tx_poll_stream_on) {
-			/* Poll transmission complete. Allow system to sleep */
-			LPUART_DisableInterrupts(get_base(dev),
-				kLPUART_TransmissionCompleteInterruptEnable);
-			data->tx_poll_stream_on = false;
-			mcux_lpuart_pm_policy_state_lock_put(dev);
-		}
+#if defined(CONFIG_PM) && defined(CONFIG_PM_DEVICE)
+	if ((status & kLPUART_TransmissionCompleteFlag) != 0U && data->tx_drain_pending) {
+		LPUART_DisableInterrupts(get_base(dev),
+					 kLPUART_TransmissionCompleteInterruptEnable);
+		data->tx_drain_pending = false;
+		mcux_lpuart_pm_policy_state_lock_put(dev);
 	}
-#endif /* CONFIG_PM */
+#endif
 
 #if LPUART_ASYNC_ENABLE && defined(CONFIG_UART_INTERRUPT_DRIVEN)
 	if (data->api_type == LPUART_IRQ_DRIVEN) {
@@ -1428,6 +1649,8 @@ static int mcux_lpuart_configure_basic(const struct uart_config *cfg,
 {
 	int ret;
 
+	LPUART_GetDefaultConfig(uart_config);
+
 	/* Translate UART API enum to LPUART enum from HAL */
 	switch (cfg->parity) {
 	case UART_CFG_PARITY_NONE:
@@ -1482,8 +1705,8 @@ static int mcux_lpuart_configure_basic(const struct uart_config *cfg,
 	}
 
 	uart_config->baudRate_Bps = cfg->baudrate;
-	uart_config->enableRx = true;
-	/* Tx will be enabled manually after set tx-rts */
+	uart_config->enableRx = false;
+	/* Leave TX disabled until the driver has configured RS-485 RTS. */
 	uart_config->enableTx = false;
 
 	/* Count the idle character from the stop bit, so trailing 1 data bits of the
@@ -1497,21 +1720,9 @@ static int mcux_lpuart_configure_basic(const struct uart_config *cfg,
 }
 
 #if LPUART_ASYNC_ENABLE
-static int mcux_lpuart_configure_async(const struct device *dev)
+static void mcux_lpuart_configure_async(const struct device *dev)
 {
 	struct mcux_lpuart_data *data = dev->data;
-	lpuart_config_t uart_config;
-	int ret;
-
-	LPUART_GetDefaultConfig(&uart_config);
-
-	ret = mcux_lpuart_configure_basic(&data->uart_config, &uart_config);
-	if (ret == 0 && IS_ENABLED(LPUART_HAS_MODEM)) {
-		ret = mcux_lpuart_config_pinctrl(dev, data->uart_config.flow_ctrl);
-	}
-	if (ret) {
-		return ret;
-	}
 
 	data->async.next_rx_buffer = NULL;
 	data->async.next_rx_buffer_len = 0;
@@ -1519,11 +1730,6 @@ static int mcux_lpuart_configure_async(const struct device *dev)
 	k_timer_init(&data->async.rx_dma_params.timeout_timer, mcux_lpuart_async_rx_timeout, NULL);
 	k_work_init_delayable(&data->async.tx_dma_params.timeout_work,
 			      mcux_lpuart_async_tx_timeout);
-
-	/* Disable the UART Receiver until the async API provides a buffer to
-	 * receive into with rx_enable
-	 */
-	uart_config.enableRx = false;
 
 #if defined(FSL_FEATURE_LPUART_HAS_FIFO) && FSL_FEATURE_LPUART_HAS_FIFO
 	/* Clearing the fifo of any junk received before the async rx enable was called */
@@ -1535,17 +1741,16 @@ static int mcux_lpuart_configure_async(const struct device *dev)
 		LPUART_ReadByte(get_base(dev));
 	}
 #endif
-
-	return 0;
 }
 #endif
 
-static int mcux_lpuart_configure_init(const struct device *dev, const struct uart_config *cfg,
-				      bool enable)
+static int mcux_lpuart_configure_init(const struct device *dev,
+				      const lpuart_config_t *uart_config, uint8_t flow_ctrl)
 {
 	const struct mcux_lpuart_config *config = dev->config;
+#if LPUART_ASYNC_ENABLE
 	struct mcux_lpuart_data *data = dev->data;
-	lpuart_config_t uart_config;
+#endif
 	uint32_t clock_freq;
 	int ret;
 
@@ -1576,17 +1781,6 @@ static int mcux_lpuart_configure_init(const struct device *dev, const struct uar
 		}
 	}
 
-	LPUART_GetDefaultConfig(&uart_config);
-
-	ret = mcux_lpuart_configure_basic(cfg, &uart_config);
-	if (ret == 0 && enable && IS_ENABLED(LPUART_HAS_MODEM)) {
-		ret = mcux_lpuart_config_pinctrl(dev, cfg->flow_ctrl);
-	}
-	if (ret) {
-		return ret;
-	}
-
-	uart_config.enableRx = enable;
 	ret = clock_control_on(config->clock_dev, config->clock_subsys);
 	if (ret) {
 		return ret;
@@ -1599,7 +1793,7 @@ static int mcux_lpuart_configure_init(const struct device *dev, const struct uar
 		return -EINVAL;
 	}
 
-	status_t status = LPUART_Init(get_base(dev), &uart_config, clock_freq);
+	status_t status = LPUART_Init(get_base(dev), uart_config, clock_freq);
 
 	if (status != kStatus_Success) {
 		LOG_ERR("Unable to initialize LPUART (%d)", status);
@@ -1614,18 +1808,16 @@ static int mcux_lpuart_configure_init(const struct device *dev, const struct uar
 #endif
 
 #ifdef LPUART_HAS_MODEM
-	if (cfg->flow_ctrl == UART_CFG_FLOW_CTRL_RS485) {
+	if (flow_ctrl == UART_CFG_FLOW_CTRL_RS485) {
 		/* Set the LPUART into RS485 mode (tx driver enable using RTS) */
 		get_base(dev)->MODIR |= LPUART_MODIR_TXRTSE(true);
 		if (!config->rs485_de_active_low) {
 			get_base(dev)->MODIR |= LPUART_MODIR_TXRTSPOL(1);
 		}
 	}
+#else
+	ARG_UNUSED(flow_ctrl);
 #endif
-
-	if (enable) {
-		get_base(dev)->CTRL |= LPUART_CTRL_TE_MASK;
-	}
 
 	if (config->loopback_en) {
 		/* Set the LPUART into loopback mode */
@@ -1655,9 +1847,6 @@ static int mcux_lpuart_configure_init(const struct device *dev, const struct uar
 	}
 #endif
 
-	/* update internal uart_config */
-	data->uart_config = *cfg;
-
 	return 0;
 }
 
@@ -1676,6 +1865,25 @@ static int mcux_lpuart_configure(const struct device *dev,
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
+	struct mcux_lpuart_data *data = dev->data;
+	LPUART_Type *base;
+	lpuart_config_t uart_config;
+	bool change_pins;
+	uint32_t enable_mask, int_mask;
+	unsigned int key;
+	int ret;
+
+	if (!mcux_lpuart_pm_active(dev)) {
+		return -EACCES;
+	}
+
+	ret = mcux_lpuart_configure_basic(cfg, &uart_config);
+	if (ret != 0) {
+		return ret;
+	}
+
+	base = get_base(dev);
+
 	/* Wait for Transmission Complete Flag -- bounded. Under continuous
 	 * TX this flag may never set, and an unbounded wait parks the
 	 * calling thread for the full duration of the traffic (observed:
@@ -1691,23 +1899,52 @@ static int mcux_lpuart_configure(const struct device *dev,
 	 * intentional policy limit: fail fast with a retryable -EBUSY
 	 * rather than wait an arbitrary multiple of the frame time.
 	 */
-	if (!WAIT_FOR((get_base(dev)->STAT & LPUART_STAT_TC_MASK) != 0U,
+	if (!WAIT_FOR((base->STAT & LPUART_STAT_TC_MASK) != 0U,
 		      300U * USEC_PER_MSEC, k_busy_wait(100U))) {
 		return -EBUSY;
 	}
 
-	/* LPUART_Init() resets the LPUART, which disables its interrupts */
-	uint32_t int_mask = LPUART_GetEnabledInterrupts(get_base(dev));
-
-	/* Disable Transmitter and Receiver */
-	get_base(dev)->CTRL &= ~(LPUART_CTRL_TE_MASK | LPUART_CTRL_RE_MASK);
-
-	int ret = mcux_lpuart_configure_init(dev, cfg, true);
-	if (ret) {
-		return ret;
+	key = irq_lock();
+	if ((base->STAT & LPUART_STAT_TC_MASK) == 0U) {
+		irq_unlock(key);
+		return -EBUSY;
 	}
 
-	LPUART_EnableInterrupts(get_base(dev), int_mask);
+	int_mask = LPUART_GetEnabledInterrupts(base);
+	LPUART_DisableInterrupts(base, int_mask);
+	enable_mask = base->CTRL & (LPUART_CTRL_TE_MASK | LPUART_CTRL_RE_MASK);
+	base->CTRL &= ~(LPUART_CTRL_TE_MASK | LPUART_CTRL_RE_MASK);
+	irq_unlock(key);
+
+	/* A pin configuration error must not reset the running configuration. */
+	change_pins = IS_ENABLED(LPUART_HAS_MODEM) && cfg->flow_ctrl != data->uart_config.flow_ctrl;
+	if (change_pins) {
+		ret = mcux_lpuart_config_pinctrl(dev, cfg->flow_ctrl);
+	}
+	if (ret == 0) {
+		ret = mcux_lpuart_configure_init(dev, &uart_config, cfg->flow_ctrl);
+	}
+
+	if (ret == 0) {
+		enable_mask = LPUART_CTRL_TE_MASK | LPUART_CTRL_RE_MASK;
+		/* Cache the applied configuration for the next power-up. */
+		data->uart_config = *cfg;
+	} else if (change_pins) {
+		int pin_ret = mcux_lpuart_config_pinctrl(dev, data->uart_config.flow_ctrl);
+
+		if (pin_ret != 0) {
+			LOG_ERR("Unable to restore LPUART pins (%d)", pin_ret);
+		}
+	}
+
+	key = irq_lock();
+	base->CTRL |= enable_mask;
+	LPUART_EnableInterrupts(base, int_mask);
+	irq_unlock(key);
+
+	if (ret != 0) {
+		return ret;
+	}
 
 	/* wait for hardware init */
 	k_sleep(K_MSEC(1));
@@ -1762,6 +1999,10 @@ static int mcux_lpuart_line_ctrl_set(const struct device *dev,
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
+	if (!mcux_lpuart_pm_active(dev)) {
+		return -EACCES;
+	}
+
 	int ret = 0;
 
 	switch (ctrl) {
@@ -1785,6 +2026,10 @@ static int mcux_lpuart_line_ctrl_get(const struct device *dev,
 	uint32_t ctrl, uint32_t *val)
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
+
+	if (!mcux_lpuart_pm_active(dev)) {
+		return -EACCES;
+	}
 
 	int ret = 0;
 
@@ -1868,7 +2113,7 @@ static int mcux_lpuart_pm_suspend(const struct device *dev)
 		return -EBUSY;
 	}
 #if LPUART_ASYNC_ENABLE
-	if (data->async.rx_dma_params.buf != NULL || data->async.tx_dma_params.buf != NULL ||
+	if (data->async.rx_active || data->async.tx_dma_params.buf != NULL ||
 	    (base->BAUD & LPUART_BAUD_RDMAE_MASK) != 0U) {
 		irq_unlock(key);
 		return -EBUSY;
@@ -1925,7 +2170,12 @@ static int mcux_lpuart_pm_turn_on(const struct device *dev)
 	const struct mcux_lpuart_config *config = dev->config;
 #endif
 	struct mcux_lpuart_data *data = dev->data;
-	int ret = mcux_lpuart_configure_init(dev, &data->uart_config, false);
+	lpuart_config_t uart_config;
+	int ret = mcux_lpuart_configure_basic(&data->uart_config, &uart_config);
+
+	if (ret == 0) {
+		ret = mcux_lpuart_configure_init(dev, &uart_config, data->uart_config.flow_ctrl);
+	}
 
 #if defined(CONFIG_PM_DEVICE) && defined(CONFIG_UART_LINE_CTRL)
 	if (ret == 0 && data->pm_restore_lines) {
@@ -2053,7 +2303,7 @@ static int mcux_lpuart_init(const struct device *dev)
 
 #ifdef CONFIG_PM
 	data->pm_state_lock_on = false;
-	data->tx_poll_stream_on = false;
+	data->tx_drain_pending = false;
 	data->tx_int_stream_on = false;
 #endif
 
@@ -2217,6 +2467,13 @@ static DEVICE_API(uart, mcux_lpuart_driver_api) = {
 				? UART_CFG_FLOW_CTRL_RS485   \
 				: UART_CFG_FLOW_CTRL_NONE
 
+#ifdef LPUART_HAS_PM_DEVICE_CONSTRAINTS
+#define LPUART_PM_DEVICE_CONSTRAINTS_INIT(n) \
+	.pm_device_constraints = DT_INST_NODE_HAS_PROP(n, zephyr_disabling_power_states),
+#else
+#define LPUART_PM_DEVICE_CONSTRAINTS_INIT(n)
+#endif
+
 #define LPUART_MCUX_DECLARE_CFG(n)                                      \
 static const struct mcux_lpuart_config mcux_lpuart_##n##_config = {     \
 	DEVICE_MMIO_ROM_INIT(DT_DRV_INST(n)),                                 \
@@ -2230,6 +2487,7 @@ static const struct mcux_lpuart_config mcux_lpuart_##n##_config = {     \
 	.baud_rate = DT_INST_PROP(n, current_speed),                          \
 	.flow_ctrl = FLOW_CONTROL(n),                                         \
 	.parity = DT_INST_ENUM_IDX(n, parity),                                \
+	LPUART_PM_DEVICE_CONSTRAINTS_INIT(n)                                  \
 	.rs485_de_active_low = DT_INST_PROP(n, nxp_rs485_de_active_low),      \
 	.loopback_en = DT_INST_PROP(n, nxp_loopback),                         \
 	.single_wire = DT_INST_PROP(n, single_wire),	                      \
