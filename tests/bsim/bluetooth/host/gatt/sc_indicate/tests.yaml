@@ -22,5 +22,6 @@ tests:
       fixture: bsim_multi_test
       bsim_exe_name: tests_bsim_bluetooth_host_gatt_sc_indicate_overlay-privacy_conf
       tests_scripts:
+        - test_scripts/delayed_store_privacy.sh
         - test_scripts/sc_indicate_privacy.sh
         - test_scripts/sc_indicate_reboot_privacy.sh

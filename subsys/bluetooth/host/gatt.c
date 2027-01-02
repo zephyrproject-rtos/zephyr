@@ -1875,7 +1875,11 @@ static void gatt_delayed_store_enqueue(uint8_t id, const bt_addr_le_t *peer_addr
 	if (bonded) {
 		if (el == NULL) {
 			el = gatt_delayed_store_alloc(id, peer_addr);
-			__ASSERT(el != NULL, "Can't save CF / CCC to flash");
+			if (el == NULL) {
+				LOG_ERR("Unable to store CF / CCC of %s: no entry left",
+					bt_addr_le_str(peer_addr));
+				return;
+			}
 		}
 
 		atomic_set_bit(el->flags, flag);
@@ -1920,6 +1924,11 @@ static void gatt_store_ccc_cf(uint8_t id, const bt_addr_le_t *peer_addr)
 		if (el && atomic_get(el->flags) == 0) {
 			gatt_delayed_store_free(el);
 		}
+	} else {
+		/* The bond was deleted, or moved to the identity address of the peer and
+		 * bt_gatt_identity_resolved() stored the values under that address
+		 */
+		gatt_delayed_store_free(el);
 	}
 }
 
