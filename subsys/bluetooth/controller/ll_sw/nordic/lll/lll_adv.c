@@ -819,7 +819,7 @@ static inline int isr_rx_pdu(struct lll_adv *lll,
 	    (pdu_rx->len == sizeof(struct pdu_adv_scan_req)) &&
 	    (tgt_addr == NULL) &&
 	    lll_adv_scan_req_check(lll, pdu_rx, tx_addr, addr, rx_addr,
-				   tgt_addr, devmatch_ok, &rl_idx)) {
+				   tgt_addr, devmatch_ok, rl_idx)) {
 		radio_isr_set(isr_tx_done, lll);
 		radio_switch_complete_and_disable();
 		radio_pkt_tx_set(lll_adv_scan_rsp_curr_get(lll));
