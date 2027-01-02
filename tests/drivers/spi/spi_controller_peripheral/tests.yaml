@@ -44,6 +44,8 @@ tests:
     integration_platforms:
       - nrf52840dk/nrf52840
     platform_allow:
+      - lp_am13e230
+      - lp_mspm33c321a
       - sam_e54_xpro
       - pic32cz_ca80_cult
       - pic32cm_sg00_cpro
@@ -61,6 +63,8 @@ tests:
     integration_platforms:
       - nrf52840dk/nrf52840
     platform_allow:
+      - lp_am13e230
+      - lp_mspm33c321a
       - sam_e54_xpro
       - pic32cz_ca80_cult
       - pic32cm_sg00_cpro
@@ -78,6 +82,8 @@ tests:
     integration_platforms:
       - nrf52840dk/nrf52840
     platform_allow:
+      - lp_am13e230
+      - lp_mspm33c321a
       - sam_e54_xpro
       - pic32cz_ca80_cult
       - pic32cm_sg00_cpro
@@ -95,6 +101,8 @@ tests:
     integration_platforms:
       - nrf52840dk/nrf52840
     platform_allow:
+      - lp_am13e230
+      - lp_mspm33c321a
       - sam_e54_xpro
       - pic32cz_ca80_cult
       - pic32cm_sg00_cpro
