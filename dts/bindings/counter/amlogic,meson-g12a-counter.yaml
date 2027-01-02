@@ -1,0 +1,20 @@
+# Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+description: Amlogic Meson G12A/G12B periodic down-counter
+
+compatible: "amlogic,meson-g12a-counter"
+
+include: base.yaml
+
+properties:
+  reg:
+    required: true
+    min: 0
+    max: 3
+    min-len: 1
+    max-len: 1
+    description: Counter index within the parent timer bank.
+
+  interrupts:
+    required: true

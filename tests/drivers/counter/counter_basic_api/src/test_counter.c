@@ -69,6 +69,9 @@ static const struct device *const devices[] = {
 	/* NOTE: there is no trailing comma, as the DEVS_FOR_DT_COMPAT
 	 * handles it.
 	 */
+#ifdef CONFIG_COUNTER_MESON
+	DEVS_FOR_DT_COMPAT(amlogic_meson_g12a_counter)
+#endif
 	DEVS_FOR_DT_COMPAT(arm_cmsdk_timer)
 	DEVS_FOR_DT_COMPAT(arm_cmsdk_dtimer)
 	DEVS_FOR_DT_COMPAT(microchip_tc_g2_counter)
@@ -470,6 +473,18 @@ static void test_set_top_value_without_alarm_instance(const struct device *dev)
 	zassert_true(counter_get_top_value(dev) == top_cfg.ticks,
 			"%s: new top value not in use.",
 			dev->name);
+
+	if (!counter_is_counting_up(dev) && (top_cfg.ticks > 1U)) {
+		err = counter_stop(dev);
+		if (err == -ENOTSUP) {
+			return;
+		}
+		zassert_ok(err);
+		top_cfg.ticks /= 2U;
+		zassert_ok(counter_set_top_value(dev, &top_cfg));
+		zassert_ok(counter_get_value(dev, &cnt));
+		zassert_equal(cnt, top_cfg.ticks, "%s: stopped counter did not reload", dev->name);
+	}
 }
 
 ZTEST_USER(counter_no_callback, test_set_top_value_without_alarm)
