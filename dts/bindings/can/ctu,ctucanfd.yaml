@@ -1,0 +1,12 @@
+# Copyright (c) 2026 Paul Wedeck
+# SPDX-License-Identifier: Apache-2.0
+
+description: CTU CAN FD controller
+
+compatible: "ctu,ctucanfd"
+
+include: [can-fd-controller.yaml, pcie-device.yaml]
+
+properties:
+  interrupts:
+    required: true

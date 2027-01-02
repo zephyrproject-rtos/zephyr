@@ -1,0 +1,18 @@
+# SPDX-FileCopyrightText: Copyright Paul Wedeck
+# SPDX-License-Identifier: Apache-2.0
+
+config CAN_CTUCANFD_PCI
+	bool "CTU CAN FD PCI driver"
+	default y
+	depends on DT_HAS_CTU_CTUCANFD_ENABLED
+	select PCIE
+	help
+	  Enable support for the CTU CANFD controller.
+
+config CAN_CTUCANFD_PCI_MAX_FILTERS
+	int "Maximum number of concurrent active filters"
+	default 16
+	range 1 32
+	help
+	  Maximum number of filters registered with this device.
+	  As hardware supports a maximum of three filters, filtering is done in software.
