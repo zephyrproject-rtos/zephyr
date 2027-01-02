@@ -41,11 +41,10 @@ static void dl_callback(uint8_t port, uint8_t flags, int16_t rssi, int8_t snr, u
 	}
 
 	if (flags & LORAWAN_DATA_PENDING) {
-		/* The network server has more downlinks queued.  An application
-		 * that wants to drain them promptly can schedule another uplink
-		 * (e.g. an empty one on any port) here.
+		/* An application can schedule an uplink here to acknowledge a
+		 * confirmed downlink or open receive windows for queued downlinks.
 		 */
-		LOG_INF("Network reports more data pending (FPending set)");
+		LOG_INF("Downlink indicates an uplink is needed");
 	}
 
 	if (hex_data) {

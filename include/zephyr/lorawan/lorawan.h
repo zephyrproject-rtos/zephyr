@@ -107,7 +107,7 @@ enum lorawan_message_type {
  * @brief  LoRaWAN downlink flags.
  */
 enum lorawan_dl_flags {
-	/** The network server has more downlink data queued */
+	/** The server has more downlink data queued or the downlink needs an uplink ACK */
 	LORAWAN_DATA_PENDING = BIT(0),
 	/** The network time was updated from the network server */
 	LORAWAN_TIME_UPDATED = BIT(1),
@@ -179,7 +179,7 @@ struct lorawan_downlink_cb {
 	/**
 	 * @brief Port to handle messages for.
 	 *
-	 * - Port 0: TX packet acknowledgements
+	 * - Port 0: Payload-less downlink notifications, including TX acknowledgements
 	 * - Ports 1-255: Standard downlink port
 	 * - LW_RECV_PORT_ANY: All downlinks
 	 */
@@ -194,8 +194,8 @@ struct lorawan_downlink_cb {
 	 * @param flags Downlink data flags (see @ref lorawan_dl_flags)
 	 * @param rssi Received signal strength in dBm
 	 * @param snr Signal to Noise ratio in dBm
-	 * @param len Length of data received, will be 0 for ACKs
-	 * @param data Data received, will be NULL for ACKs
+	 * @param len Length of data received, or 0 for a payload-less notification
+	 * @param data Data received, or NULL for a payload-less notification
 	 */
 	void (*cb)(uint8_t port, uint8_t flags, int16_t rssi, int8_t snr, uint8_t len,
 		   const uint8_t *data);

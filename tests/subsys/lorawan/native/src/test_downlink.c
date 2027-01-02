@@ -261,7 +261,7 @@ ZTEST(lorawan_native_downlink, test_acknowledge_confirmed_downlink)
 
 	zassert_ok(
 		lorawan_send(APP_PORT, app_payload, sizeof(app_payload), LORAWAN_MSG_UNCONFIRMED));
-	assert_application_downlink_received(0U);
+	assert_application_downlink_received(LORAWAN_DATA_PENDING);
 
 	/* A confirmed server downlink must set ACK on the next uplink. */
 	network_server_prepare_uplink_ack(APP_PORT, app_payload, sizeof(app_payload));
@@ -283,7 +283,7 @@ ZTEST(lorawan_native_downlink, test_acknowledge_confirmed_downlink_after_retry)
 	zassert_equal(
 		lorawan_send(APP_PORT, app_payload, sizeof(app_payload), LORAWAN_MSG_CONFIRMED),
 		-ETIMEDOUT);
-	assert_application_downlink_received(0U);
+	assert_application_downlink_received(LORAWAN_DATA_PENDING);
 	zassert_equal(fake_lora_send_async_fake.call_count, 2U);
 	zassert_equal(fake_lora_recv_fake.call_count, 3U);
 
@@ -401,6 +401,22 @@ ZTEST(lorawan_native_downlink, test_data_pending_without_payload)
 	register_callback(1, APP_PORT);
 
 	/* FPending without payload is reported on port 0 */
+	send_with_downlink(&downlink);
+	wait_records(1U);
+	assert_record(0U, 0U, 0U, LORAWAN_DATA_PENDING, NULL, 0U);
+}
+
+ZTEST(lorawan_native_downlink, test_confirmed_downlink_without_payload)
+{
+	const struct network_server_downlink downlink = {
+		.rx_window = 1U,
+		.confirmed = true,
+	};
+
+	prepare_recorder_test();
+	register_callback(0, 0U);
+	register_callback(1, APP_PORT);
+
 	send_with_downlink(&downlink);
 	wait_records(1U);
 	assert_record(0U, 0U, 0U, LORAWAN_DATA_PENDING, NULL, 0U);
