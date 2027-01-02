@@ -15,10 +15,10 @@ increasing (and overflowing at the 8-bit range) values and then reads it back
 to check if the write was successful. The starting value is also increased
 in consecutive runs of the sample.
 
-The sample have two config overlays.
-The :zephyr_file:`samples/drivers/spi_flash_at45/overlay-pm.conf` enables the
+The sample has two extra configuration files.
+The :zephyr_file:`samples/drivers/spi_flash_at45/pm.conf` enables the
 device power management API which allows set device into a low power state.
-The :zephyr_file:`samples/drivers/spi_flash_at45/overlay-page_layout.conf`
+The :zephyr_file:`samples/drivers/spi_flash_at45/page_layout.conf`
 enables the flash page layout API which allow show the flash information.
 
 In the default configuration, the AT45 flash driver is configured to use
@@ -52,7 +52,7 @@ To build and flash with device power management enabled:
 .. zephyr-app-commands::
    :zephyr-app: samples/drivers/spi_flash_at45
    :board: nrf9160dk/nrf9160
-   :gen-args: -DEXTRA_CONF_FILE=overlay-pm.conf
+   :gen-args: -DEXTRA_CONF_FILE=pm.conf
    :goals: build flash
    :compact:
 
@@ -61,7 +61,7 @@ To build and flash with flash page layout enabled:
 .. zephyr-app-commands::
    :zephyr-app: samples/drivers/spi_flash_at45
    :board: nrf9160dk/nrf9160
-   :gen-args: -DEXTRA_CONF_FILE=overlay-page_layout.conf
+   :gen-args: -DEXTRA_CONF_FILE=page_layout.conf
    :goals: build flash
    :compact:
 
@@ -71,7 +71,7 @@ layout enabled:
 .. zephyr-app-commands::
    :zephyr-app: samples/drivers/spi_flash_at45
    :board: nrf9160dk/nrf9160
-   :gen-args: -DEXTRA_CONF_FILE="overlay-pm.conf overlay-page_layout.conf"
+   :gen-args: -DEXTRA_CONF_FILE="pm.conf page_layout.conf"
    :goals: build flash
    :compact:
 

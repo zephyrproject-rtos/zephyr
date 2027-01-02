@@ -19,6 +19,6 @@ tests:
       - gnss
       - rtk
     filter: dt_chosen_enabled("zephyr,rtk-serial") and dt_alias_exists("gnss")
-    extra_args: EXTRA_CONF_FILE=overlay-rtk.conf
+    extra_args: EXTRA_CONF_FILE=rtk.conf
     integration_platforms:
       - vmu_rt1170/mimxrt1176/cm7
