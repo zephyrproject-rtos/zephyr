@@ -1495,7 +1495,7 @@ static DEVICE_API(uart, uart_ameba_api) = {
 				.flow_ctrl = UART_CFG_FLOW_CTRL_NONE},                             \
 		UART_DMA_CHANNEL(n, rx) UART_DMA_CHANNEL(n, tx)};                                  \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(n, &uart_ameba_init, NULL, &uart_ameba_data_##n,                     \
+	DEVICE_DT_INST_DEFINE(n, uart_ameba_init, NULL, &uart_ameba_data_##n,                      \
 			      &uart_ameba_config##n, PRE_KERNEL_1, CONFIG_SERIAL_INIT_PRIORITY,    \
 			      &uart_ameba_api);                                                    \
                                                                                                    \

@@ -1175,7 +1175,7 @@ static int uart_npcm_pm_action(const struct device *dev, enum pm_device_action a
 #define NPCM_UART_PM_INST(inst) COND_CODE_1(CONFIG_PM_DEVICE, (PM_DEVICE_DT_INST_GET(inst)), (NULL))
 
 #define NPCM_UART_DEVICE_INIT(inst)                                                                \
-	DEVICE_DT_INST_DEFINE(inst, &uart_npcm_init, NPCM_UART_PM_INST(inst),                      \
+	DEVICE_DT_INST_DEFINE(inst, uart_npcm_init, NPCM_UART_PM_INST(inst),                       \
 			      &uart_npcm_data_##inst, &uart_npcm_cfg_##inst, PRE_KERNEL_1,         \
 			      CONFIG_SERIAL_INIT_PRIORITY, &uart_npcm_driver_api)
 
