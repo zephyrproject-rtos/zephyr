@@ -39,6 +39,8 @@ LOG_MODULE_REGISTER(net_sock, CONFIG_NET_SOCKETS_LOG_LEVEL);
 #define SET_ERRNO(x) \
 	{ int _err = x; if (_err < 0) { errno = -_err; return -1; } }
 
+struct k_spinlock zsock_flag_lock;
+
 #define VTABLE_CALL(fn, sock, ...)			     \
 	({						     \
 		const struct socket_op_vtable *vtable;	     \
@@ -73,6 +75,19 @@ const struct socket_op_vtable sock_fd_op_vtable;
  * the queue and to set the lock of the socket, never while waiting.
  */
 static K_MUTEX_DEFINE(zsock_no_fd_lock);
+
+static void zsock_set_error(struct net_context *ctx, int err, bool wake)
+{
+	k_spinlock_key_t key = k_spin_lock(&zsock_flag_lock);
+
+	ctx->sock_error = err;
+	sock_set_flag_locked(ctx, SOCK_ERROR, SOCK_ERROR);
+	if (wake) {
+		sock_set_flag_locked(ctx, SOCK_ERROR_WAKE, SOCK_ERROR_WAKE);
+	}
+
+	k_spin_unlock(&zsock_flag_lock, key);
+}
 
 static struct k_mutex *zsock_recv_lock_get(struct net_context *ctx)
 {
@@ -181,7 +196,7 @@ static void zsock_flush_recv_q(struct net_context *ctx)
 	k_fifo_cancel_wait(&ctx->recv_q);
 
 	/* Wake reader if it was sleeping */
-	(void)k_condvar_signal(&ctx->cond.recv);
+	(void)k_condvar_broadcast(&ctx->cond.recv);
 }
 
 /* Release a connection that accept() has not returned */
@@ -345,7 +360,7 @@ int zsock_close_ctx(struct net_context *ctx)
 		(void)net_context_recv(ctx, NULL, K_NO_WAIT, NULL);
 	}
 
-	sock_set_error(ctx, EINTR);
+	zsock_set_error(ctx, EINTR, false);
 
 	if (net_context_get_state(ctx) != NET_CONTEXT_LISTENING) {
 		/* A receive callback that is already on its way drops its
@@ -486,6 +501,10 @@ static void zsock_received_cb(struct net_context *ctx,
 {
 	struct k_mutex *lock;
 
+	if (pkt == NULL && status >= 0 && net_context_get_type(ctx) != SOCK_STREAM) {
+		return;
+	}
+
 	lock = zsock_recv_lock(ctx);
 
 	if (!net_context_is_used(ctx) || (pkt != NULL && sock_is_eof(ctx))) {
@@ -505,7 +524,15 @@ static void zsock_received_cb(struct net_context *ctx,
 		user_data);
 
 	if (status < 0) {
-		sock_set_error(ctx, -status);
+		zsock_set_error(ctx, -status,
+				pkt == NULL && net_context_get_type(ctx) != SOCK_STREAM);
+	}
+
+	if (pkt == NULL && net_context_get_type(ctx) != SOCK_STREAM) {
+		k_fifo_cancel_wait(&ctx->recv_q);
+		(void)k_condvar_broadcast(&ctx->cond.recv);
+		(void)k_mutex_unlock(lock);
+		return;
 	}
 
 	/* if pkt is NULL, EOF */
@@ -610,7 +637,7 @@ static inline int z_vrfy_zsock_bind(int sock, const struct sockaddr *addr,
 static void zsock_connected_cb(struct net_context *ctx, int status, void *user_data)
 {
 	if (status < 0) {
-		sock_set_error(ctx, -status);
+		zsock_set_error(ctx, -status, false);
 	}
 }
 
@@ -1585,14 +1612,33 @@ static inline ssize_t zsock_recv_dgram(struct net_context *ctx,
 	if ((flags & ZSOCK_MSG_DONTWAIT) || sock_is_nonblock(ctx)) {
 		timeout = K_NO_WAIT;
 	} else {
+		k_timepoint_t end;
 		int ret;
 
 		net_context_get_option(ctx, NET_OPT_RCVTIMEO, &timeout, NULL);
+		end = sys_timepoint_calc(timeout);
 
-		ret = zsock_wait_data(ctx, &timeout);
-		if (ret < 0) {
-			errno = -ret;
-			return -1;
+		while (k_fifo_is_empty(&ctx->recv_q)) {
+			if (sock_is_eof(ctx)) {
+				return 0;
+			}
+
+			if (sock_is_error(ctx)) {
+				errno = sock_get_error(ctx);
+				return -1;
+			}
+
+			ret = zsock_wait_data(ctx, &timeout);
+			if (ret < 0 && k_fifo_is_empty(&ctx->recv_q)) {
+				if (sock_is_eof(ctx) && ret != -EINTR) {
+					return 0;
+				}
+
+				errno = -ret;
+				return -1;
+			}
+
+			timeout = sys_timepoint_timeout(end);
 		}
 	}
 
@@ -2449,6 +2495,8 @@ static int zsock_poll_prepare_ctx(struct net_context *ctx,
 				  struct k_poll_event **pev,
 				  struct k_poll_event *pev_end)
 {
+	struct k_poll_event *in = NULL;
+
 	if (pfd->events & ZSOCK_POLLIN) {
 		if (*pev == pev_end) {
 			return -ENOMEM;
@@ -2458,6 +2506,8 @@ static int zsock_poll_prepare_ctx(struct net_context *ctx,
 		(*pev)->type = K_POLL_TYPE_FIFO_DATA_AVAILABLE;
 		(*pev)->mode = K_POLL_MODE_NOTIFY_ONLY;
 		(*pev)->state = K_POLL_STATE_NOT_READY;
+		(*pev)->tag = 0;
+		in = *pev;
 		(*pev)++;
 	}
 
@@ -2489,6 +2539,10 @@ static int zsock_poll_prepare_ctx(struct net_context *ctx,
 	 * immediately, so we tell poll() to short-circuit wait.
 	 */
 	if (sock_is_eof(ctx) || sock_is_error(ctx)) {
+		if (in != NULL && sock_is_error(ctx)) {
+			in->tag = ZSOCK_POLL_TAG_ERROR;
+		}
+
 		return -EALREADY;
 	}
 
@@ -2499,11 +2553,19 @@ static int zsock_poll_update_ctx(struct net_context *ctx,
 				 struct zsock_pollfd *pfd,
 				 struct k_poll_event **pev)
 {
-	ARG_UNUSED(ctx);
+	bool retry = false;
 
 	if (pfd->events & ZSOCK_POLLIN) {
-		if ((*pev)->state != K_POLL_STATE_NOT_READY || sock_is_eof(ctx)) {
+		if (((*pev)->state != K_POLL_STATE_NOT_READY &&
+		     (*pev)->state != K_POLL_STATE_CANCELLED) ||
+		    sock_is_eof(ctx)) {
 			pfd->revents |= ZSOCK_POLLIN;
+		} else if ((*pev)->tag == ZSOCK_POLL_TAG_ERROR) {
+			pfd->revents |= ZSOCK_POLLERR;
+		} else if ((*pev)->state == K_POLL_STATE_CANCELLED &&
+			   sock_get_flag(ctx, SOCK_ERROR_WAKE) != 0U && !sock_is_error(ctx)) {
+			(*pev)->state = K_POLL_STATE_NOT_READY;
+			retry = true;
 		}
 		(*pev)++;
 	}
@@ -2530,7 +2592,7 @@ static int zsock_poll_update_ctx(struct net_context *ctx,
 		pfd->revents |= ZSOCK_POLLHUP;
 	}
 
-	return 0;
+	return (retry && pfd->revents == 0) ? -EAGAIN : 0;
 }
 
 static inline int time_left(uint32_t start, uint32_t timeout)
@@ -2807,6 +2869,7 @@ static enum tcp_conn_option get_tcp_option(int optname)
 int zsock_getsockopt_ctx(struct net_context *ctx, int level, int optname,
 			 void *optval, socklen_t *optlen)
 {
+	k_spinlock_key_t key;
 	int ret;
 
 	switch (level) {
@@ -2818,7 +2881,16 @@ int zsock_getsockopt_ctx(struct net_context *ctx, int level, int optname,
 				return -1;
 			}
 
+			if (net_context_get_type(ctx) == SOCK_STREAM) {
+				*(int *)optval = sock_get_error(ctx);
+				return 0;
+			}
+
+			key = k_spin_lock(&zsock_flag_lock);
 			*(int *)optval = sock_get_error(ctx);
+			ctx->sock_error = 0;
+			sock_set_flag_locked(ctx, SOCK_ERROR, 0);
+			k_spin_unlock(&zsock_flag_lock, key);
 
 			return 0;
 		}
