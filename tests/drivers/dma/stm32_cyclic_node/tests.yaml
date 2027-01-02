@@ -1,0 +1,18 @@
+# Copyright (c) 2026 Mario Paja
+# SPDX-License-Identifier: Apache-2.0
+
+common:
+  depends_on: dma
+  tags:
+    - drivers
+    - dma
+  platform_allow:
+    - nucleo_h7s3l8
+    - stm32h7s78_dk
+    - nucleo_n657x0_q/stm32n657xx/sb
+    - stm32n6570_dk/stm32n657xx/sb
+tests:
+  drivers.dma.stm32_cyclic_node: {}
+  drivers.dma.stm32_cyclic_node.nocache:
+    extra_configs:
+      - CONFIG_NOCACHE_MEMORY=y
