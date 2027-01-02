@@ -147,7 +147,7 @@ static void axs5106l_work_handler(struct k_work *work)
 	 */
 	if (data->pressed || (config->int_gpio.port == NULL) ||
 	    (gpio_pin_get_dt(&config->int_gpio) > 0)) {
-		k_work_reschedule(&data->work, K_MSEC(CONFIG_INPUT_AXS5106L_PERIOD_MS));
+		input_work_reschedule(&data->work, K_MSEC(CONFIG_INPUT_AXS5106L_PERIOD_MS));
 	}
 }
 
@@ -158,7 +158,7 @@ static void axs5106l_isr_handler(const struct device *port, struct gpio_callback
 	ARG_UNUSED(port);
 	ARG_UNUSED(pins);
 
-	k_work_reschedule(&data->work, K_NO_WAIT);
+	input_work_reschedule(&data->work, K_NO_WAIT);
 }
 
 static int axs5106l_reset(const struct device *dev)
@@ -257,7 +257,7 @@ static int axs5106l_init(const struct device *dev)
 	 * also releases the interrupt line if it was asserted before the interrupt
 	 * was enabled, for example when the controller was reset by the display.
 	 */
-	k_work_reschedule(&data->work, K_MSEC(AXS5106L_RESET_DELAY_MS));
+	input_work_reschedule(&data->work, K_MSEC(AXS5106L_RESET_DELAY_MS));
 
 	return 0;
 }
