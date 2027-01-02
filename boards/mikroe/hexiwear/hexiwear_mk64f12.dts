@@ -25,6 +25,7 @@
 		blue-pwm-led = &blue_pwm_led;
 		magn0 = &fxos8700;
 		accel0 = &fxos8700;
+		heart-rate-sensor = &max30101;
 	};
 
 	chosen {
@@ -129,11 +130,11 @@
 	pinctrl-names = "default";
 	status = "okay";
 
-	max30101@57 {
+	max30101: max30101@57 {
 		compatible = "maxim,max30101";
 		reg = <0x57>;
 		acq-mode = "multi-led";
-		status = "disabled";
+		led-slot = <3 0 0 0>;
 	};
 };
 
