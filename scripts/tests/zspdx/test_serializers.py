@@ -7,7 +7,8 @@
 import pytest
 from conftest import DEPS_DOCUMENT
 from spdx_tools.spdx.validation.document_validator import validate_full_spdx_document
-from zspdx.model import ExternalReference, ExternalReferenceType
+from zspdx.model import ExternalReference, ExternalReferenceType, SBOMFile
+from zspdx.scanner import ScannerConfig, scan_sbom_graph
 
 CPE = "cpe:2.3:a:vendor:product:1.2.3:*:*:*:*:*:*:*"
 PURL = "pkg:github/vendor/product@1.2.3"
@@ -69,6 +70,25 @@ class TestSPDX2Serialization:
         package = next(p for p in documents[DEPS_DOCUMENT].packages if p.name == "other-deps")
         assert package.external_references == []
 
+    def test_multiline_copyright_text_wrapped(self, make_graph, module_component, spdx2_documents):
+        copyright_val = "Copyright 2026 Example A\nCopyright 2026 Example B"
+        comp = module_component("copy-pkg")
+        comp.copyright_text = copyright_val
+        graph = make_graph(comp)
+        graph.add_file(
+            SBOMFile(path="/src/a.c", relative_path="a.c", copyright_text=copyright_val),
+            comp,
+        )
+        _, documents = spdx2_documents(graph)
+        doc = documents[DEPS_DOCUMENT]
+        pkg = next(p for p in doc.packages if p.name == "copy-pkg")
+        spdx_file = next(fl for fl in doc.files if fl.name.endswith("a.c"))
+        assert "Copyright 2026 Example A" in str(pkg.copyright_text)
+        assert "Copyright 2026 Example B" in str(pkg.copyright_text)
+        assert "<text>" not in str(pkg.copyright_text)
+        assert "Copyright 2026 Example A" in str(spdx_file.copyright_text)
+        assert "<text>" not in str(spdx_file.copyright_text)
+
 
 class TestSPDX3Serialization:
     """Tests for the SPDX 3.x JSON-LD output, at every supported version."""
@@ -101,3 +121,50 @@ class TestSPDX3Serialization:
             if isinstance(o, spdx.software_Package) and o.name == "other-deps"
         )
         assert package.externalIdentifier == []
+
+    def test_copyright_text_has_no_spdx2_wrapper(
+        self, make_graph, module_component, spdx3_documents
+    ):
+        copyright_val = "Copyright 2026 Example A\nCopyright 2026 Example B"
+        comp = module_component("copy-pkg")
+        comp.copyright_text = copyright_val
+        graph = make_graph(comp)
+        graph.add_file(
+            SBOMFile(path="/src/a.c", relative_path="a.c", copyright_text=copyright_val),
+            comp,
+        )
+        spdx, documents = spdx3_documents(graph)
+        objs = documents[DEPS_DOCUMENT].objects
+        pkg = next(o for o in objs if isinstance(o, spdx.software_Package) and o.name == "copy-pkg")
+        file_elem = next(o for o in objs if isinstance(o, spdx.software_File) and o.name == "a.c")
+        assert pkg.software_copyrightText == copyright_val
+        assert file_elem.software_copyrightText == copyright_val
+        assert "<text>" not in pkg.software_copyrightText
+        assert "</text>" not in file_elem.software_copyrightText
+
+    def test_scanned_copyright_has_no_spdx2_wrapper(
+        self, tmp_path, monkeypatch, make_graph, module_component, spdx3_documents
+    ):
+        src = tmp_path / "a.c"
+        src.write_text("int x;\n", encoding="utf-8")
+        comp = module_component("scanned-pkg")
+        comp.base_dir = str(tmp_path)
+        graph = make_graph(comp)
+        graph.add_file(SBOMFile(path=str(src)), comp)
+
+        monkeypatch.setattr("zspdx.scanner.make_reuse_project", lambda *_args: None)
+        monkeypatch.setattr(
+            "zspdx.scanner.get_reuse_info",
+            lambda *_args: ([], ["Copyright 2026 Example A", "Copyright 2026 Example B"]),
+        )
+        scan_sbom_graph(ScannerConfig(), graph)
+
+        spdx, documents = spdx3_documents(graph)
+        file_elem = next(
+            o
+            for o in documents[DEPS_DOCUMENT].objects
+            if isinstance(o, spdx.software_File) and o.name == "a.c"
+        )
+        assert file_elem.software_copyrightText == (
+            "Copyright 2026 Example A\nCopyright 2026 Example B"
+        )

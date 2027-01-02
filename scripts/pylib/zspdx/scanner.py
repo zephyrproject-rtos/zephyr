@@ -245,7 +245,7 @@ def scan_sbom_graph(cfg, sbom_graph):
                 )
 
             if copyrights:
-                f.copyright_text = "<text>\n" + "\n".join(copyrights) + "\n</text>"
+                f.copyright_text = "\n".join(copyrights)
 
             # check if any custom license IDs should be flagged for SBOM
             for lic in f.license_info_in_file:
