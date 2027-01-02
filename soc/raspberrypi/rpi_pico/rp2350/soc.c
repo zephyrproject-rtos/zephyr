@@ -50,3 +50,17 @@ void soc_reset_hook(void)
 }
 
 #endif /* CONFIG_SOC_RESET_HOOK */
+
+#if defined(CONFIG_ARM_MPU) && defined(CONFIG_XIP) && defined(CONFIG_PICOSDK_USE_FLASH)
+#include <hardware/flash.h>
+#include <zephyr/init.h>
+
+/* Populate the XIP setup routine before the MPU makes .ramfunc read-only. */
+static int rp2350_copy_boot2_to_ram(void)
+{
+	flash_copy_boot2_to_ram();
+	return 0;
+}
+
+SYS_INIT(rp2350_copy_boot2_to_ram, EARLY, 0);
+#endif

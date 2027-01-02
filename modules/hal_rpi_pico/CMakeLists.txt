@@ -162,10 +162,17 @@ if(CONFIG_HAS_RPI_PICO)
   zephyr_include_directories_ifdef(CONFIG_PICOSDK_USE_PIO
           ${rp2_common_dir}/hardware_pio/include)
 
-  # Some flash driver functions must be executed from the RAM.
-  # Originally pico-sdk places them in the RW data section, so this
-  # implementation does the same.
-  zephyr_linker_sources_ifdef(CONFIG_PICOSDK_USE_FLASH RWDATA timecritical.ld)
+  # The Pico SDK places flash driver functions in the RW data section.
+  # With the ARM MPU enabled, this section is execute-never, so place
+  # these functions in the executable RAM section instead.
+  if(CONFIG_PICOSDK_USE_FLASH)
+    if(CONFIG_SOC_SERIES_RP2350 AND CONFIG_ARM_MPU AND CONFIG_XIP)
+      zephyr_linker_sources(RAMFUNC_SECTION SORT_KEY 0 timecritical.ld)
+      zephyr_linker_sources(RAMFUNC_SECTION SORT_KEY 1 boot2.ld)
+    else()
+      zephyr_linker_sources(RWDATA timecritical.ld)
+    endif()
+  endif()
 
   # A function in flash.c adds 1 to a function pointer, causing a warning
   set_source_files_properties(
