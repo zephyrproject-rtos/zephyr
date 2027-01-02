@@ -51,6 +51,10 @@ static const struct net_in6_addr all_dhcpv6_ra_and_servers = {
 
 struct dhcpv6_server_binding {
 	bool in_use;
+	/* The client found the address in use by someone else, the slot only
+	 * keeps the address out of the pool until the binding expires.
+	 */
+	bool declined;
 	uint8_t duid[sizeof(struct net_dhcpv6_duid_raw)];
 	uint8_t duid_len;
 
@@ -193,7 +197,7 @@ dhcpv6_server_find_binding(const uint8_t *duid, uint8_t duid_len)
 	ARRAY_FOR_EACH(server_ctx.bindings, i) {
 		struct dhcpv6_server_binding *b = &server_ctx.bindings[i];
 
-		if (b->in_use && b->duid_len == duid_len &&
+		if (b->in_use && !b->declined && b->duid_len == duid_len &&
 		    memcmp(b->duid, duid, duid_len) == 0) {
 			return b;
 		}
@@ -219,6 +223,25 @@ static struct dhcpv6_server_binding *dhcpv6_server_alloc_binding(void)
 static void dhcpv6_server_free_binding(struct dhcpv6_server_binding *b)
 {
 	memset(b, 0, sizeof(*b));
+}
+
+/* RFC 8415 ch. 18.3.8: the declined address is used by another node, so it
+ * must not be handed out again right away. The address is derived from the
+ * slot index, so keep the slot taken for a valid lifetime instead of freeing
+ * it, otherwise the next Solicit gets the very same address.
+ */
+static void dhcpv6_server_decline_binding(struct dhcpv6_server_binding *b)
+{
+	if (!b->has_addr) {
+		dhcpv6_server_free_binding(b);
+		return;
+	}
+
+	b->declined = true;
+	b->duid_len = 0U;
+	b->has_prefix = false;
+	b->expiry = k_uptime_get() +
+		    (int64_t)dhcpv6_server_valid_lifetime() * MSEC_PER_SEC;
 }
 
 /* Derive a unique address/prefix for a binding from the configured pool base,
@@ -962,7 +985,13 @@ static void dhcpv6_server_handle(struct net_if *iface,
 					       DHCPV6_MSG_TYPE_REPLY, msg, b,
 					       &opts);
 
-		if (b != NULL) {
+		if (b == NULL) {
+			break;
+		}
+
+		if (msg->type == DHCPV6_MSG_TYPE_DECLINE) {
+			dhcpv6_server_decline_binding(b);
+		} else {
 			dhcpv6_server_free_binding(b);
 		}
 		break;
@@ -1195,7 +1224,7 @@ int net_dhcpv6_server_foreach_lease(struct net_if *iface,
 		struct dhcpv6_server_binding *b = &server_ctx.bindings[i];
 		struct net_dhcpv6_server_lease lease;
 
-		if (!b->in_use) {
+		if (!b->in_use || b->declined) {
 			continue;
 		}
 

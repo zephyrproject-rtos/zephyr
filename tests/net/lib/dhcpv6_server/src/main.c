@@ -499,4 +499,54 @@ ZTEST(dhcpv6_server, test_no_binding_status_follows_requested_ias)
 	zexpect_equal(opts.ia_pd_status, DHCPV6_STATUS_NO_BINDING, NULL);
 }
 
+ZTEST(dhcpv6_server, test_declined_address_not_reoffered)
+{
+	struct dhcpv6_server_binding *b;
+	struct net_in6_addr declined;
+	struct foreach_ctx ctx = { 0 };
+	struct dhcpv6_server_msg msg;
+
+	reset_server_ctx();
+
+	/* Solicit and Request, then the client finds the address in use. */
+	fill_msg(&msg, 1);
+	zassert_not_null(dhcpv6_server_bind(&msg, false), NULL);
+	b = dhcpv6_server_bind(&msg, true);
+	zassert_not_null(b, NULL);
+	zassert_true(b->has_addr, NULL);
+	net_ipaddr_copy(&declined, &b->addr);
+
+	dhcpv6_server_decline_binding(b);
+
+	/* RFC 8415 ch. 18.3.8: a declined address is not assigned again, so
+	 * the Solicit that follows the Decline must get a different one.
+	 */
+	b = dhcpv6_server_bind(&msg, false);
+	zassert_not_null(b, NULL);
+	zassert_true(b->has_addr, NULL);
+	zassert_false(net_ipv6_addr_cmp(&b->addr, &declined),
+		      "Declined address must not be offered again");
+
+	/* The quarantined slot is not a lease, is not matched by an empty
+	 * Client ID and is reclaimed once it expires.
+	 */
+	zassert_equal(net_dhcpv6_server_foreach_lease(NULL, foreach_test_cb,
+						      &ctx), 0, NULL);
+	zassert_equal(ctx.count, 1, "Only the new lease is reported");
+	zassert_is_null(dhcpv6_server_find_binding(msg.clientid, 0), NULL);
+
+	ARRAY_FOR_EACH(server_ctx.bindings, i) {
+		if (server_ctx.bindings[i].in_use &&
+		    server_ctx.bindings[i].declined) {
+			server_ctx.bindings[i].expiry = k_uptime_get() - 1;
+		}
+	}
+	dhcpv6_server_reap_bindings();
+
+	for (int i = 0; i < CONFIG_NET_DHCPV6_SERVER_MAX_LEASES - 1; i++) {
+		zassert_not_null(dhcpv6_server_alloc_binding(),
+				 "Expired declined slot %d must be reusable", i);
+	}
+}
+
 ZTEST_SUITE(dhcpv6_server, NULL, NULL, NULL, NULL, NULL);
