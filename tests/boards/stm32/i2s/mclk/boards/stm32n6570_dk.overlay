@@ -1,0 +1,12 @@
+/*
+ * Copyright (c) 2027 Mario Paja
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	aliases {
+		i2s = &sai1_a;
+		i2s-mclk = &sai1_a_mclk;
+	};
+};

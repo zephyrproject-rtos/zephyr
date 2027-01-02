@@ -138,4 +138,14 @@ config CLOCK_STM32_N6_PRESERVE_BOOT_CONFIG
 	  The application's devicetree must describe the retained clock and
 	  external-memory hardware state.
 
+config CLOCK_STM32_SAI_MCLK
+	bool "STM32 SAI MCLK clock control provider"
+	default y
+	depends on I2S_STM32_SAI
+	help
+	  Expose the MCLK output of each enabled SAI sub-block through the clock
+	  control API. This allows consumers, such as audio codecs, to
+	  reference the MCLK clock using a clocks phandle to the "mclk"
+	  child node and retrieve its configured rate.
+
 endif # CLOCK_CONTROL_STM32_CUBE
