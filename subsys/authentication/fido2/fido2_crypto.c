@@ -42,11 +42,23 @@ static psa_status_t ensure_wrap_key(void)
 	psa_status_t status;
 
 	status = psa_get_key_attributes(FIDO2_WRAP_KEY_PSA_ID, &attr);
-	psa_reset_key_attributes(&attr);
 
 	if (status == PSA_SUCCESS) {
-		return status;
+		bool valid = psa_get_key_type(&attr) == PSA_KEY_TYPE_AES &&
+			     psa_get_key_bits(&attr) == FIDO2_WRAP_KEY_BITS &&
+			     psa_get_key_algorithm(&attr) == PSA_ALG_GCM &&
+			     psa_get_key_lifetime(&attr) ==
+				     PSA_KEY_LIFETIME_FROM_PERSISTENCE_AND_LOCATION(
+					     PSA_KEY_PERSISTENCE_DEFAULT,
+					     CONFIG_FIDO2_WRAP_KEY_LOCATION) &&
+			     (psa_get_key_usage_flags(&attr) &
+			      (PSA_KEY_USAGE_ENCRYPT | PSA_KEY_USAGE_DECRYPT)) ==
+				     (PSA_KEY_USAGE_ENCRYPT | PSA_KEY_USAGE_DECRYPT);
+
+		psa_reset_key_attributes(&attr);
+		return valid ? PSA_SUCCESS : PSA_ERROR_BAD_STATE;
 	}
+	psa_reset_key_attributes(&attr);
 
 	if (status != PSA_ERROR_INVALID_HANDLE) {
 		LOG_ERR("Wrap key attribute query failed: %d", status);
@@ -57,7 +69,9 @@ static psa_status_t ensure_wrap_key(void)
 	psa_set_key_algorithm(&attr, PSA_ALG_GCM);
 	psa_set_key_type(&attr, PSA_KEY_TYPE_AES);
 	psa_set_key_bits(&attr, FIDO2_WRAP_KEY_BITS);
-	psa_set_key_lifetime(&attr, PSA_KEY_LIFETIME_PERSISTENT);
+	psa_set_key_lifetime(&attr,
+			     PSA_KEY_LIFETIME_FROM_PERSISTENCE_AND_LOCATION(
+				     PSA_KEY_PERSISTENCE_DEFAULT, CONFIG_FIDO2_WRAP_KEY_LOCATION));
 	psa_set_key_id(&attr, FIDO2_WRAP_KEY_PSA_ID);
 
 	status = psa_generate_key(&attr, &key_id);
@@ -179,7 +193,9 @@ int fido2_crypto_generate_keypair(uint32_t *key_id)
 		psa_set_key_algorithm(&attr, PSA_ALG_ECDSA(PSA_ALG_SHA_256));
 		psa_set_key_bits(&attr, FIDO2_ES256_KEY_BITS);
 		psa_set_key_type(&attr, PSA_KEY_TYPE_ECC_KEY_PAIR(PSA_ECC_FAMILY_SECP_R1));
-		psa_set_key_lifetime(&attr, PSA_KEY_LIFETIME_PERSISTENT);
+		psa_set_key_lifetime(&attr, PSA_KEY_LIFETIME_FROM_PERSISTENCE_AND_LOCATION(
+						    PSA_KEY_PERSISTENCE_DEFAULT,
+						    CONFIG_FIDO2_CREDENTIAL_KEY_LOCATION));
 		psa_set_key_id(&attr, candidate);
 
 		status = psa_generate_key(&attr, &id);
@@ -357,6 +373,9 @@ int fido2_crypto_ecdh_generate_keypair(uint32_t *key_id)
 
 	psa_set_key_usage_flags(&attr, PSA_KEY_USAGE_DERIVE);
 	psa_set_key_algorithm(&attr, PSA_ALG_ECDH);
+	psa_set_key_lifetime(&attr,
+			     PSA_KEY_LIFETIME_FROM_PERSISTENCE_AND_LOCATION(
+				     PSA_KEY_PERSISTENCE_VOLATILE, CONFIG_FIDO2_ECDH_KEY_LOCATION));
 	psa_set_key_type(&attr, PSA_KEY_TYPE_ECC_KEY_PAIR(PSA_ECC_FAMILY_SECP_R1));
 	psa_set_key_bits(&attr, PSA_BYTES_TO_BITS(FIDO2_SHA256_SIZE));
 

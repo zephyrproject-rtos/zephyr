@@ -34,6 +34,26 @@ config FIDO2_THREAD_PRIORITY
 	int "FIDO2 processing thread priority"
 	default 7
 
+config FIDO2_CREDENTIAL_KEY_LOCATION
+	hex "PSA location for persistent credential keys"
+	default 0
+	help
+	  PSA driver location. Zero selects local PSA storage. The selected
+	  location must provide P-256 generation, signing, public export and deletion.
+
+config FIDO2_WRAP_KEY_LOCATION
+	hex "PSA location for the persistent credential-ID wrapping key"
+	default 0
+	help
+	  The selected location must provide AES-256 key generation and AES-GCM.
+
+config FIDO2_ECDH_KEY_LOCATION
+	hex "PSA location for volatile ClientPIN ECDH keys"
+	default 0
+	help
+	  The driver must retain the key between requests and across its own idle
+	  power management until PSA destroys the key or the authenticator restarts.
+
 config FIDO2_CBOR_MAX_SIZE
 	int "Maximum CBOR message buffer size"
 	default 1024
