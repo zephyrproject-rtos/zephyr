@@ -12,6 +12,8 @@
 #include <zephyr/bluetooth/iso.h>
 #include <zephyr/net_buf.h>
 
+struct bt_audio_codec_cfg;
+
 /*
  * The functions declared in this header are provided only when
  * CONFIG_SAMPLE_BT_AUDIO_PLAYBACK is enabled. Their implementation sources
@@ -30,12 +32,25 @@
  * helper uses them to configure LC3, the I2S peripheral and the codec driver.
  */
 struct sample_bt_audio_pcm_cfg {
-	uint32_t freq_hz;             /**< LC3 rate the sink accepts: 16000, 32000 or 48000 */
+	uint32_t freq_hz;             /**< LC3 rate: 8000, 16000, 24000, 32000 or 48000 */
 	uint32_t frame_duration_us;   /**< LC3 frame duration: 7500 or 10000 */
 	uint16_t octets_per_frame;    /**< per-channel LC3 frame size */
 	uint8_t chan_cnt;             /**< 1 or 2 */
 	uint8_t frame_blocks_per_sdu; /**< usually 1 */
 };
+
+/**
+ * @brief Extract and validate negotiated LC3 parameters for native playback.
+ *
+ * Supports 7.5/10 ms frames, one or two channels, 30..155 octets per channel
+ * and one frame block per SDU.
+ *
+ * @param codec Negotiated LC3 configuration.
+ * @param cfg Output PCM configuration.
+ * @return 0 on success, negative errno for malformed or unsupported parameters.
+ */
+int sample_bt_audio_playback_parse_codec_cfg(const struct bt_audio_codec_cfg *codec,
+					     struct sample_bt_audio_pcm_cfg *cfg);
 
 /**
  * @brief Initialise the playback helper.
