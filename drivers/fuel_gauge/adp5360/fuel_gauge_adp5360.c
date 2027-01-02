@@ -687,7 +687,7 @@ static DEVICE_API(fuel_gauge, fuel_gauge_adp5360_driver_api) = {
 };
 
 #define FUEL_GAUGE_ADP5360_DEFINE(inst)                                                            \
-	static struct fuel_gauge_adp5360_config fuel_gauge_adp5360_config_##inst = {               \
+	static const struct fuel_gauge_adp5360_config fuel_gauge_adp5360_config_##inst = {         \
 		.mfd_adp5360 = DEVICE_DT_GET(DT_INST_PARENT(inst)),                                \
 		.v_soc = {.v_soc_0 = DT_INST_PROP(inst, v_soc_0),                                  \
 			  .v_soc_5 = DT_INST_PROP(inst, v_soc_5),                                  \

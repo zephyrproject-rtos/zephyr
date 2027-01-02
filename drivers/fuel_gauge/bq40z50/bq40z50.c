@@ -410,7 +410,7 @@ static DEVICE_API(fuel_gauge,
 					 .battery_cutoff = &bq40z50_battery_cutoff};
 
 #define BQ40Z50_INIT(inst)                                                                         \
-	struct bq40z50_config bq40z50_config_##inst = {.i2c = I2C_DT_SPEC_INST_GET(inst)};         \
+	const struct bq40z50_config bq40z50_config_##inst = {.i2c = I2C_DT_SPEC_INST_GET(inst)};   \
 	struct bq40z50_data bq40z50_data_##inst = {.major_version = 0x00, .minor_version = 0x00};  \
                                                                                                    \
 	DEVICE_DT_INST_DEFINE(inst, bq40z50_init, NULL, &bq40z50_data_##inst,                      \
