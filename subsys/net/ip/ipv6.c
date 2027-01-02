@@ -809,6 +809,36 @@ bad_hdr:
 	return NET_DROP;
 }
 
+bool net_ipv6_slaac_valid_lifetime(const struct net_if_addr *ifaddr, uint32_t valid_lifetime,
+				   uint32_t *new_lifetime)
+{
+	const uint32_t two_hours = 2U * 60U * 60U;
+	uint32_t remaining;
+
+	/* An address with an infinite lifetime has no running timer */
+	if (ifaddr->is_infinite) {
+		remaining = NET_IPV6_ND_INFINITE_LIFETIME;
+	} else {
+		remaining = net_timeout_remaining(&ifaddr->lifetime, k_uptime_get_32());
+	}
+
+	if ((valid_lifetime > two_hours) || (valid_lifetime > remaining)) {
+		*new_lifetime = valid_lifetime;
+		return true;
+	}
+
+	/* A short Valid Lifetime does not change an address that is about to
+	 * expire and shortens any other address to two hours only, so that an
+	 * address cannot be made to expire prematurely.
+	 */
+	if (remaining <= two_hours) {
+		return false;
+	}
+
+	*new_lifetime = two_hours;
+	return true;
+}
+
 void net_ipv6_init(void)
 {
 	net_ipv6_nbr_init();
