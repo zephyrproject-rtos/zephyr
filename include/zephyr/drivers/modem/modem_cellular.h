@@ -297,6 +297,26 @@ struct modem_cellular_config_scripts {
 };
 
 /**
+ * @name Cellular modem vendor quirks
+ * @brief Flags for @c quirks of @ref modem_cellular_vendor_config_common, describing behaviour
+ * of a modem that departs from what the driver otherwise expects.
+ * @{
+ */
+
+/** @brief The modem is started at boot regardless of the devicetree @c autostarts property. */
+#define MODEM_CELLULAR_QUIRK_FORCE_AUTOSTART BIT(0)
+
+/**
+ * @brief The modem does not report the RSSI.
+ *
+ * E.g. AT+CSQ is not implemented. Requests for @ref CELLULAR_SIGNAL_RSSI fail with -ENOTSUP
+ * without querying the modem.
+ */
+#define MODEM_CELLULAR_QUIRK_RSSI_NOT_SUPPORTED BIT(1)
+
+/** @} */
+
+/**
  * @brief Vendor-specific common cellular modem configuration.
  *
  * Define one constant object for each modem variant. The referenced scripts and unsolicited-match
@@ -344,8 +364,8 @@ struct modem_cellular_vendor_config_common {
 	uint16_t startup_time_ms;
 	/** Maximum modem shutdown delay, in milliseconds. */
 	uint16_t shutdown_time_ms;
-	/** Force autostart regardless of the devicetree @c autostarts property. */
-	bool force_autostart;
+	/** Non-standard modem behaviour, a combination of the MODEM_CELLULAR_QUIRK_ flags. */
+	uint32_t quirks;
 };
 
 /**

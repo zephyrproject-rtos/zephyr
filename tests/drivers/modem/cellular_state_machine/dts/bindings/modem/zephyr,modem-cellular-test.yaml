@@ -40,6 +40,10 @@ properties:
     type: boolean
     description: Query every modem info string as part of the init script
 
+  rssi-not-supported:
+    type: boolean
+    description: Set MODEM_CELLULAR_QUIRK_RSSI_NOT_SUPPORTED
+
   startup-time-ms:
     type: int
     default: 1

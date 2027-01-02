@@ -208,6 +208,8 @@ static const struct uart_emul_device_api test_emul_api;
 		.cmux_disconnect_timeout_ms = DT_INST_PROP(inst, cmux_disconnect_timeout_ms),      \
 		.startup_time_ms = DT_INST_PROP(inst, startup_time_ms),                            \
 		.shutdown_time_ms = DT_INST_PROP(inst, shutdown_time_ms),                          \
+		.quirks = COND_CODE_1(DT_INST_PROP(inst, rssi_not_supported),                      \
+				      (MODEM_CELLULAR_QUIRK_RSSI_NOT_SUPPORTED), (0)),             \
 	};                                                                                         \
                                                                                                    \
 	MODEM_CELLULAR_COMMON_BAUDRATE_CHAT_SCRIPT(inst);                                          \

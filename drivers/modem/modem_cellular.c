@@ -260,6 +260,14 @@ void modem_cellular_emit_network_status(struct modem_cellular_data *data,
 	}
 }
 
+/* Whether the vendor sets @p quirk, one of the MODEM_CELLULAR_QUIRK_ flags */
+static bool modem_cellular_quirk(const struct device *dev, uint32_t quirk)
+{
+	const struct modem_cellular_config *config = dev->config;
+
+	return (config->vendor->common->quirks & quirk) != 0U;
+}
+
 static void modem_cellular_invalidate_network_status(struct modem_cellular_data *data)
 {
 	k_mutex_lock(&data->api_lock, K_FOREVER);
@@ -1204,7 +1212,8 @@ static void modem_cellular_idle_event_handler(struct modem_cellular_data *data,
 			break;
 		}
 
-		if (config->autostarts || config->vendor->common->force_autostart) {
+		if (config->autostarts ||
+		    modem_cellular_quirk(data->dev, MODEM_CELLULAR_QUIRK_FORCE_AUTOSTART)) {
 			modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_AWAIT_POWER_ON);
 			break;
 		}
@@ -3161,6 +3170,11 @@ static int modem_cellular_get_signal(const struct device *dev,
 {
 	int ret = -ENOTSUP;
 	struct modem_cellular_data *data = (struct modem_cellular_data *)dev->data;
+
+	if ((type == CELLULAR_SIGNAL_RSSI) &&
+	    modem_cellular_quirk(dev, MODEM_CELLULAR_QUIRK_RSSI_NOT_SUPPORTED)) {
+		return -ENOTSUP;
+	}
 
 	/* States in which the chat is attached to DLCI1, the AT channel */
 	if ((data->state != MODEM_CELLULAR_STATE_AWAIT_DIAL) &&
