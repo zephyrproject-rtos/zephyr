@@ -1676,8 +1676,13 @@ function(zephyr_check_compiler_flag lang option check)
     )
 
   # The toolchain capability database/cache is maintained as a
-  # directory of files. The filenames in the directory are keys, and
-  # the file contents are the values in this key-value store.
+  # directory of empty files, named after the key and the value
+  # ('0' or '1') of each entry in this key-value store.
+  #
+  # Concurrent CMake processes, e.g. started by twister, look up and
+  # create the same entries. Having the value in the filename means that
+  # no process ever opens a file to look it up, which on Windows can fail
+  # with "Permission denied" while another process is creating that file.
 
   # We need to create a unique key wrt. testing the toolchain
   # capability. This key must include everything that can affect the
@@ -1688,7 +1693,7 @@ function(zephyr_check_compiler_flag lang option check)
 
   # The 'cacheformat' must be bumped if a bug in the caching mechanism
   # is detected and all old keys must be invalidated.
-  set(cacheformat 3)
+  set(cacheformat 4)
 
   set(key_string "")
   set(key_string "${key_string}${cacheformat}_")
@@ -1701,16 +1706,12 @@ function(zephyr_check_compiler_flag lang option check)
 
   # Check the cache
   set(key_path ${ZEPHYR_TOOLCHAIN_CAPABILITY_CACHE_DIR}/${key})
-  if(EXISTS ${key_path})
-    file(READ
-    ${key_path}   # File to be read
-    key_value     # Output variable
-    LIMIT 1       # Read at most 1 byte ('0' or '1')
-    )
-
-    set(${check} ${key_value} PARENT_SCOPE)
-    return()
-  endif()
+  foreach(value 0 1)
+    if(EXISTS ${key_path}_${value})
+      set(${check} ${value} PARENT_SCOPE)
+      return()
+    endif()
+  endforeach()
 
   # Flags that start with -Wno-<warning> can not be tested by
   # check_compiler_flag, they will always pass, but -W<warning> can be
@@ -1727,32 +1728,8 @@ function(zephyr_check_compiler_flag lang option check)
   set(${check} ${inner_check} PARENT_SCOPE)
 
   # Populate the cache
-  if(NOT (EXISTS ${key_path}))
-
-    # This is racy. As often with race conditions, this one can easily be
-    # made worse and demonstrated with a simple delay:
-    #    execute_process(COMMAND "sleep" "5")
-    # Delete the cache, add the sleep above and run twister with a
-    # large number of JOBS. Once it's done look at the log.txt file
-    # below and you will see that concurrent cmake processes created the
-    # same files multiple times.
-
-    # While there are a number of reasons why this race seems both very
-    # unlikely and harmless, let's play it safe anyway and write to a
-    # private, temporary file first. All modern filesystems seem to
-    # support at least one atomic rename API and cmake's file(RENAME
-    # ...) officially leverages that.
-    string(RANDOM LENGTH 8 tempsuffix)
-
-    file(
-      WRITE
-      "${key_path}_tmp_${tempsuffix}"
-      ${inner_check}
-      )
-    file(
-      RENAME
-      "${key_path}_tmp_${tempsuffix}" "${key_path}"
-      )
+  if(NOT (EXISTS ${key_path}_${inner_check}))
+    file(WRITE ${key_path}_${inner_check} "")
 
     # Populate a metadata file (only intended for trouble shooting)
     # with information about the hash, the toolchain capability
