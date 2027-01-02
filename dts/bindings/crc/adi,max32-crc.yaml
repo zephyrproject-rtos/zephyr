@@ -1,0 +1,19 @@
+# Copyright (c) 2026 Analog Devices, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Analog Devices MAX32 Cryptographic Toolbox (CTB) CRC engine.
+
+  The CRC engine is part of the CTB, which is shared with the hash, cipher and ECC
+  engines. It computes 32-bit CRCs with a programmable polynomial, seed and bit order.
+
+compatible: "adi,max32-crc"
+
+include: base.yaml
+
+properties:
+  reg:
+    required: true
+
+  clocks:
+    required: true

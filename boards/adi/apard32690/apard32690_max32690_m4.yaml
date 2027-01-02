@@ -21,5 +21,6 @@ supported:
   - counter
   - w1
   - memc
+  - crc
 ram: 128
 flash: 3072

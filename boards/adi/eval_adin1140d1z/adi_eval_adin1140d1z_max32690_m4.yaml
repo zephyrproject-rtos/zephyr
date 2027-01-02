@@ -14,5 +14,6 @@ supported:
   - trng
   - dma
   - netif:eth
+  - crc
 ram: 128
 flash: 3072

@@ -93,6 +93,13 @@
 			reg = <0x20100000 DT_SIZE_K(128)>;
 		};
 
+		crc: crc@40001000 {
+			compatible = "adi,max32-crc";
+			reg = <0x40001000 0x1000>;
+			clocks = <&gcr ADI_MAX32_CLOCK_BUS0 14>;
+			status = "disabled";
+		};
+
 		wut0: timer@40006400 {
 			compatible = "adi,max32-timer";
 			reg = <0x40006400 0x200>;
