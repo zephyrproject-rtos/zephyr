@@ -277,8 +277,10 @@ static int rx_rspi_configure(const struct device *dev, const struct spi_config *
 			return -ENOTSUP;
 		}
 	}
+#ifdef CONFIG_SPI_RENESAS_RX_INTERRUPT
 	data->tcb.rx_data_tran_mode = RSPI_TRANS_MODE_SW;
 	data->tcb.tx_data_tran_mode = RSPI_TRANS_MODE_SW;
+#endif
 	data->channel_setting.tran_mode = RSPI_TRANS_MODE_SW;
 
 #ifdef CONFIG_SPI_RENESAS_RX_DTC
@@ -869,7 +871,7 @@ static void rx_rspi_spti_isr(const struct device *dev)
  * The receive interrupt will handle any remaining data.
  */
 #if RSPI_CFG_HIGH_SPEED_READ == 0
-		if ((data->preg->SPCR.BIT.MSTR) || (rspi_tcb->txcount > 0)) {
+		if ((data->preg->SPCR.BIT.MSTR) || (rspi_tcb->tx_count > 0)) {
 			data->preg->SPCR.BIT.SPTIE = 0;
 		}
 #endif
