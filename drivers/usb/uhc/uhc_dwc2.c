@@ -1828,15 +1828,8 @@ static int validate_bulk_xfer(const struct uhc_transfer *xfer)
 			return -EINVAL;
 		}
 	} else {
-		size = xfer->buf->len;
-
-		/* TODO: Support Bulk ZLP if needed [required in CDC ACM] */
-		if (size == 0) {
-			LOG_ERR("Bulk OUT ZLP is not supported yet");
-			return -ENOTSUP;
-		}
-
-		if (!IS_ALIGNED(xfer->buf->data, 4)) {
+		/* An empty buffer is sent as a zero-length packet */
+		if (xfer->buf->len != 0U && !IS_ALIGNED(xfer->buf->data, 4)) {
 			LOG_ERR("Bulk OUT buffer data %p is not 4-byte aligned",
 				xfer->buf->data);
 			return -EINVAL;
