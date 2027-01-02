@@ -1,0 +1,17 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2026 NXP
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+&test_soc_state_domain {
+	onoff-power-states = <&state2>;
+	require-suspended-children;
+};
+
+/ {
+	test_runtime_child: test-runtime-child {
+		compatible = "test-device-pm";
+		power-domains = <&test_soc_state_domain>;
+		wakeup-source;
+	};
+};

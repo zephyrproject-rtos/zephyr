@@ -1,5 +1,5 @@
 /*
- * Copyright 2024-25 NXP
+ * Copyright 2024-26 NXP
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -16,6 +16,7 @@ LOG_MODULE_REGISTER(power_domain_soc_state_change, CONFIG_POWER_DOMAIN_LOG_LEVEL
 
 struct pd_deviceonoff_config {
 	uint8_t *onoff_power_states;
+	bool require_suspended_children;
 };
 
 struct pd_visitor_context {
@@ -23,12 +24,54 @@ struct pd_visitor_context {
 	enum pm_device_action action;
 };
 
+static bool pd_is_child(const struct device *dev, const struct device *domain)
+{
+	return dev->pm != NULL && dev->pm_base->domain == domain;
+}
+
+static int pd_check_child(const struct device *dev, void *context)
+{
+	const struct pd_visitor_context *visitor_context = context;
+	enum pm_device_state state;
+
+	if (!pd_is_child(dev, visitor_context->domain) || !device_is_ready(dev)) {
+		return 0;
+	}
+
+	if (pm_device_is_busy(dev) || pm_device_wakeup_is_enabled(dev) ||
+	    pm_device_state_get(dev, &state) < 0 ||
+	    (state != PM_DEVICE_STATE_SUSPENDED && state != PM_DEVICE_STATE_OFF) ||
+	    (pm_device_runtime_is_enabled(dev) && pm_device_runtime_usage(dev) != 0)) {
+		LOG_DBG("%s: vetoed power loss", dev->name);
+		return -EBUSY;
+	}
+
+	return 0;
+}
+
 static int pd_domain_visitor(const struct device *dev, void *context)
 {
-	struct pd_visitor_context *visitor_context = context;
+	const struct pd_visitor_context *visitor_context = context;
+	const struct pd_deviceonoff_config *config = visitor_context->domain->config;
+	int ret;
 
-	/* Only run action if the device is on the specified domain */
-	if (!dev->pm || (dev->pm_base->domain != visitor_context->domain)) {
+	if (!pd_is_child(dev, visitor_context->domain)) {
+		return 0;
+	}
+
+	if (config->require_suspended_children) {
+		if (!device_is_ready(dev)) {
+			return 0;
+		}
+
+		ret = pm_device_action_run(dev, visitor_context->action);
+		if (ret < 0 && ret != -EALREADY && ret != -ENOTSUP) {
+			LOG_WRN("%s: %s failed (%d)", dev->name,
+				visitor_context->action == PM_DEVICE_ACTION_TURN_OFF
+					? "TURN_OFF"
+					: "TURN_ON",
+				ret);
+		}
 		return 0;
 	}
 
@@ -62,6 +105,7 @@ static int pd_pm_action(const struct device *dev, enum pm_device_action action)
 	const struct pm_state_info *next;
 	enum pm_state state;
 	struct pd_visitor_context context = {.domain = dev};
+	int ret;
 
 	switch (action) {
 	case PM_DEVICE_ACTION_RESUME:
@@ -85,10 +129,22 @@ static int pd_pm_action(const struct device *dev, enum pm_device_action action)
 			break;
 		}
 		state = next->state;
+		if (config->require_suspended_children && state == PM_STATE_ACTIVE) {
+			/* Do not let Runtime PM take ownership of this domain. */
+			return -ENOTSUP;
+		}
 
 		while (config->onoff_power_states[i] != POWER_DOMAIN_DEVICE_ONOFF_STATE_MARKER) {
 			/* Check if need to do the turn off action for this state */
 			if (state == config->onoff_power_states[i]) {
+				if (config->require_suspended_children) {
+					ret = device_supported_foreach(dev, pd_check_child,
+								       &context);
+					if (ret < 0) {
+						return ret;
+					}
+				}
+
 				/* Notify devices on the domain that power is going down */
 				context.action = PM_DEVICE_ACTION_TURN_OFF;
 				(void)device_supported_foreach(dev, pd_domain_visitor, &context);
@@ -127,6 +183,8 @@ static int pd_pm_action(const struct device *dev, enum pm_device_action action)
 											\
 	static const struct pd_deviceonoff_config pd_deviceonoff_##id##_cfg = {		\
 		.onoff_power_states = onoff_states_##id,				\
+		.require_suspended_children = IS_ENABLED(CONFIG_PM_DEVICE_SYSTEM_MANAGED) &&	\
+					      DT_INST_PROP(id, require_suspended_children),	\
 	};										\
 	PM_DEVICE_DT_INST_DEFINE(id, pd_pm_action);					\
 	DEVICE_DT_INST_DEFINE(id, NULL, PM_DEVICE_DT_INST_GET(id),			\
