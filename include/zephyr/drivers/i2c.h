@@ -729,6 +729,7 @@ STATS_SECT_ENTRY32(bytes_read)
 STATS_SECT_ENTRY32(bytes_written)
 STATS_SECT_ENTRY32(message_count)
 STATS_SECT_ENTRY32(transfer_call_count)
+STATS_SECT_ENTRY32(transfer_error)
 STATS_SECT_END;
 
 STATS_NAME_START(i2c)
@@ -736,6 +737,7 @@ STATS_NAME(i2c, bytes_read)
 STATS_NAME(i2c, bytes_written)
 STATS_NAME(i2c, message_count)
 STATS_NAME(i2c, transfer_call_count)
+STATS_NAME(i2c, transfer_error)
 STATS_NAME_END(i2c);
 
 /** @endcond */
@@ -757,9 +759,11 @@ struct i2c_device_state {
  * @param dev I2C device to update stats for
  * @param msgs Array of struct i2c_msg
  * @param num_msgs Number of i2c_msgs
+ * @param res Return value of the transfer; a negative value counts as a
+ *            failed transfer
  */
 static inline void i2c_xfer_stats(const struct device *dev, struct i2c_msg *msgs,
-				  uint8_t num_msgs)
+				  uint8_t num_msgs, int res)
 {
 	struct i2c_device_state *state =
 		CONTAINER_OF(dev->state, struct i2c_device_state, devstate);
@@ -777,6 +781,9 @@ static inline void i2c_xfer_stats(const struct device *dev, struct i2c_msg *msgs
 	}
 	STATS_INCN(state->stats, bytes_read, bytes_read);
 	STATS_INCN(state->stats, bytes_written, bytes_written);
+	if (res < 0) {
+		STATS_INC(state->stats, transfer_error);
+	}
 }
 
 /** @cond INTERNAL_HIDDEN */
@@ -799,7 +806,7 @@ static inline void i2c_xfer_stats(const struct device *dev, struct i2c_msg *msgs
 	{								\
 		struct i2c_device_state *state =			\
 			CONTAINER_OF(dev->state, struct i2c_device_state, devstate); \
-		stats_init(&state->stats.s_hdr, STATS_SIZE_32, 4,	\
+		stats_init(&state->stats.s_hdr, STATS_SIZE_32, 5,	\
 			   STATS_NAME_INIT_PARMS(i2c));			\
 		stats_register(dev->name, &(state->stats.s_hdr));	\
 		if (!is_null_no_warn(init_fn)) {			\
@@ -855,11 +862,12 @@ static inline void i2c_xfer_stats(const struct device *dev, struct i2c_msg *msgs
 #else /* CONFIG_I2C_STATS */
 
 static inline void i2c_xfer_stats(const struct device *dev, struct i2c_msg *msgs,
-				  uint8_t num_msgs)
+				  uint8_t num_msgs, int res)
 {
 	ARG_UNUSED(dev);
 	ARG_UNUSED(msgs);
 	ARG_UNUSED(num_msgs);
+	ARG_UNUSED(res);
 }
 
 #define I2C_DEVICE_DT_DEINIT_DEFINE(node_id, init_fn, deinit_fn, pm,	\
@@ -1019,7 +1027,7 @@ static inline int z_impl_i2c_transfer(const struct device *dev,
 
 	int res =  DEVICE_API_GET(i2c, dev)->transfer(dev, msgs, num_msgs, addr);
 
-	i2c_xfer_stats(dev, msgs, num_msgs);
+	i2c_xfer_stats(dev, msgs, num_msgs, res);
 
 	if (IS_ENABLED(CONFIG_I2C_DUMP_MESSAGES)) {
 		i2c_dump_msgs_rw(dev, msgs, num_msgs, addr, res == 0);

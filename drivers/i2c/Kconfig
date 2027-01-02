@@ -53,7 +53,9 @@ config I2C_STATS
 	bool "I2C device Stats"
 	depends on STATS
 	help
-	  Enable I2C Stats.
+	  Enable I2C Stats. For each I2C controller, count the i2c_transfer()
+	  calls that have messages, their messages, the message lengths in
+	  bytes (as requested, whatever the result) and the calls that failed.
 
 config I2C_DUMP_MESSAGES
 	bool "Log I2C transactions"
