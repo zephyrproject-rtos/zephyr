@@ -1,0 +1,16 @@
+/*
+ * Copyright 2026 NXP
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * This overlay is meant to be used with the
+ * mr_mcxn_t1_io shield.
+ */
+
+/ {
+	chosen {
+		uart,passthrough = &mr_mcxn_t1_flexio_uart2;
+	};
+};
