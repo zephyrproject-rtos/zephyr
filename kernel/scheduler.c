@@ -34,6 +34,8 @@ void k_sched_lock(void)
 
 		--_current->base.sched_locked;
 
+		z_sched_lock_update_cache();
+
 		compiler_barrier();
 	}
 }

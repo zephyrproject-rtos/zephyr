@@ -18,6 +18,15 @@
 void z_sched_init(void);
 
 /**
+ * @brief Select the next thread again after _current took the scheduler lock.
+ *
+ * A thread readied with interrupts locked may already be selected to preempt
+ * _current. An ordinary thread then has to wait for the unlock, and a MetaIRQ
+ * thread has to return to _current. Callers must hold the scheduler's spinlock.
+ */
+void z_sched_lock_update_cache(void);
+
+/**
  * @brief Update the scheduler cache and reschedule, releasing the scheduler
  * spinlock.  Callers must hold the scheduler's spinlock before calling; the
  * lock is released (via reschedule) before this returns.
