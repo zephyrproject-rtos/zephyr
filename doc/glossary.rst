@@ -117,7 +117,8 @@ Glossary of Terms
       called or implemented is well defined. For example, functions prefixed
       with ``arch_`` are intended for use by the Zephyr kernel to invoke
       architecture-specific code. Internal APIs are mostly kept stable, but with
-      fewer guarantees than :term:`public APIs <public API>`.
+      fewer guarantees than :term:`public APIs <public API>` (see
+      :ref:`api_conventions`).
 
    ISR
       (Interrupt Service Routine) Also known as an interrupt handler, an ISR
@@ -144,11 +145,11 @@ Glossary of Terms
       tree which are only intended for consumption inside the
       :term:`software component` where they are defined. Private APIs may change
       at any time and must not be used by code outside the corresponding
-      software component.
+      software component (see :ref:`api_conventions`).
 
    public API
-      Any function, structure or macro defined inside the ``include/zephyr``
-      folder that is not explicitly marked as private. Public APIs are intended
+      Any function, structure, type, or macro documented as public in Doxygen
+      (see :ref:`api_conventions`). Public APIs are intended
       for consumption by any and all in-tree or out-of-tree :term:`software
       components <software component>`. Public APIs cannot be modified without
       following the provisions described in the :ref:`API lifecycle
