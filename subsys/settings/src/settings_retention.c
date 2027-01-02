@@ -240,19 +240,18 @@ static int settings_retention_save(struct settings_store *cs, const char *name, 
 
 tidy:
 	if (rc != 0) {
-		/* Attempt to clear data header that was partially written */
+		/* Attempt to clear data header that was partially written, the original error is
+		 * returned even if this succeeds
+		 */
 		uint8_t empty_data[sizeof(lengths)] = { 0x00 };
-		uint8_t l = sizeof(lengths) + lengths.length_name + val_len;
-		uint8_t i = 0;
+		size_t l = sizeof(lengths) + lengths.length_name + val_len;
+		size_t i = 0;
 
 		while (i < l) {
-			uint8_t write_len = (i + sizeof(empty_data)) > l ? (l - i) :
-					    sizeof(empty_data);
+			size_t write_len = MIN(l - i, sizeof(empty_data));
 
-			rc = retention_write(cf->cf_retention, (cf->last_write_pos + i),
-					     empty_data, write_len);
-
-			if (rc != 0) {
+			if (retention_write(cf->cf_retention, (cf->last_write_pos + i), empty_data,
+					    write_len) != 0) {
 				break;
 			}
 
