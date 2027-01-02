@@ -1,0 +1,9 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+config RESET_MESON
+	bool "Amlogic Meson G12A/G12B reset driver"
+	default y
+	depends on DT_HAS_AMLOGIC_MESON_G12A_RESET_ENABLED
+	help
+	  Enable the Amlogic Meson G12A/G12B peripheral reset controller driver.
