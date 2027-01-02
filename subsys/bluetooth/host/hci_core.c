@@ -1681,19 +1681,32 @@ static bool close_silent_transport(void)
 
 /* Check whether the command deadline gave up on the Controller while the
  * command of a synchronous sender was outstanding or still queued. The policy
- * is to assert, except for a Controller that has sent nothing during
- * bt_enable(): it may be missing rather than broken, and bt_enable() fails
- * instead.
+ * is to assert, with two exceptions: a Controller that has sent nothing during
+ * bt_enable(), which may be missing rather than broken, so that bt_enable()
+ * fails instead, and the teardown, as bt_disable() goes on without the
+ * Controller.
  *
  * Return true if the sender is to fail with -ETIMEDOUT.
  */
 static bool cmd_sync_gave_up(uint16_t opcode, int err)
 {
+	/* Read together, as a bt_enable() call in another thread clears both */
+	const atomic_val_t flags = atomic_get(bt_dev.flags);
+
 	/* Check the flag and not only the error, because the return parameter
 	 * handler of an operation may fail the operation with any error.
 	 */
-	if ((err != -ETIMEDOUT && err != -EHOSTDOWN) ||
-	    !atomic_test_bit(bt_dev.flags, BT_DEV_CMD_FAILED)) {
+	if ((err != -ETIMEDOUT && err != -EHOSTDOWN) || (flags & BIT(BT_DEV_CMD_FAILED)) == 0) {
+		return false;
+	}
+
+	/* Each sender gets the error of its command, also one that runs only after
+	 * bt_disable() has returned, with an error or without. BT_DEV_DISABLING is
+	 * cleared by then, and it is set before bt_disable() knows whether it can
+	 * go on. BT_DEV_ENABLING does not tell either: a bt_enable() call that
+	 * finds BT_DEV_DISABLING set has set it for a moment.
+	 */
+	if ((flags & BIT(BT_DEV_TEARDOWN)) != 0) {
 		return false;
 	}
 
@@ -2938,10 +2951,12 @@ static void le_conn_complete_adv_timeout(void)
 		struct bt_conn *conn;
 
 		/* Handle advertising timeout after high duty cycle directed
-		 * advertising.
+		 * advertising. The advertiser is gone if bt_disable() has let
+		 * go of it and failed to close the transport.
 		 */
-
-		atomic_clear_bit(adv->flags, BT_ADV_ENABLED);
+		if (adv != NULL) {
+			atomic_clear_bit(adv->flags, BT_ADV_ENABLED);
+		}
 
 		if (IS_ENABLED(CONFIG_BT_EXT_ADV) &&
 		    !BT_DEV_FEAT_LE_EXT_ADV(bt_dev.le.features)) {
@@ -4360,18 +4375,16 @@ static void le_ltk_request(struct net_buf *buf)
 
 static void hci_reset_complete(void)
 {
-	atomic_t flags;
-
 	if (IS_ENABLED(CONFIG_BT_OBSERVER)) {
 		bt_scan_reset();
 	}
 
-#if defined(CONFIG_BT_CLASSIC)
-	bt_br_discovery_reset();
-#endif /* CONFIG_BT_CLASSIC */
-
-	flags = (atomic_get(bt_dev.flags) & BT_DEV_PERSISTENT_FLAGS);
-	atomic_set(bt_dev.flags, flags);
+	/* Clear the other flags in one atomic step. A persistent flag that
+	 * changes in another context at the same time then keeps its new
+	 * value, like BT_DEV_CMD_FAILED, which the command deadline
+	 * (cmd_deadline_expired()) sets from a timer.
+	 */
+	(void)atomic_and(bt_dev.flags, (atomic_val_t)BT_DEV_PERSISTENT_FLAGS);
 }
 
 static void hci_cmd_done(uint16_t opcode, uint8_t status, struct net_buf *evt_buf)
@@ -6464,6 +6477,14 @@ static void le_conn_complete_prio(uint8_t role)
 	    !(IS_ENABLED(CONFIG_BT_EXT_ADV) &&
 	      BT_DEV_FEAT_LE_EXT_ADV(bt_dev.le.features))) {
 		struct bt_le_ext_adv *adv = bt_le_adv_lookup_legacy();
+
+		/* bt_disable() lets go of the advertiser before the controller
+		 * has stopped advertising.
+		 */
+		if (adv == NULL) {
+			return;
+		}
+
 		/* Clear advertising even if we are not able to add connection
 		 * object to keep host in sync with controller state.
 		 */
@@ -6893,7 +6914,11 @@ int bt_enable(bt_ready_cb_t cb)
 	cmd_allowed = !IS_ENABLED(CONFIG_BT_WAIT_NOP);
 	sys_slist_init(&bt_dev.cmd_tx_queue);
 	cmd_ops_init();
+	/* In this order, for a sender that was given up in the teardown and has
+	 * not run yet, see cmd_sync_gave_up().
+	 */
 	atomic_clear_bit(bt_dev.flags, BT_DEV_CMD_FAILED);
+	atomic_clear_bit(bt_dev.flags, BT_DEV_TEARDOWN);
 
 	if (IS_ENABLED(CONFIG_BT_HCI_SET_PUBLIC_ADDR)) {
 		/* Set on every enable, and cleared when there is no public
@@ -6935,7 +6960,7 @@ failed:
 
 int bt_disable(void)
 {
-	bool was_ready;
+	int reset_err = 0;
 	int err;
 
 	if (atomic_test_and_set_bit(bt_dev.flags, BT_DEV_DISABLING)) {
@@ -6960,9 +6985,9 @@ int bt_disable(void)
 		return -ENOSYS;
 	}
 
-	/* Clear BT_DEV_READY before disabling HCI link. It is not set if
-	 * bt_enable() failed after opening the transport, in which case a
-	 * failed disable must not set it either.
+	/* Clear BT_DEV_READY before disabling HCI link. A failed disable
+	 * does not set it again: from here on, the Host tears down state that
+	 * cannot be brought back.
 	 *
 	 * The TX processor holds the host lock for a whole pass, so with the
 	 * lock held here no pass is under way in another thread when the
@@ -6970,7 +6995,8 @@ int bt_disable(void)
 	 * later one holds back what is queued for the connections.
 	 */
 	bt_dev_lock();
-	was_ready = atomic_test_and_clear_bit(bt_dev.flags, BT_DEV_READY);
+	atomic_set_bit(bt_dev.flags, BT_DEV_TEARDOWN);
+	atomic_clear_bit(bt_dev.flags, BT_DEV_READY);
 	bt_dev_unlock();
 
 #if defined(CONFIG_BT_BROADCASTER)
@@ -7017,39 +7043,55 @@ int bt_disable(void)
 #endif
 
 	/* Reset the Controller, unless it has stopped responding to commands.
-	 * In that case the reset is left to the next bt_enable().
+	 * In that case the reset is left to the next bt_enable(). When the
+	 * reset fails, go on as with a driver that has the no-reset quirk: what
+	 * has been torn down so far cannot be brought back, and closing the
+	 * transport is what lets bt_enable() try again, which resets the
+	 * Controller first. In both cases the caller is told, as the Controller
+	 * may go on with what it was doing.
 	 */
-	if (!drv_quirk_no_reset() && !atomic_test_bit(bt_dev.flags, BT_DEV_CMD_FAILED)) {
-
+	if (atomic_test_bit(bt_dev.flags, BT_DEV_CMD_FAILED)) {
+		reset_err = -EHOSTDOWN;
+	} else if (!drv_quirk_no_reset()) {
 		err = bt_hci_cmd_send_sync(BT_HCI_OP_RESET, NULL, NULL);
-		if (err) {
-			LOG_ERR("Failed to reset BLE controller");
-			if (was_ready) {
-				atomic_set_bit(bt_dev.flags, BT_DEV_READY);
-				/* Resume sending the data that was held back */
-				bt_tx_irq_raise();
-			}
-			atomic_clear_bit(bt_dev.flags, BT_DEV_DISABLING);
-			return err;
+		if (err == 0) {
+			hci_reset_complete();
+		} else {
+			LOG_ERR("Failed to reset the Controller (err %d)", err);
+			reset_err = -EHOSTDOWN;
 		}
-
-		hci_reset_complete();
+	} else {
+		/* The HCI driver has the no-reset quirk */
 	}
 
-	/* Tear down the connections only after the controller has been reset:
-	 * until then it still owns the packets in flight and reports their
-	 * completion, which must find the TX bookkeeping intact. What is left
-	 * afterwards is completed by the host with an error. Neither the ISO
-	 * nor the connection cleanup sends HCI commands.
+	/* What a Controller that has not been reset goes on to report must not
+	 * reach the callback of a scan that ends here, nor be written to the
+	 * results of a BR/EDR discovery that ends here, whose memory belongs to
+	 * the application.
+	 */
+	if (IS_ENABLED(CONFIG_BT_OBSERVER)) {
+		bt_scan_softreset();
+	}
+
+	if (IS_ENABLED(CONFIG_BT_CLASSIC)) {
+		bt_br_discovery_reset();
+	}
+
+	/* Tear down the connections after the reset, if any, until which the
+	 * controller owns the packets in flight and reports their completion.
+	 * What is left afterwards is completed by the host with an error. This
+	 * comes before the transport is closed, as the disconnected callback of
+	 * an ISO channel may send a command.
 	 */
 	if (IS_ENABLED(CONFIG_BT_ISO)) {
 		bt_iso_reset();
 	}
 
-#if defined(CONFIG_BT_CONN)
 	if (IS_ENABLED(CONFIG_BT_SMP)) {
 		bt_pub_key_hci_disrupted();
 	}
+
+#if defined(CONFIG_BT_CONN)
 	bt_conn_cleanup_all();
 #endif /* CONFIG_BT_CONN */
 
@@ -7077,8 +7119,9 @@ int bt_disable(void)
 		/* The transport is still open, but what has been torn down
 		 * cannot be brought back: the connections are gone, and the
 		 * controller has been reset unless the driver has the
-		 * no-reset quirk. So the stack is left not ready, where all
-		 * that can be done is to try the disable again.
+		 * no-reset quirk or the reset failed. So the stack is left not
+		 * ready, where all that can be done is to try the disable
+		 * again.
 		 */
 		atomic_set_bit(bt_dev.flags, BT_DEV_OPEN);
 		atomic_clear_bit(bt_dev.flags, BT_DEV_DISABLING);
@@ -7121,7 +7164,7 @@ int bt_disable(void)
 
 	atomic_clear_bit(bt_dev.flags, BT_DEV_DISABLING);
 
-	return 0;
+	return reset_err;
 }
 
 bool bt_is_ready(void)
