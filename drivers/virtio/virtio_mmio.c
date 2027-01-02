@@ -310,7 +310,7 @@ static int virtio_mmio_init_common(const struct device *dev)
 	BUILD_ASSERT(DT_INST_REG_SIZE(inst) >= VIRTIO_MMIO_CONFIG,                                 \
 		     "virtio-mmio reg region too small for config space");                         \
 	static struct virtio_mmio_data virtio_mmio_data##inst;                                     \
-	static struct virtio_mmio_config virtio_mmio_config##inst = {                              \
+	static const struct virtio_mmio_config virtio_mmio_config##inst = {                        \
 		DEVICE_MMIO_NAMED_ROM_INIT(reg_base, DT_DRV_INST(inst)),                           \
 		.dev_cfg_len = DT_INST_REG_SIZE(inst) - VIRTIO_MMIO_CONFIG,            \
 	};                                                                                         \
