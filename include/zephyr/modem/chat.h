@@ -34,7 +34,8 @@ struct modem_chat_script;
 /**
  * @brief Callback called to determine if a chat command should be run
  *
- * @param user_data Free to use user data set during modem_chat_init()
+ * @param user_data User data of the running script if set, otherwise the user data set
+ *                  during modem_chat_init()
  *
  * @retval true Chat command should be run
  * @retval false Chat command should be skipped
@@ -47,7 +48,8 @@ typedef bool (*modem_chat_run_check)(void *user_data);
  * @param chat Pointer to chat instance instance
  * @param argv Pointer to array of parsed arguments
  * @param argc Number of parsed arguments, arg 0 holds the exact match
- * @param user_data Free to use user data set during modem_chat_init()
+ * @param user_data User data of the running script if set and the match belongs to the
+ *                  script, otherwise the user data set during modem_chat_init()
  */
 typedef void (*modem_chat_match_callback)(struct modem_chat *chat, char **argv, uint16_t argc,
 					  void *user_data);
@@ -274,7 +276,8 @@ struct modem_chat_script_completion_info {
  * @param chat Pointer to chat instance
  * @param result Result of script execution
  * @param info Extra information about the script that was running
- * @param user_data Free to use user data set during modem_chat_init()
+ * @param user_data User data of the script if set, otherwise the user data set during
+ *                  modem_chat_init()
  */
 typedef void (*modem_chat_script_callback)(struct modem_chat *chat,
 					   enum modem_chat_script_result result,
@@ -299,6 +302,13 @@ struct modem_chat_script {
 	modem_chat_script_callback callback;
 	/** Timeout in seconds within which the script execution must terminate */
 	uint32_t timeout;
+	/**
+	 * User data passed to the run checks, response and abort match callbacks and the
+	 * completion callback of the script, in place of the user data of the chat instance.
+	 * The chat instance user data is used if NULL. Unsolicited match callbacks always
+	 * receive the chat instance user data.
+	 */
+	void *user_data;
 };
 
 #define MODEM_CHAT_SCRIPT_DEFINE(_sym, _script_chats, _abort_matches, _callback, _timeout_s)       \
@@ -659,6 +669,15 @@ int modem_chat_script_set_abort_matches(struct modem_chat_script *script,
  */
 void modem_chat_script_set_callback(struct modem_chat_script *script,
 				    modem_chat_script_callback callback);
+
+/**
+ * @brief Set modem chat script user data
+ *
+ * @param script Modem chat script instance
+ * @param user_data User data passed to the callbacks of the script, NULL to use the user
+ *                  data of the chat instance
+ */
+void modem_chat_script_set_user_data(struct modem_chat_script *script, void *user_data);
 
 /**
  * @brief Set modem chat script timeout

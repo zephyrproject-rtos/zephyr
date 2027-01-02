@@ -10,7 +10,9 @@ common:
   integration_platforms:
     - native_sim
 tests:
-  drivers.modem.cellular.state_machine: {}
+  drivers.modem.cellular.state_machine:
+    extra_configs:
+      - CONFIG_MODEM_AT_USER_PIPE=y
   drivers.modem.cellular.state_machine.on_demand:
     extra_args:
       - DTC_OVERLAY_FILE=on_demand.overlay
