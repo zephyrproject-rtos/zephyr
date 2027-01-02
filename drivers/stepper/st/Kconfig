@@ -1,0 +1,6 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Frédéric Mahiant
+# SPDX-License-Identifier: Apache-2.0
+
+comment "ST Stepper Drivers"
+
+rsource "Kconfig.l6470"

@@ -1,0 +1,43 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Frédéric Mahiant
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/gpio/arduino-header-r3.h>
+
+/ {
+	aliases {
+		stepper-driver = &l6470_stepper_driver_st_evl6470;
+		stepper-ctrl = &l6470_motion_controller_st_evl6470;
+	};
+};
+
+&arduino_spi {
+	status = "okay";
+
+	/*
+	 * CS1 (D8) is the chip select fitted by default (R16). Move the resistor to R17
+	 * (D9) or R18 (D10) when stacking several boards.
+	 */
+	cs-gpios = <&arduino_header ARDUINO_HEADER_R3_D8 GPIO_ACTIVE_LOW>;
+
+	l6470_st_evl6470: l6470@0 {
+		compatible = "st,l6470";
+		reg = <0>;
+		spi-max-frequency = <DT_FREQ_M(5)>;
+
+		/* FLAG and BUSY are open drain, pulled up to VDD on the board. */
+		stby-rst-gpios = <&arduino_header ARDUINO_HEADER_R3_D3 GPIO_ACTIVE_LOW>;
+		flag-gpios = <&arduino_header ARDUINO_HEADER_R3_A4 GPIO_ACTIVE_LOW>;
+		busy-gpios = <&arduino_header ARDUINO_HEADER_R3_A5 GPIO_ACTIVE_LOW>;
+
+		l6470_stepper_driver_st_evl6470: stepper-driver {
+			compatible = "st,l6470-stepper-driver";
+			micro-step-res = <16>;
+		};
+
+		l6470_motion_controller_st_evl6470: motion-controller {
+			compatible = "st,l6470-stepper-ctrl";
+		};
+	};
+};

@@ -1,0 +1,17 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Frédéric Mahiant
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  ST L6470 that is a member of a daisy chain. Must be a child of a
+  "st,l6470-daisy-chain" node; reg is its position in the chain, 0 being the
+  chip whose SDI is wired to the controller's MOSI.
+
+  The STBY/RST pin, if wired, belongs to the chain node. flag-gpios and
+  busy-gpios are for lines dedicated to this chip: leave them out if the
+  outputs of several chips are tied together.
+
+compatible: "st,l6470"
+
+include: "st,l6470-common.yaml"
+
+on-bus: l6470-chain

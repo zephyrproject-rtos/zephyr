@@ -32,6 +32,7 @@ rsource "adi_tmc/Kconfig"
 rsource "allegro/Kconfig"
 rsource "event_handler/Kconfig"
 rsource "gpio_stepper/Kconfig"
+rsource "st/Kconfig"
 rsource "step_dir/Kconfig"
 rsource "ti/Kconfig"
 # zephyr-keep-sorted-stop

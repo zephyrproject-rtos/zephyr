@@ -1,0 +1,58 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Frédéric Mahiant
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Daisy chain of ST L6470 sharing one chip select: SDO of each chip feeds SDI
+  of the next, the last SDO returns to MISO. Each chip is a "st,l6470" child.
+
+  Example:
+
+    &spi1 {
+        l6470-chain@0 {
+            compatible = "st,l6470-daisy-chain";
+            reg = <0>;
+            spi-max-frequency = <DT_FREQ_M(5)>;
+            chain-length = <2>;
+            #address-cells = <1>;
+            #size-cells = <0>;
+
+            l6470@0 {
+                compatible = "st,l6470";
+                reg = <0>;
+                /* chip properties and stepper-driver/stepper-ctrl children */
+            };
+
+            l6470@1 {
+                compatible = "st,l6470";
+                reg = <1>;
+            };
+        };
+    };
+
+compatible: "st,l6470-daisy-chain"
+
+include: spi-device.yaml
+
+bus: l6470-chain
+
+properties:
+  "#address-cells":
+    required: true
+    const: 1
+
+  "#size-cells":
+    required: true
+    const: 0
+
+  chain-length:
+    type: int
+    required: true
+    description: |
+      Number of chips physically in the chain, including those without an
+      enabled child node.
+
+  stby-rst-gpios:
+    type: phandle-array
+    description: |
+      STBY/RST pin (active low) common to the whole chain. When present the
+      chips are reset through it at init, otherwise with ResetDevice.

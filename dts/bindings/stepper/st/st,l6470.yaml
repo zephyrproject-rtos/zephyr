@@ -1,0 +1,54 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Frédéric Mahiant
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  ST L6470 (dSPIN) fully integrated microstepping motor driver with motion
+  engine and SPI.
+
+  The parent node holds the bus, the control pins and the chip-level
+  configuration. The power stage and the motion engine are exposed by two
+  child nodes, "st,l6470-stepper-driver" and "st,l6470-stepper-ctrl".
+
+  The chip uses SPI mode 3 with chip select released after every byte,
+  at up to 5 MHz.
+
+  Defaults of the register properties are the chip reset values.
+
+  This binding is for a chip with its own chip select. For chips in a daisy
+  chain, see "st,l6470-daisy-chain".
+
+  Example:
+
+    &spi1 {
+        l6470: l6470@0 {
+            compatible = "st,l6470";
+            reg = <0>;
+            spi-max-frequency = <DT_FREQ_M(5)>;
+            stby-rst-gpios = <&gpioa 8 GPIO_ACTIVE_LOW>;
+            flag-gpios = <&gpioa 9 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+            busy-gpios = <&gpioa 10 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+            kval-run = <0x40>;
+
+            l6470_drv: stepper-driver {
+                compatible = "st,l6470-stepper-driver";
+                micro-step-res = <128>;
+            };
+
+            l6470_ctrl: motion-controller {
+                compatible = "st,l6470-stepper-ctrl";
+            };
+        };
+    };
+
+compatible: "st,l6470"
+
+include: [spi-device.yaml, "st,l6470-common.yaml"]
+
+on-bus: spi
+
+properties:
+  stby-rst-gpios:
+    type: phandle-array
+    description: |
+      STBY/RST pin (active low). When present the chip is reset through this
+      pin at init, otherwise with the ResetDevice command.
