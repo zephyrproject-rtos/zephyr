@@ -58,10 +58,10 @@
 #endif
 
 #if defined(CONFIG_64BIT)
-#define NBITS          64
+#define NBITS          64U
 #define TRAILING_ZEROS u64_count_trailing_zeros
 #else
-#define NBITS          32
+#define NBITS          32U
 #define TRAILING_ZEROS u32_count_trailing_zeros
 #endif /* CONFIG_64BIT */
 
@@ -294,7 +294,7 @@ static ALWAYS_INLINE unsigned int z_priq_mq_best_queue_index(struct _priq_mq *pq
 
 	do {
 		if (likely(pq->bitmask[i])) {
-			return i * NBITS + TRAILING_ZEROS(pq->bitmask[i]);
+			return i * NBITS + (unsigned int)TRAILING_ZEROS(pq->bitmask[i]);
 		}
 		i++;
 	} while (i < PRIQ_BITMAP_SIZE);

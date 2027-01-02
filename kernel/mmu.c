@@ -1297,7 +1297,7 @@ static void mark_linker_section_pinned(void *start_addr, void *end_addr,
 
 	VIRT_FOREACH(UINT_TO_POINTER(pinned_start), pinned_size, addr)
 	{
-		pf = k_mem_phys_to_page_frame(K_MEM_BOOT_VIRT_TO_PHYS(addr));
+		pf = k_mem_phys_to_page_frame(k_mem_boot_virt_to_phys(addr));
 		frame_mapped_set(pf, addr);
 
 		if (pin) {
@@ -1379,7 +1379,7 @@ void z_mem_manage_init(void)
 	 */
 	VIRT_FOREACH(K_MEM_KERNEL_VIRT_START, K_MEM_KERNEL_VIRT_SIZE, addr)
 	{
-		pf = k_mem_phys_to_page_frame(K_MEM_BOOT_VIRT_TO_PHYS(addr));
+		pf = k_mem_phys_to_page_frame(k_mem_boot_virt_to_phys(addr));
 		frame_mapped_set(pf, addr);
 		k_mem_page_frame_set(pf, K_MEM_PAGE_FRAME_PINNED);
 	}
@@ -1766,7 +1766,7 @@ out:
 }
 
 static inline void paging_stats_faults_inc(struct k_thread *faulting_thread,
-					   int key)
+					   unsigned int key)
 {
 #ifdef CONFIG_DEMAND_PAGING_STATS
 	bool is_irq_unlocked = arch_irq_unlocked(key);

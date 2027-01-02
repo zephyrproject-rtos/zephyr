@@ -290,7 +290,7 @@ static bool hvx_claim(struct k_thread *thread, bool preemptible)
 bool z_hexagon_hvx_trap(bool irqs_enabled)
 {
 	struct k_thread *thread = _current;
-	bool preemptible = irqs_enabled && (thread_is_preemptible(thread) != 0);
+	bool preemptible = irqs_enabled && thread_is_preemptible(thread);
 	struct hvx_hw_state *hw;
 	bool wait = false;
 	bool ok;
