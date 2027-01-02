@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Marcin Niestroj
+# SPDX-License-Identifier: Apache-2.0
+
+shield:
+  name: seeed_wio_sx1262_xiao
+  full_name: Wio-SX1262 for XIAO
+  vendor: seeed
+  supported_features:
+    - lora
+    - input
