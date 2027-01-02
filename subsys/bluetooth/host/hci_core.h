@@ -115,7 +115,11 @@ enum {
 #endif
 
 enum {
-	/* Advertising set has been created in the host. */
+	/* Advertising set has been reserved for creation in the host. Only used when
+	 * CONFIG_BT_EXT_ADV=y
+	 */
+	BT_ADV_RESERVED,
+	/* Advertising set has been created and finalized for use */
 	BT_ADV_CREATED,
 	/* Advertising parameters has been set in the controller.
 	 * This implies that the advertising set has been created in the
@@ -244,8 +248,6 @@ struct bt_le_ext_adv {
 	struct bt_le_decision_state decision;
 #endif /* CONFIG_BT_DECISION_BASED_ADV_FILTERING */
 
-	ATOMIC_DEFINE(flags, BT_ADV_NUM_FLAGS);
-
 	/** The options used to set the parameters for this advertising set
 	 * @ref bt_le_adv_param
 	 *
@@ -257,6 +259,9 @@ struct bt_le_ext_adv {
 #if defined(CONFIG_BT_LIM_ADV)
 	struct k_work_delayable	lim_adv_timeout_work;
 #endif /* CONFIG_BT_LIM_ADV */
+
+	/* Shall be the last field in this struct, as we use `offsetof` to clear the above data */
+	ATOMIC_DEFINE(flags, BT_ADV_NUM_FLAGS);
 };
 
 enum {
