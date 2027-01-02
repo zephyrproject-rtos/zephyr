@@ -43,9 +43,9 @@ static const struct lwan_dr_params eu868_dr_table[] = {
 	[1] = { .sf = SF_11, .bw = BW_125_KHZ, .max_payload = 51 },
 	[2] = { .sf = SF_10, .bw = BW_125_KHZ, .max_payload = 51 },
 	[3] = { .sf = SF_9,  .bw = BW_125_KHZ, .max_payload = 115 },
-	[4] = { .sf = SF_8,  .bw = BW_125_KHZ, .max_payload = 222 },
-	[5] = { .sf = SF_7,  .bw = BW_125_KHZ, .max_payload = 222 },
-	[6] = { .sf = SF_7,  .bw = BW_250_KHZ, .max_payload = 222 },
+	[4] = { .sf = SF_8,  .bw = BW_125_KHZ, .max_payload = LWAN_MAX_REGION_PAYLOAD },
+	[5] = { .sf = SF_7,  .bw = BW_125_KHZ, .max_payload = LWAN_MAX_REGION_PAYLOAD },
+	[6] = { .sf = SF_7,  .bw = BW_250_KHZ, .max_payload = LWAN_MAX_REGION_PAYLOAD },
 };
 
 #define EU868_DR_COUNT		ARRAY_SIZE(eu868_dr_table)

@@ -52,16 +52,16 @@ LOG_MODULE_REGISTER(lorawan_native_au915, CONFIG_LORAWAN_LOG_LEVEL);
  * use before the network asks for them; both also pull in downlink DR14 and
  * DR0.
  *
- * Maximum payloads are the repeater-compatible N values of Table 44.
+ * Maximum payloads are the N values of Tables 44 and 45.
  */
 static const struct lwan_dr_params au915_ul_dr_table[] = {
 	[0] = {.sf = SF_12, .bw = BW_125_KHZ, .max_payload = 51},
 	[1] = {.sf = SF_11, .bw = BW_125_KHZ, .max_payload = 51},
 	[2] = {.sf = SF_10, .bw = BW_125_KHZ, .max_payload = 51},
 	[3] = {.sf = SF_9, .bw = BW_125_KHZ, .max_payload = 115},
-	[4] = {.sf = SF_8, .bw = BW_125_KHZ, .max_payload = 222},
-	[5] = {.sf = SF_7, .bw = BW_125_KHZ, .max_payload = 222},
-	[6] = {.sf = SF_8, .bw = BW_500_KHZ, .max_payload = 222},
+	[4] = {.sf = SF_8, .bw = BW_125_KHZ, .max_payload = LWAN_MAX_REGION_PAYLOAD},
+	[5] = {.sf = SF_7, .bw = BW_125_KHZ, .max_payload = LWAN_MAX_REGION_PAYLOAD},
+	[6] = {.sf = SF_8, .bw = BW_500_KHZ, .max_payload = LWAN_MAX_REGION_PAYLOAD},
 };
 
 #define AU915_UL_DR_COUNT ARRAY_SIZE(au915_ul_dr_table)
@@ -80,8 +80,8 @@ static const struct lwan_dr_params au915_ul_dwell_dr_table[] = {
 	[0] = {.sf = SF_10, .bw = BW_125_KHZ, .max_payload = 11},
 	[1] = {.sf = SF_9, .bw = BW_125_KHZ, .max_payload = 53},
 	[2] = {.sf = SF_8, .bw = BW_125_KHZ, .max_payload = 125},
-	[3] = {.sf = SF_7, .bw = BW_125_KHZ, .max_payload = 222},
-	[4] = {.sf = SF_8, .bw = BW_500_KHZ, .max_payload = 222},
+	[3] = {.sf = SF_7, .bw = BW_125_KHZ, .max_payload = LWAN_MAX_REGION_PAYLOAD},
+	[4] = {.sf = SF_8, .bw = BW_500_KHZ, .max_payload = LWAN_MAX_REGION_PAYLOAD},
 };
 
 #define AU915_UL_DWELL_DR_MAX (AU915_UL_DWELL_DR_MIN + ARRAY_SIZE(au915_ul_dwell_dr_table) - 1)
@@ -96,10 +96,10 @@ static const struct lwan_dr_params au915_ul_dwell_dr_table[] = {
 static const struct lwan_dr_params au915_dl_dr_table[] = {
 	[0] = {.sf = SF_12, .bw = BW_500_KHZ, .max_payload = 53},
 	[1] = {.sf = SF_11, .bw = BW_500_KHZ, .max_payload = 129},
-	[2] = {.sf = SF_10, .bw = BW_500_KHZ, .max_payload = 222},
-	[3] = {.sf = SF_9, .bw = BW_500_KHZ, .max_payload = 222},
-	[4] = {.sf = SF_8, .bw = BW_500_KHZ, .max_payload = 222},
-	[5] = {.sf = SF_7, .bw = BW_500_KHZ, .max_payload = 222},
+	[2] = {.sf = SF_10, .bw = BW_500_KHZ, .max_payload = LWAN_MAX_REGION_PAYLOAD},
+	[3] = {.sf = SF_9, .bw = BW_500_KHZ, .max_payload = LWAN_MAX_REGION_PAYLOAD},
+	[4] = {.sf = SF_8, .bw = BW_500_KHZ, .max_payload = LWAN_MAX_REGION_PAYLOAD},
+	[5] = {.sf = SF_7, .bw = BW_500_KHZ, .max_payload = LWAN_MAX_REGION_PAYLOAD},
 };
 
 #define AU915_DL_DR_COUNT ARRAY_SIZE(au915_dl_dr_table)

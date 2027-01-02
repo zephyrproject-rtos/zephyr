@@ -45,6 +45,28 @@ ZTEST(lorawan_native_uplink, test_send_invalid_message_type)
 	zassert_equal(fake_lora_send_async_fake.call_count, 1U);
 }
 
+ZTEST(lorawan_native_uplink, test_max_uplink_payload)
+{
+	uint8_t payload[243] = {0x5A};
+	uint8_t limit = IS_ENABLED(CONFIG_LORAWAN_NATIVE_REPEATER_COMPATIBLE) ? 222U : 242U;
+	uint8_t max_next_payload;
+	uint8_t max_payload;
+
+	prepare_send_test();
+	zassert_ok(lorawan_set_datarate(LORAWAN_DR_5));
+	lorawan_get_payload_sizes(&max_next_payload, &max_payload);
+	zassert_equal(max_payload, limit);
+	zassert_equal(max_next_payload, limit);
+	zassert_equal(lorawan_send(APP_PORT, payload, limit + 1U, LORAWAN_MSG_UNCONFIRMED),
+		      -EMSGSIZE);
+
+	network_server_prepare_uplink_no_response(LORAWAN_MSG_UNCONFIRMED, APP_PORT, payload,
+						  limit);
+	network_server_expect_uplink_datarate(LORAWAN_DR_5);
+	zassert_ok(lorawan_send(APP_PORT, payload, limit, LORAWAN_MSG_UNCONFIRMED));
+	zassert_equal(fake_lora_send_async_fake.call_count, 1U);
+}
+
 ZTEST(lorawan_native_uplink, test_api_returns_error_before_join)
 {
 	zassert_equal(
