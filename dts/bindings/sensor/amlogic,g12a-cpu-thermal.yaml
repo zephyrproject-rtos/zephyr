@@ -1,0 +1,8 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+description: Amlogic Meson G12A and G12B CPU die temperature sensor
+
+compatible: "amlogic,g12a-cpu-thermal"
+
+include: amlogic,g12a-thermal-common.yaml
