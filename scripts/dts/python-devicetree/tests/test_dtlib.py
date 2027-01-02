@@ -193,6 +193,15 @@ def test_cell_parsing():
 /dts-v1/;
 
 / {
+	a = < 08 >;
+};
+""",
+":4 (column 8): parse error: invalid octal literal '08'")
+
+    verify_error_endswith("""
+/dts-v1/;
+
+/ {
 	a = /bits/ 16 < 0x10000 >;
 };
 """,
