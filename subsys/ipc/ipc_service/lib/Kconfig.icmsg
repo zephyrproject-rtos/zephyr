@@ -52,7 +52,8 @@ config IPC_SERVICE_BACKEND_ICMSG_WQ_STACK_SIZE
 config IPC_SERVICE_BACKEND_ICMSG_WQ_PRIORITY
 	int "Priority of RX work queue thread"
 	default -1
-	range -256 -1
+	# NUM_COOP_PRIORITIES is at most 128. Check its configured value in icmsg.c.
+	range -128 -1
 	help
 	  Priority of the ICMSG RX work queue thread.
 	  The ICMSG library in its simplicity requires the workqueue to execute
