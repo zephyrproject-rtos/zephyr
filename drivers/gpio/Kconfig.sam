@@ -23,5 +23,5 @@ config GPIO_SAM_PIO4
 	default y
 	depends on DT_HAS_MICROCHIP_SAM_PIO4_ENABLED
 	help
-	  Microchip Parallel Input/Output Controller is used on SAMA5D2 and
-	  SAMA7G5 SoC series
+	  Microchip Parallel Input/Output Controller is used on SAMA5D2,
+	  SAMA7G5 and SAMRH7X SoC series

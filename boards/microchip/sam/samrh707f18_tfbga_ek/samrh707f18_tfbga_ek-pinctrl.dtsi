@@ -1,0 +1,16 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 CisLunar Industries
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <dt-bindings/sam/samrh7x/samrh707-pinctrl.h>
+
+&pinctrl {
+	flexcom1_uart_default: flexcom1_uart_default {
+		group1 {
+			pinmux = <PIN_PB4__FLEXCOM1_IO0>, /* TX */
+				 <PIN_PB5__FLEXCOM1_IO1>; /* RX */
+		};
+	};
+};

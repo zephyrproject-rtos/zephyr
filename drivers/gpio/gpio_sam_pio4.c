@@ -61,16 +61,16 @@ static int gpio_sam_config(const struct device *dev, gpio_pin_t pin,
 	if ((flags & GPIO_SINGLE_ENDED) != 0U) {
 		if ((flags & GPIO_LINE_OPEN_DRAIN) != 0U) {
 			/* Enable open-drain drive mode */
-			conf &= ~PIO_S_PIO_CFGR_OPD_Msk;
-			conf |= PIO_S_PIO_CFGR_OPD(PIO_S_PIO_CFGR_OPD_ENABLED_Val);
+			conf &= ~PIO_CFGR_OPD_Msk;
+			conf |= PIO_CFGR_OPD(PIO_CFGR_OPD_ENABLED_Val);
 		} else {
 			/* Open-drain is the only supported single-ended mode */
 			return -ENOTSUP;
 		}
 	} else {
 		/* Disable open-drain drive mode */
-		conf &= ~PIO_S_PIO_CFGR_OPD_Msk;
-		conf |= PIO_S_PIO_CFGR_OPD(PIO_S_PIO_CFGR_OPD_DISABLED_Val);
+		conf &= ~PIO_CFGR_OPD_Msk;
+		conf |= PIO_CFGR_OPD(PIO_CFGR_OPD_DISABLED_Val);
 	}
 
 	if ((flags & (GPIO_OUTPUT | GPIO_INPUT)) == 0U) {
@@ -82,9 +82,9 @@ static int gpio_sam_config(const struct device *dev, gpio_pin_t pin,
 		conf &= ~(PIO_CFGR_PUEN_Msk | PIO_CFGR_PDEN_Msk);
 
 		/* Let the PIO control the pin (instead of a peripheral). */
-		conf &= ~PIO_S_PIO_CFGR_FUNC_Msk;
+		conf &= ~PIO_CFGR_FUNC_Msk;
 		/* Disable output. */
-		conf &= ~PIO_S_PIO_CFGR_DIR_Msk;
+		conf &= ~PIO_CFGR_DIR_Msk;
 
 		/* Update PIO configuration */
 		key = k_spin_lock(&context->lock);
@@ -103,11 +103,11 @@ static int gpio_sam_config(const struct device *dev, gpio_pin_t pin,
 			pio->PIO_SODR = mask;
 		}
 
-		conf &= ~PIO_S_PIO_CFGR_DIR_Msk;
-		conf |= PIO_S_PIO_CFGR_DIR(PIO_S_PIO_CFGR_DIR_OUTPUT_Val);
+		conf &= ~PIO_CFGR_DIR_Msk;
+		conf |= PIO_CFGR_DIR(PIO_CFGR_DIR_OUTPUT_Val);
 	} else { /* GPIO_INPUT */
-		conf &= ~PIO_S_PIO_CFGR_DIR_Msk;
-		conf |= PIO_S_PIO_CFGR_DIR(PIO_S_PIO_CFGR_DIR_INPUT_Val);
+		conf &= ~PIO_CFGR_DIR_Msk;
+		conf |= PIO_CFGR_DIR(PIO_CFGR_DIR_INPUT_Val);
 	}
 
 	/* Disable pull-up and pull-down by default */
@@ -136,6 +136,8 @@ static int gpio_sam_config(const struct device *dev, gpio_pin_t pin,
 	}
 #endif /* PIO_CFGR_SR_Msk && PIO_CFGR_SR_ENABLED_Val */
 
+	/* The input filter is not available on SAMRH7X devices. */
+#if defined(PIO_CFGR_IFEN_Msk) && defined(PIO_CFGR_IFSCEN_Msk)
 	if ((flags & SAM_GPIO_DEBOUNCE) != 0U) {
 		conf |= PIO_CFGR_IFEN(PIO_CFGR_IFEN_ENABLED_Val);
 		conf |= PIO_CFGR_IFSCEN(PIO_CFGR_IFSCEN_ENABLED_Val);
@@ -143,6 +145,8 @@ static int gpio_sam_config(const struct device *dev, gpio_pin_t pin,
 		conf &= ~PIO_CFGR_IFEN_Msk;
 		conf &= ~PIO_CFGR_IFSCEN_Msk;
 	}
+#endif /* PIO_CFGR_IFEN_Msk && PIO_CFGR_IFSCEN_Msk */
+
 	if ((flags & SAM_GPIO_DIS_SCHMIT) != 0U) {
 		/* Disable schmitt trigger */
 		conf |= PIO_CFGR_SCHMITT(PIO_CFGR_SCHMITT_DISABLED_Val);
@@ -157,8 +161,8 @@ static int gpio_sam_config(const struct device *dev, gpio_pin_t pin,
 	}
 
 	/* Enable the PIO to control the pin (instead of a peripheral). */
-	conf &= ~PIO_S_PIO_CFGR_FUNC_Msk;
-	conf |= PIO_S_PIO_CFGR_FUNC(PIO_S_PIO_CFGR_FUNC_GPIO_Val);
+	conf &= ~PIO_CFGR_FUNC_Msk;
+	conf |= PIO_CFGR_FUNC(PIO_CFGR_FUNC_GPIO_Val);
 
 	/* Update PIO configuration */
 	key = k_spin_lock(&context->lock);
@@ -262,23 +266,23 @@ static int gpio_sam_pin_interrupt_configure(const struct device *dev,
 	conf = pio->PIO_CFGR;
 	k_spin_unlock(&context->lock, key);
 
-	conf &= ~PIO_S_PIO_CFGR_EVTSEL_Msk;
+	conf &= ~PIO_CFGR_EVTSEL_Msk;
 
 	if (mode == GPIO_INT_MODE_LEVEL) {
 		if (trig == GPIO_INT_TRIG_LOW) {
-			conf |= PIO_S_PIO_CFGR_EVTSEL(PIO_S_PIO_CFGR_EVTSEL_LOW_Val);
+			conf |= PIO_CFGR_EVTSEL(PIO_CFGR_EVTSEL_LOW_Val);
 		} else if (trig == GPIO_INT_TRIG_HIGH) {
-			conf |= PIO_S_PIO_CFGR_EVTSEL(PIO_S_PIO_CFGR_EVTSEL_HIGH_Val);
+			conf |= PIO_CFGR_EVTSEL(PIO_CFGR_EVTSEL_HIGH_Val);
 		} else {
 			return -ENOTSUP;
 		}
 	} else { /* GPIO_INT_MODE_EDGE */
 		if (trig == GPIO_INT_TRIG_LOW) {
-			conf |= PIO_S_PIO_CFGR_EVTSEL(PIO_S_PIO_CFGR_EVTSEL_FALLING_Val);
+			conf |= PIO_CFGR_EVTSEL(PIO_CFGR_EVTSEL_FALLING_Val);
 		} else if (trig == GPIO_INT_TRIG_HIGH) {
-			conf |= PIO_S_PIO_CFGR_EVTSEL(PIO_S_PIO_CFGR_EVTSEL_RISING_Val);
+			conf |= PIO_CFGR_EVTSEL(PIO_CFGR_EVTSEL_RISING_Val);
 		} else if (trig == GPIO_INT_TRIG_BOTH) {
-			conf |= PIO_S_PIO_CFGR_EVTSEL(PIO_S_PIO_CFGR_EVTSEL_BOTH_Val);
+			conf |= PIO_CFGR_EVTSEL(PIO_CFGR_EVTSEL_BOTH_Val);
 		} else {
 			return -ENOTSUP;
 		}

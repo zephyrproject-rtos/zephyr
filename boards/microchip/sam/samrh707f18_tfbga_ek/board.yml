@@ -1,0 +1,9 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 CisLunar Industries
+# SPDX-License-Identifier: Apache-2.0
+
+board:
+  name: samrh707f18_tfbga_ek
+  full_name: SAMRH707F18-TFBGA-EK Evaluation Kit
+  vendor: microchip
+  socs:
+    - name: samrh707f18b
