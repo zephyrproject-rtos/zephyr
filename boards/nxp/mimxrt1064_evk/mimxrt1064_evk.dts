@@ -409,3 +409,7 @@ dvp_fpc24_interface: &csi {};
 
 	status = "okay";
 };
+
+&tempmon {
+	status = "okay";
+};
