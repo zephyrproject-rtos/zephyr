@@ -20,6 +20,7 @@
 #include <zephyr/bluetooth/gatt.h>
 #include <zephyr/net_buf.h>
 #include <zephyr/sys/atomic.h>
+#include <zephyr/sys/util_macro.h>
 #include <zephyr/types.h>
 
 #define BT_TBS_MIN_URI_LEN                         3U /* a:b */
@@ -328,6 +329,32 @@ struct bt_tbs_instance {
 	uint16_t optional_opcodes_handle;
 #endif /* defined(CONFIG_BT_TBS_CLIENT_OPTIONAL_OPCODES) */
 	uint16_t termination_reason_handle;
+	/* The characteristics found by the current discovery. Discovery uses the first
+	 * declaration of a characteristic and ignores the later ones.
+	 */
+	struct {
+		IF_ENABLED(CONFIG_BT_TBS_CLIENT_BEARER_PROVIDER_NAME, (bool provider_name: 1;))
+		IF_ENABLED(CONFIG_BT_TBS_CLIENT_BEARER_UCI, (bool bearer_uci: 1;))
+		IF_ENABLED(CONFIG_BT_TBS_CLIENT_BEARER_TECHNOLOGY, (bool technology: 1;))
+		IF_ENABLED(CONFIG_BT_TBS_CLIENT_BEARER_URI_SCHEMES_SUPPORTED_LIST,
+			   (bool uri_list: 1;))
+		IF_ENABLED(CONFIG_BT_TBS_CLIENT_BEARER_SIGNAL_STRENGTH, (bool signal_strength: 1;))
+#if defined(CONFIG_BT_TBS_CLIENT_READ_BEARER_SIGNAL_INTERVAL) ||                                   \
+	defined(CONFIG_BT_TBS_CLIENT_SET_BEARER_SIGNAL_INTERVAL)
+		bool signal_interval: 1;
+#endif /* defined(CONFIG_BT_TBS_CLIENT_READ_BEARER_SIGNAL_INTERVAL) || */
+/* defined(CONFIG_BT_TBS_CLIENT_SET_BEARER_SIGNAL_INTERVAL) */
+		IF_ENABLED(CONFIG_BT_TBS_CLIENT_BEARER_LIST_CURRENT_CALLS, (bool current_calls: 1;))
+		IF_ENABLED(CONFIG_BT_TBS_CLIENT_CCID, (bool ccid: 1;))
+		IF_ENABLED(CONFIG_BT_TBS_CLIENT_INCOMING_URI, (bool in_target_uri: 1;))
+		IF_ENABLED(CONFIG_BT_TBS_CLIENT_STATUS_FLAGS, (bool status_flags: 1;))
+		IF_ENABLED(CONFIG_BT_TBS_CLIENT_CP_PROCEDURES, (bool call_cp: 1;))
+		IF_ENABLED(CONFIG_BT_TBS_CLIENT_OPTIONAL_OPCODES, (bool optional_opcodes: 1;))
+		IF_ENABLED(CONFIG_BT_TBS_CLIENT_CALL_FRIENDLY_NAME, (bool friendly_name: 1;))
+		IF_ENABLED(CONFIG_BT_TBS_CLIENT_INCOMING_CALL, (bool incoming_call: 1;))
+		bool call_state: 1;
+		bool termination_reason: 1;
+	} found;
 
 #if defined(CONFIG_BT_TBS_CLIENT_CCID)
 	uint8_t ccid;
