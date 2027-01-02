@@ -462,7 +462,7 @@ static DEVICE_API(pcie_ctrl, pcie_ecam_api) = {
 			DT_FOREACH_RANGE(DT_DRV_INST(n), PCIE_RANGE_FORMAT)	\
 		},								\
 	};									\
-	DEVICE_DT_INST_DEFINE(n, &pcie_ecam_init, NULL,				\
+	DEVICE_DT_INST_DEFINE(n, pcie_ecam_init, NULL,				\
 			      &pcie_ecam_data##n,				\
 			      &pcie_ecam_config##n,				\
 			      PRE_KERNEL_1,					\
