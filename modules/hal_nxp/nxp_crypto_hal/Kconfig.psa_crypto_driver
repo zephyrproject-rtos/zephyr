@@ -36,6 +36,28 @@ config PSA_CRYPTO_DRIVER_SGI_PKC
 	  Enables SGI PKC support in psa-crypto-driver component.
 	  Enabled by default on SoCs that integrate the SGI PKC accelerator.
 
+config PSA_CRYPTO_DRIVER_DCP
+	bool "DCP support in psa-crypto-driver"
+	depends on MBEDTLS_PSA_CRYPTO_C && HAS_MCUX_DCP
+	depends on DT_HAS_NXP_MCUX_DCP_ENABLED
+	select NOCACHE_MEMORY if ARCH_HAS_NOCACHE_MEMORY_SUPPORT
+	default y
+	help
+	  Enables DCP support in psa-crypto-driver component.
+	  Enabled by default on SoCs that integrate the DCP accelerator.
+	  The driver allocates cache-line aligned bounce buffers for cipher
+	  operations from the system heap.
+
+config HEAP_MEM_POOL_ADD_SIZE_PSA_CRYPTO_DRIVER_DCP
+	int "Heap size reserved for the DCP psa-crypto-driver"
+	depends on PSA_CRYPTO_DRIVER_DCP
+	default 4096
+	help
+	  System heap space for the cache-line aligned input/output buffers
+	  the DCP driver allocates for each cipher operation. Increase this
+	  if cipher operations on large messages fail with
+	  PSA_ERROR_INSUFFICIENT_MEMORY.
+
 config PSA_CRYPTO_DRIVER_THREAD_EN
 	bool "PSA Crypto Thread"
 	depends on MBEDTLS_PSA_CRYPTO_C
