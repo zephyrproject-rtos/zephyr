@@ -742,10 +742,6 @@ static const struct st730x_specific st7306_specifics = {
 };
 #endif
 
-#define ST730X_WORD_SIZE(inst)                                                                     \
-	((DT_STRING_UPPER_TOKEN(inst, mipi_mode) == MIPI_DBI_MODE_SPI_4WIRE) ? SPI_WORD_SET(8)     \
-									     : SPI_WORD_SET(9))
-
 #define ST730X_IS_RBW(node_id) IS_EQ(DT_ENUM_IDX_OR(node_id, color_mode, 0), 1)
 
 #define ST730X_BPPX(node_id) COND_CASE_1(ST730X_IS_RBW(node_id), (2), (1))
@@ -797,7 +793,7 @@ static const struct st730x_specific st7306_specifics = {
 	static const struct st730x_config config##node_id = {                                      \
 		.mipi_dev = DEVICE_DT_GET(DT_PARENT(node_id)),                                     \
 		.dbi_config = MIPI_DBI_CONFIG_DT(                                                  \
-			node_id, ST730X_WORD_SIZE(node_id) | SPI_OP_MODE_CONTROLLER, 0),           \
+			node_id, MIPI_DBI_SPI_WORD_SIZE_DT(node_id) | SPI_OP_MODE_CONTROLLER, 0),  \
 		.height = DT_PROP(node_id, height),                                                \
 		.width = DT_PROP(node_id, width),                                                  \
 		.start_line = DT_PROP(node_id, start_line),                                        \

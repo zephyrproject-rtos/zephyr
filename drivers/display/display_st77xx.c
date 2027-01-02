@@ -473,10 +473,6 @@ static DEVICE_API(display, st77xx_api) = {
 	(ST77XX_ROTATED(inst) ? DT_INST_PROP_OR(inst, x_offset, 0) :				\
 				DT_INST_PROP_OR(inst, y_offset, 0))
 
-#define ST77XX_SPI_WORD_SIZE(inst)								\
-	((DT_INST_STRING_UPPER_TOKEN(inst, mipi_mode) == MIPI_DBI_MODE_SPI_4WIRE) ?		\
-	 SPI_WORD_SET(8) : SPI_WORD_SET(9))
-
 /* The panel fields every controller takes from the same properties */
 #define ST77XX_CONFIG_PANEL(inst)								\
 	.mipi_dev = DEVICE_DT_GET(DT_INST_PARENT(inst)),					\
@@ -550,7 +546,7 @@ static DEVICE_API(display, st77xx_api) = {
 		ST77XX_CONFIG_PANEL(inst),							\
 		.dbi_config = MIPI_DBI_CONFIG_DT_INST(inst,					\
 						      SPI_OP_MODE_CONTROLLER |			\
-						      ST77XX_SPI_WORD_SIZE(inst) |		\
+						      MIPI_DBI_SPI_WORD_SIZE_DT_INST(inst) |	\
 						      SPI_HOLD_ON_CS | SPI_LOCK_ON, 0),		\
 		.pixel_format = ST7735R_PIXEL_FORMAT(inst),					\
 		.hold_cs = true,								\
@@ -627,7 +623,7 @@ static DEVICE_API(display, st77xx_api) = {
 	static const struct st77xx_config st7789v_config_##inst = {				\
 		ST77XX_CONFIG_PANEL(inst),							\
 		.dbi_config = MIPI_DBI_CONFIG_DT_INST(inst,					\
-						      ST77XX_SPI_WORD_SIZE(inst) |		\
+						      MIPI_DBI_SPI_WORD_SIZE_DT_INST(inst) |	\
 						      SPI_OP_MODE_CONTROLLER, 0),		\
 		.pixel_format = PIX_FMT_DT_INST(inst),						\
 		.reset = {									\

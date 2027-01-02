@@ -26,7 +26,7 @@
  * @brief Interfaces for MIPI-DBI (Display Bus Interface).
  * @defgroup mipi_dbi_interface MIPI-DBI
  * @since 3.6
- * @version 1.0.0
+ * @version 1.1.0
  * @ingroup display_interface
  * @{
  */
@@ -70,6 +70,29 @@ extern "C" {
 	.gpio = MIPI_DBI_SPI_CS_GPIOS_DT_SPEC_GET(node_id),		\
 	.delay = delay_,
 /** @endcond */
+
+/**
+ * @brief Get the SPI word size of a MIPI DBI device from devicetree
+ *
+ * In 3 wire SPI mode the data/command bit is sent ahead of each byte, so a word
+ * is 9 bits. In every other mode a word is 8 bits.
+ *
+ * @param node_id Devicetree node identifier for the MIPI DBI device
+ * @return SPI_WORD_SET(9) if the mipi-mode property is MIPI_DBI_MODE_SPI_3WIRE,
+ *         SPI_WORD_SET(8) otherwise
+ */
+#define MIPI_DBI_SPI_WORD_SIZE_DT(node_id)					\
+	((DT_STRING_UPPER_TOKEN(node_id, mipi_mode) == MIPI_DBI_MODE_SPI_3WIRE) ?	\
+	 SPI_WORD_SET(9) : SPI_WORD_SET(8))
+
+/**
+ * @brief Get the SPI word size of a MIPI DBI device from devicetree instance
+ *
+ * Equivalent to MIPI_DBI_SPI_WORD_SIZE_DT(DT_DRV_INST(inst))
+ * @param inst Instance of the MIPI DBI device
+ */
+#define MIPI_DBI_SPI_WORD_SIZE_DT_INST(inst)					\
+	MIPI_DBI_SPI_WORD_SIZE_DT(DT_DRV_INST(inst))
 
 /**
  * @brief initialize a MIPI DBI SPI configuration struct from devicetree
