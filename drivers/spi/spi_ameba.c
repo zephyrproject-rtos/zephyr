@@ -1143,7 +1143,7 @@ static DEVICE_API(spi, ameba_spi_api) = {
 		.clock_subsys = (clock_control_subsys_t)DT_INST_CLOCKS_CELL(n, idx),               \
 		IF_ENABLED(CONFIG_SPI_AMEBA_INTERRUPT, \
 			(.irq_configure = spi_ameba_irq_configure_##n,)) };                        \
-	DEVICE_DT_INST_DEFINE(n, &spi_ameba_init, NULL, &spi_ameba_data_##n,                       \
+	DEVICE_DT_INST_DEFINE(n, spi_ameba_init, NULL, &spi_ameba_data_##n,                        \
 			      &spi_ameba_config_##n, POST_KERNEL, CONFIG_SPI_INIT_PRIORITY,        \
 			      &ameba_spi_api);
 

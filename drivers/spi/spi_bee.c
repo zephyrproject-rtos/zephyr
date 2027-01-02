@@ -889,7 +889,7 @@ static DEVICE_API(spi, spi_bee_driver_api) = {
 						 DT_INST_PROP_OR(index, is_slave, false)),         \
 		IF_ENABLED(CONFIG_SPI_BEE_INTERRUPT,                                               \
 			   (.irq_configure = spi_bee_irq_config_##index))}; \
-	DEVICE_DT_INST_DEFINE(index, &spi_bee_init, NULL, &spi_bee_data_##index,                   \
+	DEVICE_DT_INST_DEFINE(index, spi_bee_init, NULL, &spi_bee_data_##index,                    \
 			      &spi_bee_config_##index, POST_KERNEL, CONFIG_SPI_INIT_PRIORITY,      \
 			      &spi_bee_driver_api);
 

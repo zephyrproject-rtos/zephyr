@@ -815,7 +815,7 @@ static DEVICE_API(spi, spi_it51xxx_driver_api) = {
 		SPI_CONTEXT_INIT_SYNC(spi_it51xxx_data_##n, ctx),                                  \
 	};                                                                                         \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(n, &spi_it51xxx_init, NULL, &spi_it51xxx_data_##n,                   \
+	DEVICE_DT_INST_DEFINE(n, spi_it51xxx_init, NULL, &spi_it51xxx_data_##n,                    \
 			      &spi_it51xxx_cfg_##n, POST_KERNEL,                                   \
 			      CONFIG_KERNEL_INIT_PRIORITY_DEVICE, &spi_it51xxx_driver_api);
 

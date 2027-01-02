@@ -750,7 +750,7 @@ static DEVICE_API(spi, gspi_siwx91x_driver_api) = {
 		.sdo_overrun = (uint8_t)SPI_SDO_OVERRUN_DT(inst),                                  \
 	};                                                                                         \
 	PM_DEVICE_DT_INST_DEFINE(inst, gspi_siwx91x_pm_action);                                    \
-	DEVICE_DT_INST_DEFINE(inst, &gspi_siwx91x_init, PM_DEVICE_DT_INST_GET(inst),               \
+	DEVICE_DT_INST_DEFINE(inst, gspi_siwx91x_init, PM_DEVICE_DT_INST_GET(inst),                \
 			      &gspi_data_##inst, &gspi_config_##inst, POST_KERNEL,                 \
 			      CONFIG_SPI_INIT_PRIORITY, &gspi_siwx91x_driver_api);
 

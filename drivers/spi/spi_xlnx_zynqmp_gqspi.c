@@ -628,7 +628,7 @@ static DEVICE_API(spi, xlnx_zynqmp_gqspi_driver_api) = {
 		SPI_CONTEXT_INIT_LOCK(xlnx_zynqmp_gqspi_data_##n, ctx),                            \
 		SPI_CONTEXT_INIT_SYNC(xlnx_zynqmp_gqspi_data_##n, ctx)};                           \
                                                                                                    \
-	SPI_DEVICE_DT_INST_DEFINE(n, &xlnx_zynqmp_gqspi_init, NULL, &xlnx_zynqmp_gqspi_data_##n,   \
+	SPI_DEVICE_DT_INST_DEFINE(n, xlnx_zynqmp_gqspi_init, NULL, &xlnx_zynqmp_gqspi_data_##n,    \
 				  &xlnx_zynqmp_gqspi_config_##n, POST_KERNEL,                      \
 				  CONFIG_SPI_INIT_PRIORITY, &xlnx_zynqmp_gqspi_driver_api);        \
                                                                                                    \

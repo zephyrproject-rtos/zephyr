@@ -1011,7 +1011,7 @@ static void rz_dma_int_isr(void *irq)
 		RZ_RSPI_IRQ_INIT(n);                                                               \
 		return 0;                                                                          \
 	}                                                                                          \
-	DEVICE_DT_INST_DEFINE(n, &spi_rz_rspi_init_##n, NULL, &spi_rz_rspi_data_##n,               \
+	DEVICE_DT_INST_DEFINE(n, spi_rz_rspi_init_##n, NULL, &spi_rz_rspi_data_##n,                \
 			      &spi_rz_rspi_config_##n, POST_KERNEL, CONFIG_SPI_INIT_PRIORITY,      \
 			      &spi_rz_rspi_driver_api);
 

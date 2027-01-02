@@ -901,7 +901,7 @@ static DEVICE_API(spi, mec5_qspi_driver_api) = {
 		.ovrc = (uint32_t)DT_INST_PROP_OR(i, overrun_character, 0),                        \
 	};                                                                                         \
 	PM_DEVICE_DT_INST_DEFINE(i, mec5_qspi_pm_action);                                          \
-	DEVICE_DT_INST_DEFINE(i, &mec5_qspi_init, PM_DEVICE_DT_INST_GET(i), &mec5_qspi_data_##i,   \
+	DEVICE_DT_INST_DEFINE(i, mec5_qspi_init, PM_DEVICE_DT_INST_GET(i), &mec5_qspi_data_##i,    \
 			      &mec5_qspi_config_##i, POST_KERNEL, CONFIG_SPI_INIT_PRIORITY,        \
 			      &mec5_qspi_driver_api);
 
