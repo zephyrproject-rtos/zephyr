@@ -1554,6 +1554,44 @@ ZTEST_USER(userspace, test_userspace_oops_maxint)
 }
 
 /**
+ * @brief Verify that the x86 oops interrupt does not read the fatal reason
+ *        through the stack pointer of a user thread.
+ *
+ * @ingroup kernel_memprotect_tests
+ *
+ * @details
+ * A user thread can raise the oops interrupt with any value in ESP. The
+ * kernel must not read the reason from that address: it would read
+ * memory the thread has no access to and report what it finds there.
+ *
+ * Test steps:
+ * - Point ESP at a kernel variable that holds K_ERR_STACK_CHK_FAIL.
+ * - Raise the oops interrupt with K_ERR_KERNEL_OOPS from user mode.
+ *
+ * Expected result:
+ * - The fault arrives as K_ERR_KERNEL_OOPS.
+ */
+ZTEST_USER(userspace, test_userspace_oops_x86_stack_pointer)
+{
+#if defined(CONFIG_X86) && !defined(CONFIG_X86_64)
+	static uint32_t kernel_word = K_ERR_STACK_CHK_FAIL;
+
+	set_fault(K_ERR_KERNEL_OOPS);
+
+	__asm__ volatile("movl %[sp], %%esp\n\t"
+			 "int %[vector]\n\t"
+			 :
+			 : [sp] "r" (&kernel_word),
+			   [vector] "i" (Z_X86_OOPS_VECTOR),
+			   "a" (K_ERR_KERNEL_OOPS)
+			 : "memory");
+	zassert_unreachable("Oops interrupt did not fault");
+#else
+	ztest_test_skip();
+#endif
+}
+
+/**
  * @brief Verify that a user-raised stack-check failure keeps its reason.
  *
  * @ingroup kernel_memprotect_tests
