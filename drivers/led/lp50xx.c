@@ -24,7 +24,7 @@
 LOG_MODULE_REGISTER(lp50xx, CONFIG_LED_LOG_LEVEL);
 
 /*
- * Number of supported RGB led modules per chipset.
+ * Number of supported RGB led modules per compatible.
  *
  * For each module, there are 4 associated registers:
  *   - 1 brightness register
@@ -33,18 +33,29 @@ LOG_MODULE_REGISTER(lp50xx, CONFIG_LED_LOG_LEVEL);
  * A chipset can have more modules than leds. In this case, the
  * associated registers will simply be inactive.
  */
-#define LP5012_NUM_MODULES		4
-#define LP5024_NUM_MODULES		8
-#define LP5036_NUM_MODULES		12
+#define LP50XX_NUM_MODULES_ti_lp5009	4
+#define LP50XX_NUM_MODULES_ti_lp5012	4
+#define LP50XX_NUM_MODULES_ti_lp5018	8
+#define LP50XX_NUM_MODULES_ti_lp5024	8
+#define LP50XX_NUM_MODULES_ti_lp5030	12
+#define LP50XX_NUM_MODULES_ti_lp5036	12
+#define LP50XX_NUM_MODULES_diodes_al5887 12
+
+#define LP50XX_NUM_MODULES(compat)	UTIL_CAT(LP50XX_NUM_MODULES_, compat)
+
+/* Number of modules if the compatible is enabled, 0 otherwise */
+#define LP50XX_DT_NUM_MODULES(compat)	\
+	(DT_HAS_COMPAT_STATUS_OKAY(compat) ? LP50XX_NUM_MODULES(compat) : 0)
 
 /* Largest number of modules among the enabled chips */
-#if DT_HAS_COMPAT_STATUS_OKAY(ti_lp5030) || DT_HAS_COMPAT_STATUS_OKAY(ti_lp5036)
-#define LP50XX_DT_MAX_MODULES		LP5036_NUM_MODULES
-#elif DT_HAS_COMPAT_STATUS_OKAY(ti_lp5018) || DT_HAS_COMPAT_STATUS_OKAY(ti_lp5024)
-#define LP50XX_DT_MAX_MODULES		LP5024_NUM_MODULES
-#else
-#define LP50XX_DT_MAX_MODULES		LP5012_NUM_MODULES
-#endif
+#define LP50XX_DT_MAX_MODULES					\
+	MAX_FROM_LIST(LP50XX_DT_NUM_MODULES(ti_lp5009),		\
+		      LP50XX_DT_NUM_MODULES(ti_lp5012),		\
+		      LP50XX_DT_NUM_MODULES(ti_lp5018),		\
+		      LP50XX_DT_NUM_MODULES(ti_lp5024),		\
+		      LP50XX_DT_NUM_MODULES(ti_lp5030),		\
+		      LP50XX_DT_NUM_MODULES(ti_lp5036),		\
+		      LP50XX_DT_NUM_MODULES(diodes_al5887))
 
 /* Maximum number of channels */
 #define LP50XX_MAX_CHANNELS(nmodules)	\
@@ -70,6 +81,9 @@ LOG_MODULE_REGISTER(lp50xx, CONFIG_LED_LOG_LEVEL);
 #define LP50XX_RESET(nmodules)			\
 	(LP50XX_OUT0_COLOR(nmodules) + LP50XX_COLORS_PER_LED * (nmodules))
 
+/* AL5887 specific registers */
+#define AL5887_LED_GLOBAL_DIMMING	0x66
+
 /* Register values */
 #define CONFIG0_CHIP_EN			BIT(6)
 
@@ -79,6 +93,7 @@ LOG_MODULE_REGISTER(lp50xx, CONFIG_LED_LOG_LEVEL);
 #define CONFIG1_AUTO_INCR_EN		BIT(3)
 #define CONFIG1_POWER_SAVE_EN		BIT(4)
 #define CONFIG1_LOG_SCALE_EN		BIT(5)
+#define CONFIG1_PHASE_SHIFT_EN		BIT(7)
 
 #define RESET_SW			0xFF
 
@@ -88,8 +103,8 @@ struct lp50xx_config {
 	uint8_t num_modules;
 	uint8_t max_leds;
 	uint8_t num_leds;
-	bool log_scale_en;
-	bool max_curr_opt;
+	uint8_t config1;
+	uint8_t global_dimming;
 	const struct led_info *leds_info;
 };
 
@@ -205,16 +220,20 @@ static int lp50xx_reset(const struct device *dev)
 
 	/* After reset, apply configuration since all registers are reset. */
 	buf[0] = LP50XX_DEVICE_CONFIG1;
-	buf[1] = CONFIG1_PWM_DITHERING_EN | CONFIG1_AUTO_INCR_EN
-		| CONFIG1_POWER_SAVE_EN;
-	if (config->max_curr_opt) {
-		buf[1] |= CONFIG1_MAX_CURRENT_OPT;
-	}
-	if (config->log_scale_en) {
-		buf[1] |= CONFIG1_LOG_SCALE_EN;
+	buf[1] = config->config1;
+	err = i2c_write_dt(&config->bus, buf, 2);
+	if (err < 0) {
+		return err;
 	}
 
-	return i2c_write_dt(&config->bus, buf, 2);
+	/* Always 0 on the TI chips, which don't have this register. */
+	if (DT_HAS_COMPAT_STATUS_OKAY(diodes_al5887) && config->global_dimming != 0) {
+		buf[0] = AL5887_LED_GLOBAL_DIMMING;
+		buf[1] = config->global_dimming;
+		err = i2c_write_dt(&config->bus, buf, 2);
+	}
+
+	return err;
 }
 
 static int lp50xx_hw_enable(const struct device *dev, bool enable)
@@ -360,58 +379,68 @@ static DEVICE_API(led, lp50xx_led_api) = {
 		.color_mapping	= color_mapping_##led_node_id,			\
 	},
 
-#define LP50XX_DEVICE(n, id, nmodules)						\
+#define LP50XX_CONFIG1(node_id)							\
+	(CONFIG1_PWM_DITHERING_EN | CONFIG1_AUTO_INCR_EN |			\
+	 CONFIG1_POWER_SAVE_EN |						\
+	 (DT_PROP(node_id, max_curr_opt) ? CONFIG1_MAX_CURRENT_OPT : 0) |	\
+	 (DT_PROP(node_id, log_scale_en) ? CONFIG1_LOG_SCALE_EN : 0))
+
+#define LP50XX_TI_CONFIG(node_id)						\
+	.config1 = LP50XX_CONFIG1(node_id),
+
+#define AL5887_CONFIG(node_id)							\
+	.config1 = LP50XX_CONFIG1(node_id) | CONFIG1_PHASE_SHIFT_EN,		\
+	.global_dimming = DT_PROP(node_id, global_dimming),
+
+#define LP50XX_DEVICE(node_id, nmodules, nleds, chip_config)			\
 	BUILD_ASSERT((nmodules) <= LP50XX_DT_MAX_MODULES,			\
 		     "write_channels buffer too small");			\
 										\
-	DT_INST_FOREACH_CHILD(n, COLOR_MAPPING)					\
+	DT_FOREACH_CHILD(node_id, COLOR_MAPPING)				\
 										\
-	static const struct led_info lp##id##_leds_##n[] = {			\
-		DT_INST_FOREACH_CHILD(n, LED_INFO)				\
+	static const struct led_info lp50xx_leds_##node_id[] = {		\
+		DT_FOREACH_CHILD(node_id, LED_INFO)				\
 	};									\
 										\
-	static const struct lp50xx_config lp##id##_config_##n = {		\
-		.bus			= I2C_DT_SPEC_INST_GET(n),		\
+	static const struct lp50xx_config lp50xx_config_##node_id = {		\
+		.bus			= I2C_DT_SPEC_GET(node_id),		\
 		.gpio_enable		=					\
-			GPIO_DT_SPEC_INST_GET_OR(n, enable_gpios, {0}),		\
+			GPIO_DT_SPEC_GET_OR(node_id, enable_gpios, {0}),	\
 		.num_modules		= nmodules,				\
-		.max_leds		= LP##id##_MAX_LEDS,			\
-		.num_leds		= ARRAY_SIZE(lp##id##_leds_##n),	\
-		.log_scale_en		= DT_INST_PROP(n, log_scale_en),	\
-		.max_curr_opt		= DT_INST_PROP(n, max_curr_opt),	\
-		.leds_info		= lp##id##_leds_##n,			\
+		.max_leds		= nleds,				\
+		.num_leds		= ARRAY_SIZE(lp50xx_leds_##node_id),	\
+		.leds_info		= lp50xx_leds_##node_id,		\
+		chip_config(node_id)						\
 	};									\
 										\
-	PM_DEVICE_DT_INST_DEFINE(n, lp50xx_pm_action);				\
+	PM_DEVICE_DT_DEFINE(node_id, lp50xx_pm_action);				\
 										\
-	DEVICE_DT_INST_DEFINE(n,						\
-			      lp50xx_init,					\
-			      PM_DEVICE_DT_INST_GET(n),				\
-			      NULL,						\
-			      &lp##id##_config_##n,				\
-			      POST_KERNEL, CONFIG_LED_INIT_PRIORITY,		\
-			      &lp50xx_led_api);
+	DEVICE_DT_DEFINE(node_id,						\
+			 lp50xx_init,						\
+			 PM_DEVICE_DT_GET(node_id),				\
+			 NULL,							\
+			 &lp50xx_config_##node_id,				\
+			 POST_KERNEL, CONFIG_LED_INIT_PRIORITY,			\
+			 &lp50xx_led_api);
 
-#undef DT_DRV_COMPAT
-#define DT_DRV_COMPAT ti_lp5009
-DT_INST_FOREACH_STATUS_OKAY_VARGS(LP50XX_DEVICE, 5009, LP5012_NUM_MODULES)
-
-#undef DT_DRV_COMPAT
-#define DT_DRV_COMPAT ti_lp5012
-DT_INST_FOREACH_STATUS_OKAY_VARGS(LP50XX_DEVICE, 5012, LP5012_NUM_MODULES)
-
-#undef DT_DRV_COMPAT
-#define DT_DRV_COMPAT ti_lp5018
-DT_INST_FOREACH_STATUS_OKAY_VARGS(LP50XX_DEVICE, 5018, LP5024_NUM_MODULES)
-
-#undef DT_DRV_COMPAT
-#define DT_DRV_COMPAT ti_lp5024
-DT_INST_FOREACH_STATUS_OKAY_VARGS(LP50XX_DEVICE, 5024, LP5024_NUM_MODULES)
-
-#undef DT_DRV_COMPAT
-#define DT_DRV_COMPAT ti_lp5030
-DT_INST_FOREACH_STATUS_OKAY_VARGS(LP50XX_DEVICE, 5030, LP5036_NUM_MODULES)
-
-#undef DT_DRV_COMPAT
-#define DT_DRV_COMPAT ti_lp5036
-DT_INST_FOREACH_STATUS_OKAY_VARGS(LP50XX_DEVICE, 5036, LP5036_NUM_MODULES)
+DT_FOREACH_STATUS_OKAY_VARGS(ti_lp5009, LP50XX_DEVICE,
+			     LP50XX_NUM_MODULES(ti_lp5009), LP5009_MAX_LEDS,
+			     LP50XX_TI_CONFIG)
+DT_FOREACH_STATUS_OKAY_VARGS(ti_lp5012, LP50XX_DEVICE,
+			     LP50XX_NUM_MODULES(ti_lp5012), LP5012_MAX_LEDS,
+			     LP50XX_TI_CONFIG)
+DT_FOREACH_STATUS_OKAY_VARGS(ti_lp5018, LP50XX_DEVICE,
+			     LP50XX_NUM_MODULES(ti_lp5018), LP5018_MAX_LEDS,
+			     LP50XX_TI_CONFIG)
+DT_FOREACH_STATUS_OKAY_VARGS(ti_lp5024, LP50XX_DEVICE,
+			     LP50XX_NUM_MODULES(ti_lp5024), LP5024_MAX_LEDS,
+			     LP50XX_TI_CONFIG)
+DT_FOREACH_STATUS_OKAY_VARGS(ti_lp5030, LP50XX_DEVICE,
+			     LP50XX_NUM_MODULES(ti_lp5030), LP5030_MAX_LEDS,
+			     LP50XX_TI_CONFIG)
+DT_FOREACH_STATUS_OKAY_VARGS(ti_lp5036, LP50XX_DEVICE,
+			     LP50XX_NUM_MODULES(ti_lp5036), LP5036_MAX_LEDS,
+			     LP50XX_TI_CONFIG)
+DT_FOREACH_STATUS_OKAY_VARGS(diodes_al5887, LP50XX_DEVICE,
+			     LP50XX_NUM_MODULES(diodes_al5887), AL5887_MAX_LEDS,
+			     AL5887_CONFIG)
