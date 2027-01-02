@@ -16,7 +16,7 @@ typedef int (*irq_connect_dynamic_t)(const struct device *dev,
 				     void (*routine)(const void *parameter),
 				     const void *parameter, uint32_t flags);
 
-struct dw_ace_v1_ictl_driver_api {
+__subsystem struct dw_ace_v1_ictl_driver_api {
 	irq_enable_t intr_enable;
 	irq_disable_t intr_disable;
 	irq_is_enabled_t intr_is_enabled;

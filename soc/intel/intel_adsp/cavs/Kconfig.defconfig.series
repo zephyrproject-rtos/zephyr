@@ -40,7 +40,7 @@ config MULTI_LEVEL_INTERRUPTS
 config 2ND_LEVEL_INTERRUPTS
 	default y
 
-config DYNAMIC_INTERRUPTS
+configdefault DYNAMIC_INTERRUPTS
 	default y
 
 if LOG

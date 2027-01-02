@@ -150,10 +150,11 @@ static void dwint_isr(const void *arg)
 	while (fs) {
 		uint32_t bit = find_lsb_set(fs) - 1;
 		uint32_t offset = CONFIG_2ND_LVL_ISR_TBL_OFFSET + bit;
-		const struct _isr_table_entry *ent = &_sw_isr_table[offset];
+		struct _isr_table_entry entry;
 
 		fs &= ~BIT(bit);
-		ent->isr(ent->arg);
+		z_sw_isr_table_lookup(offset, &entry);
+		entry.isr(entry.arg);
 	}
 }
 
@@ -167,7 +168,7 @@ static int dw_ace_init(const struct device *dev)
 	return 0;
 }
 
-static const struct dw_ace_v1_ictl_driver_api dw_ictl_ace_v1x_apis = {
+static DEVICE_API(dw_ace_v1_ictl, dw_ictl_ace_v1x_apis) = {
 	.intr_enable = dw_ace_irq_enable,
 	.intr_disable = dw_ace_irq_disable,
 	.intr_is_enabled = dw_ace_irq_is_enabled,

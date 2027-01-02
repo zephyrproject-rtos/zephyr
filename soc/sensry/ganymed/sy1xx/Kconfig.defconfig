@@ -40,7 +40,7 @@ config RISCV_SOC_INTERRUPT_INIT
 config RISCV_SOC_HAS_ISR_STACKING
 	default n
 
-config DYNAMIC_INTERRUPTS
+configdefault DYNAMIC_INTERRUPTS
 	default y
 
 config GEN_ISR_TABLES
