@@ -37,6 +37,10 @@
 /** @brief Extract output invert configuration from pin config */
 #define ESP32_PIN_OUT_INV(_cfg) (((_cfg) >> ESP32_PIN_OUT_INV_SHIFT) & ESP32_PIN_OUT_INV_MASK)
 
+/** @brief Extract optional drive strength (enum index plus one) */
+#define ESP32_PIN_DRIVE_STRENGTH(_cfg)                                                            \
+	(((_cfg) >> ESP32_PIN_DRIVE_STRENGTH_SHIFT) & ESP32_PIN_DRIVE_STRENGTH_MASK)
+
 /** @endcond */
 
 #endif /* ZEPHYR_INCLUDE_DRIVERS_PINCTRL_PINCTRL_ESP32_COMMON_H_ */

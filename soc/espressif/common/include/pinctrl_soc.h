@@ -49,6 +49,7 @@ typedef struct pinctrl_soc_pin {
 	 ((ESP32_PIN_OUT_LOW * DT_PROP(node_id, output_low)) << ESP32_PIN_OUT_SHIFT) |             \
 	 ((ESP32_PIN_OUT_EN * DT_PROP(node_id, output_enable)) << ESP32_PIN_EN_DIR_SHIFT) |        \
 	 ((ESP32_PIN_IN_EN * DT_PROP(node_id, input_enable)) << ESP32_PIN_EN_DIR_SHIFT) |          \
+	 ((DT_ENUM_IDX_OR(node_id, drive_strength, -1) + 1) << ESP32_PIN_DRIVE_STRENGTH_SHIFT) |  \
 	 ((ESP32_PIN_SLEEP_HOLD_EN * DT_PROP(node_id, sleep_hold_en))                              \
 	  << ESP32_PIN_SLEEP_HOLD_SHIFT) |                                                         \
 	 ((ESP32_PIN_OUT_INV_EN * DT_PROP(node_id, output_invert)) << ESP32_PIN_OUT_INV_SHIFT))

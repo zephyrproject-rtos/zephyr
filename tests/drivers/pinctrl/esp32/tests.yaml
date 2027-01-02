@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+tests:
+  drivers.pinctrl.esp32:
+    tags:
+      - drivers
+      - pinctrl
+    platform_allow:
+      - esp32_devkitc/esp32/procpu
+      - esp32s3_devkitc/esp32s3/procpu
+      - esp32c6_devkitc/esp32c6/hpcore
+    integration_platforms:
+      - esp32s3_devkitc/esp32s3/procpu
