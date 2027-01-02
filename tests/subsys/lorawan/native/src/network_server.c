@@ -32,6 +32,8 @@
 #define APP_S_KEY_TYPE      0x02
 #define FNWK_S_INT_KEY_TYPE 0x01
 
+#define TEST_RX_MARGIN_MS (30U + (uint32_t)CONFIG_LORAWAN_SYSTEM_MAX_RX_ERROR)
+
 /* Maximum EIRP of the tested regions, which uplinks use at TXPower 0 */
 #define DEFAULT_TX_POWER_DBM 16
 
@@ -438,7 +440,8 @@ static int validate_config(const struct device *dev, const struct lora_modem_con
 			      rx_window == 1U ? tx_frequency : region->rx2_frequency);
 		zexpect_true(config->iq_inverted);
 		zexpect_true(config->packet_crc_disable);
-		expected_rx_timeout_ms = region->datarates[expected_datarate].rx_timeout_ms;
+		expected_rx_timeout_ms = region->datarates[expected_datarate].max_frame_airtime_ms +
+					 2U * TEST_RX_MARGIN_MS;
 	}
 
 	return 0;
@@ -477,7 +480,8 @@ static bool validate_receive_args(const struct device *dev, uint8_t *data, uint8
 	zexpect_not_null(snr);
 	if (expected_rx1_delay_ms != 0U) {
 		int64_t elapsed = k_uptime_get() - tx_complete_time;
-		uint32_t expected_delay = expected_rx1_delay_ms - 50U + (rx_window - 1U) * 1000U;
+		uint32_t expected_delay =
+			expected_rx1_delay_ms - TEST_RX_MARGIN_MS + (rx_window - 1U) * 1000U;
 
 		zexpect_true(elapsed >= expected_delay && elapsed <= expected_delay + 50U,
 			     "RX%u started after %lld ms, expected %u ms", rx_window, elapsed,
@@ -652,6 +656,7 @@ static void expect_join_windows(void)
 {
 	expected_uplink_datarate = test_region_get()->join_datarate;
 	expected_rx1_dr_offset = 0U;
+	expected_rx1_delay_ms = 5000U;
 	fcnt_down = 0U;
 }
 

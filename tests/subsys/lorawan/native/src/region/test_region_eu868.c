@@ -9,10 +9,10 @@
 #include <zephyr/sys/util.h>
 
 static const struct test_region_datarate eu868_datarates[] = {
-	[LORAWAN_DR_0] = {SF_12, BW_125_KHZ, 2893U}, [LORAWAN_DR_1] = {SF_11, BW_125_KHZ, 1661U},
-	[LORAWAN_DR_2] = {SF_10, BW_125_KHZ, 798U},  [LORAWAN_DR_3] = {SF_9, BW_125_KHZ, 777U},
-	[LORAWAN_DR_4] = {SF_8, BW_125_KHZ, 756U},   [LORAWAN_DR_5] = {SF_7, BW_125_KHZ, 469U},
-	[LORAWAN_DR_6] = {SF_7, BW_250_KHZ, 284U},
+	[LORAWAN_DR_0] = {SF_12, BW_125_KHZ, 2793U}, [LORAWAN_DR_1] = {SF_11, BW_125_KHZ, 1561U},
+	[LORAWAN_DR_2] = {SF_10, BW_125_KHZ, 698U},  [LORAWAN_DR_3] = {SF_9, BW_125_KHZ, 677U},
+	[LORAWAN_DR_4] = {SF_8, BW_125_KHZ, 656U},   [LORAWAN_DR_5] = {SF_7, BW_125_KHZ, 369U},
+	[LORAWAN_DR_6] = {SF_7, BW_250_KHZ, 184U},
 };
 
 static const uint32_t cflist_frequencies[] = {

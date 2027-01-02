@@ -17,7 +17,7 @@
 struct test_region_datarate {
 	enum lora_datarate spreading_factor;
 	enum lora_signal_bandwidth bandwidth;
-	uint32_t rx_timeout_ms;
+	uint32_t max_frame_airtime_ms;
 };
 
 struct test_region {

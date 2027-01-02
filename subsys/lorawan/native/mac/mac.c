@@ -19,14 +19,14 @@
  *                             ^                            ^
  *                             |                            |
  *                       wake up early by             wake up early by
- *                       RX_SETUP_MARGIN_MS           RX_SETUP_MARGIN_MS
+ *                       RX_WINDOW_MARGIN_MS          RX_WINDOW_MARGIN_MS
  *
  * rx1_delay_ms is set per transaction:
  *   - Join accept:  5000 ms  (JOIN_ACCEPT_DELAY1_MS in join.c)
  *   - Data frames:  rx_delay from join accept (default 1000 ms)
  *
- * Each RX window listens for at most the airtime of a maximum-size
- * frame at that window's datarate, plus RX_TIMEOUT_MARGIN_MS.
+ * Each RX window reserves the airtime of a maximum-size frame at its
+ * datarate, with a margin on either side for timing error and radio setup.
  */
 
 #include <zephyr/kernel.h>
@@ -38,8 +38,9 @@
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(lorawan_native_mac, CONFIG_LORAWAN_LOG_LEVEL);
 
-#define RX_SETUP_MARGIN_MS	50
-#define RX_TIMEOUT_MARGIN_MS	100
+/* Allow for radio setup and scheduling latency independently of clock error. */
+#define RX_RADIO_MARGIN_MS	30U
+#define RX_WINDOW_MARGIN_MS	(RX_RADIO_MARGIN_MS + (uint32_t)CONFIG_LORAWAN_SYSTEM_MAX_RX_ERROR)
 
 /* PHY frame overhead: MHDR(1) + FHDR(7) + FPort(1) + MIC(4) */
 #define PHY_OVERHEAD		13
@@ -51,7 +52,7 @@ static int mac_try_rx_window(struct lwan_ctx *ctx,
 			     int64_t tx_done, const char *win_name)
 {
 	uint8_t rx_buf[MAX_RX_BUF_SIZE];
-	int64_t wake_at = tx_done + delay_ms - RX_SETUP_MARGIN_MS;
+	int64_t wake_at = tx_done + delay_ms - RX_WINDOW_MARGIN_MS;
 	uint32_t timeout;
 	int64_t elapsed;
 	int16_t rssi;
@@ -66,7 +67,7 @@ static int mac_try_rx_window(struct lwan_ctx *ctx,
 
 	timeout = radio_airtime_params(rx_dr->sf, rx_dr->bw,
 				       rx_dr->max_payload + PHY_OVERHEAD);
-	timeout += RX_TIMEOUT_MARGIN_MS;
+	timeout += 2U * RX_WINDOW_MARGIN_MS;
 
 	rx_ret = radio_rx(rx_freq, rx_dr, timeout,
 			  rx_buf, sizeof(rx_buf), &rssi, &snr);
