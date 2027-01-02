@@ -302,6 +302,17 @@
 #endif
 
 /**
+ * @def TOOLCHAIN_WARNING_VLA_CXX_EXTENSION
+ * @brief Toolchain-specific warning for variable length arrays in C++.
+ *
+ * Use this as an argument to the @ref TOOLCHAIN_DISABLE_WARNING and
+ * @ref TOOLCHAIN_ENABLE_WARNING family of macros.
+ */
+#ifndef TOOLCHAIN_WARNING_VLA_CXX_EXTENSION
+#define TOOLCHAIN_WARNING_VLA_CXX_EXTENSION
+#endif
+
+/**
  * @def TOOLCHAIN_WARNING_ALWAYS_INLINE
  * @brief Toolchain-specific warning for inline functions.
  *
