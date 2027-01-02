@@ -164,6 +164,8 @@ struct adc_ra_adc_b_data {
 	/** Pointer to memory where next sample will be written */
 	uint16_t *buf;
 	uint16_t buf_id;
+	/** Buffer id at the start of the current sampling */
+	uint16_t repeat_buf_id;
 	/** Mask with channels that will be sampled */
 	uint32_t channels;
 
@@ -1000,6 +1002,7 @@ static void adc_context_start_sampling(struct adc_context *ctx)
 	struct adc_ra_adc_b_data *data = CONTAINER_OF(ctx, struct adc_ra_adc_b_data, ctx);
 
 	data->channels = ctx->sequence.channels;
+	data->repeat_buf_id = data->buf_id;
 	adc_ra_adc_b_compute_pending(data);
 
 	if (data->pending_group_mask == 0U) {
@@ -1020,7 +1023,7 @@ static void adc_context_update_buffer_pointer(struct adc_context *ctx, bool repe
 	struct adc_ra_adc_b_data *data = CONTAINER_OF(ctx, struct adc_ra_adc_b_data, ctx);
 
 	if (repeat_sampling) {
-		data->buf_id = 0;
+		data->buf_id = data->repeat_buf_id;
 	}
 }
 

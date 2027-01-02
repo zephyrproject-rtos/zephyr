@@ -67,6 +67,8 @@ struct adc_rx_data {
 	uint16_t *buf;
 	/** Buffer id */
 	uint16_t buf_id;
+	/** Buffer id at the start of the current sampling */
+	uint16_t repeat_buf_id;
 	/** Mask of channels that have been configured through setup API */
 	uint32_t configured_channels;
 	/** Mask of channels that will be sampled */
@@ -294,6 +296,7 @@ static void adc_context_start_sampling(struct adc_context *ctx)
 	struct adc_rx_data *data = CONTAINER_OF(ctx, struct adc_rx_data, ctx);
 
 	data->channels = ctx->sequence.channels;
+	data->repeat_buf_id = data->buf_id;
 
 	R_ADC_Control(data->unit_id, ADC_CMD_SCAN_NOW, NULL);
 }
@@ -303,7 +306,7 @@ static void adc_context_update_buffer_pointer(struct adc_context *ctx, bool repe
 	struct adc_rx_data *data = CONTAINER_OF(ctx, struct adc_rx_data, ctx);
 
 	if (repeat_sampling) {
-		data->buf_id = 0;
+		data->buf_id = data->repeat_buf_id;
 	}
 }
 
