@@ -656,10 +656,19 @@ ZTEST(prf, test_x_flags)
 	PRF_CHECK("/123/ 123/123 /0123/"
 		  "          0x123/123            /", rc);
 
+	/* Zero padding goes between the prefix and the digits */
+	TEST_PRF(&rc, "/%#010x/%#010X/%#0*x/%#04x/", sv, sv, 7, sv, sv);
+	PRF_CHECK("/0x00000123/0X00000123/0x00123/0x123/", rc);
+
 	/* These have to be tested without the format validation
 	 * attribute because they produce diagnostics, but the
 	 * standard specifies behavior so we have to test them.
 	 */
+	reset_out();
+	rc = rawprf("/%#-08x/%#08.4x/", sv, sv);
+	zassert_equal(rc, 19, "rc %d", rc);
+	zassert_equal(strncmp("/0x123   /  0x0123/", buf, rc), 0);
+
 	reset_out();
 	rc = rawprf("/%+x/% x/", sv, sv);
 	zassert_equal(rc, 9, "rc %d", rc);
@@ -933,6 +942,9 @@ ZTEST(prf, test_fp_flags)
 		TEST_PRF(&rc, "/%a/%.1a/%.2a/", dv, dv, dv);
 		PRF_CHECK("/0x1.3ae147ae147aep+0/"
 			  "0x1.4p+0/0x1.3bp+0/", rc);
+
+		TEST_PRF(&rc, "/%012.1a/%+012.1a/% 012.1a/", dv, dv, -dv);
+		PRF_CHECK("/0x00001.4p+0/+0x0001.4p+0/-0x0001.4p+0/", rc);
 	}
 
 	dv = -dv;
