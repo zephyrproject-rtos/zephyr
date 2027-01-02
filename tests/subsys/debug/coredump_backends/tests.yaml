@@ -27,6 +27,21 @@ tests:
       - CONFIG_STREAM_FLASH_ERASE=y
     platform_allow:
       - qemu_x86
+  debug.coredump.backends.flash.no_overwrite:
+    extra_args: CONF_FILE=prj_flash_partition.conf
+    extra_configs:
+      - CONFIG_TEST_STORED_COREDUMP=y
+      - CONFIG_DEBUG_COREDUMP_BACKEND_FLASH_PARTITION_NO_OVERWRITE=y
+    platform_allow:
+      - qemu_x86
+  debug.coredump.backends.flash.no_overwrite.stream_erase:
+    extra_args: CONF_FILE=prj_flash_partition.conf
+    extra_configs:
+      - CONFIG_TEST_STORED_COREDUMP=y
+      - CONFIG_DEBUG_COREDUMP_BACKEND_FLASH_PARTITION_NO_OVERWRITE=y
+      - CONFIG_STREAM_FLASH_ERASE=y
+    platform_allow:
+      - qemu_x86
   debug.coredump.backends.in_memory:
     extra_args: CONF_FILE=prj_in_memory.conf
     extra_configs:

@@ -102,6 +102,14 @@ This usually involves the following steps:
          };
       };
 
+   By default, each crash replaces the stored dump. Enable
+   :kconfig:option:`CONFIG_DEBUG_COREDUMP_BACKEND_FLASH_PARTITION_NO_OVERWRITE`
+   to preserve the first valid dump across repeated crashes. Verification reads
+   the full stored dump on each crash. If the partition is busy or a read
+   fails, the backend skips the capture and reports an error through
+   ``COREDUMP_QUERY_GET_ERROR``. Use ``COREDUMP_CMD_INVALIDATE_STORED_DUMP`` or
+   ``COREDUMP_CMD_ERASE_STORED_DUMP`` to allow a new capture.
+
 Example
 -------
 
