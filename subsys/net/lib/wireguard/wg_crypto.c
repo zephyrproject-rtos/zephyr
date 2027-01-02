@@ -1471,6 +1471,7 @@ ZTESTABLE_STATIC int wg_process_data_message(struct wg_iface_context *ctx,
 	vtc_vhl = NET_IPV6_HDR(pkt_decrypted)->vtc & 0xf0;
 
 	if (IS_ENABLED(CONFIG_NET_IPV6) && vtc_vhl == 0x60) {
+		net_pkt_set_ll_proto_type(pkt_decrypted, NET_ETH_PTYPE_IPV6);
 		net_pkt_set_ip_hdr_len(pkt_decrypted, sizeof(struct net_ipv6_hdr));
 		net_pkt_set_ipv6_ext_len(pkt_decrypted, 0);
 		pkt_len = net_ntohs(NET_IPV6_HDR(pkt_decrypted)->len) +
@@ -1486,6 +1487,7 @@ ZTESTABLE_STATIC int wg_process_data_message(struct wg_iface_context *ctx,
 		}
 
 	} else if (IS_ENABLED(CONFIG_NET_IPV4) && vtc_vhl == 0x40) {
+		net_pkt_set_ll_proto_type(pkt_decrypted, NET_ETH_PTYPE_IP);
 		net_pkt_set_ip_hdr_len(pkt_decrypted, sizeof(struct net_ipv4_hdr));
 		net_pkt_set_ipv4_opts_len(pkt_decrypted, 0);
 		pkt_len = net_ntohs(NET_IPV4_HDR(pkt_decrypted)->len);
