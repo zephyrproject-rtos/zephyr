@@ -39,12 +39,14 @@ Sensor`_ breakout board.
 Building and Running
 ********************
 
-After providing a devicetree overlay that specifies the sensor I2C bus
-and alert GPIO, build this sample app using:
+The sample needs a devicetree node for the sensor. The
+:ref:`adafruit_mcp9808` shield provides one for boards with a STEMMA QT/Qwiic
+connector, for example the :zephyr:board:`adafruit_qt_py_rp2040`:
 
 .. zephyr-app-commands::
    :zephyr-app: samples/sensor/jc42
-   :board: particle_xenon
+   :board: adafruit_qt_py_rp2040
+   :shield: adafruit_mcp9808
    :goals: build flash
 
 Sample Output
