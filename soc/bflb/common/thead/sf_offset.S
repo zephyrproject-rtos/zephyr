@@ -22,6 +22,9 @@
 #define THEAD_MHCR	0x7C1
 #define THEAD_MXSTATUS	0x7C0
 
+/* MHCR I-cache enable */
+#define THEAD_MHCR_IE	(1 << 0)
+
 /* Pick a RAM to use */
 #define RAM_ADDR	(DT_REG_ADDR(DT_COMPAT_GET_ANY_STATUS_OKAY(mmio_sram)))
 
@@ -52,6 +55,15 @@ SECTION_FUNC(vectors, __bflb_reset_ram)
 	/* Fence to clear pipeline of bad instructions */
 	fence
 	fence.i
+	/* z_prep_c() zeroes .bss and copies .data before arch_cache_init().
+	 * Uncached, that code runs from flash at about 4 us per byte, so
+	 * turn the I-cache on now that the flash offset is final.
+	 */
+	th.icache.iall
+	th.sync.i
+	csrsi THEAD_MHCR, THEAD_MHCR_IE
+	fence.i
+	th.sync.i
 	.option pop
 	/* Get *absolute* address of __start and continue boot */
 	lui a2, %hi(__start)
