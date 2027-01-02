@@ -28,6 +28,7 @@
 struct k_thread;
 void z_arm64_thread_mem_domains_init(struct k_thread *thread);
 void z_arm64_swap_mem_domains(struct k_thread *thread);
+void z_arm64_stack_guard_unmap(void *stack_obj);
 
 #endif /* _ASMLANGUAGE */
 

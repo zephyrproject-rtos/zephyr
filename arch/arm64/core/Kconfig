@@ -10,6 +10,7 @@ config CPU_CORTEX_A
 	# With PM, CPU resume must restore TPIDR_EL1 from _current_cpu->current
 	# before the register-backed current-thread lookup can be used.
 	select ARCH_HAS_CUSTOM_CURRENT_IMPL if SMP && !PM
+	select ARCH_HAS_STACK_PROTECTION if ARM_MMU
 	select HAS_FLASH_LOAD_OFFSET
 	select KERNEL_DIRECT_MAP if MMU
 	select SCHED_IPI_SUPPORTED if SMP
@@ -241,13 +242,18 @@ config ARM64_FALLBACK_ON_RESERVED_CORES
 config ARM64_STACK_PROTECTION
 	bool
 	default y if HW_STACK_PROTECTION
-	depends on ARM_MPU
+	depends on ARM_MPU || ARM_MMU
 	select THREAD_STACK_INFO
 	select ARM64_SAFE_EXCEPTION_STACK
 	help
 	  This option leverages the MMU or MPU to cause a system fatal error if
 	  the bounds of the current process stack are overflowed. This is done
 	  by preceding all stack areas with a fixed guard region.
+
+	  With the MMU the guard page stays unmapped after the thread exits.
+	  When DYNAMIC_THREAD_ALLOC is enabled, the guard page is left mapped
+	  for all threads (including static stacks), and an overflow is then
+	  only detected by the software stack limit check at the next exception.
 
 if CPU_CORTEX_A
 

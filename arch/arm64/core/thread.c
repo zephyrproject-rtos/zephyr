@@ -143,7 +143,13 @@ void arch_new_thread(struct k_thread *thread, k_thread_stack_t *stack,
 	thread->switch_handle = thread;
 #if defined(CONFIG_ARM64_STACK_PROTECTION)
 	thread->arch.stack_limit = (uint64_t)stack + Z_ARM64_STACK_GUARD_SIZE;
-	z_arm64_thread_mem_domains_init(thread);
+	if (IS_ENABLED(CONFIG_ARM_MPU)) {
+		z_arm64_thread_mem_domains_init(thread);
+	} else if (!IS_ENABLED(CONFIG_DYNAMIC_THREAD_ALLOC)) {
+		z_arm64_stack_guard_unmap(stack);
+	} else {
+		/* A stack that returns to the heap must stay mapped */
+	}
 #endif
 
 #ifdef CONFIG_ARM_PAC_PER_THREAD
