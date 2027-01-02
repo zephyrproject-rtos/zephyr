@@ -9,6 +9,7 @@
 #include <string.h>
 #include <zephyr/device.h>
 #include <zephyr/kernel.h>
+#include <zephyr/cache.h>
 #include <zephyr/fs/fs.h>
 #if defined(CONFIG_FILE_SYSTEM_LITTLEFS)
 #include <zephyr/fs/littlefs.h>
@@ -657,6 +658,57 @@ static LLEXT_CONST uint8_t veneer_ext[] ELF_ALIGN = {
 };
 LLEXT_LOAD_UNLOAD(veneer)
 #endif /* CONFIG_LLEXT_VENEERS */
+
+/* The far target is written at run time, to RAM that has no MMU mapping */
+#if defined(CONFIG_HEXAGON) && defined(CONFIG_LLEXT_VENEERS) && !defined(CONFIG_MMU) &&            \
+	DT_NODE_EXISTS(DT_NODELABEL(veneer_far))
+#define VENEER_FAR_ADDR DT_REG_ADDR(DT_NODELABEL(veneer_far))
+
+/*
+ * Three entry points, each int f(int x) { return x + 1; }, copied there at run time.
+ * veneer_far_mid is the middle one, so that the targets 8 bytes either side of it are valid too.
+ */
+/* clang-format off */
+__asm__(".global veneer_far_target\n"
+	".set veneer_far_target, " STRINGIFY(VENEER_FAR_ADDR) "\n"
+	".global veneer_far_mid\n"
+	".set veneer_far_mid, " STRINGIFY(VENEER_FAR_ADDR) " + 8\n"
+	".pushsection .rodata.veneer_far_stub, \"a\", @progbits\n"
+	".p2align 2\n"
+	".global veneer_far_stub\n"
+	"veneer_far_stub:\n"
+	".rept 3\n"
+	/* Two packets, which the assembler would otherwise pair into one word */
+	"{ r0 = add(r0,#1) }\n"
+	"{ jumpr r31 }\n"
+	".endr\n"
+	".global veneer_far_stub_end\n"
+	"veneer_far_stub_end:\n"
+	".popsection\n");
+/* clang-format on */
+
+extern uint8_t veneer_far_target[], veneer_far_mid[];
+extern const uint8_t veneer_far_stub[], veneer_far_stub_end[];
+EXPORT_SYMBOL(veneer_far_target);
+EXPORT_SYMBOL(veneer_far_mid);
+
+static void veneer_far_setup(struct llext *ext, struct k_thread *llext_thread)
+{
+	size_t size = veneer_far_stub_end - veneer_far_stub;
+
+	/* Within branch range the loader would not use a veneer */
+	zassert_true(VENEER_FAR_ADDR - (uintptr_t)ext->mem[LLEXT_MEM_TEXT] > MB(8));
+
+	memcpy(veneer_far_target, veneer_far_stub, size);
+	zassert_ok(sys_cache_data_flush_range(veneer_far_target, size));
+	zassert_ok(sys_cache_instr_invd_range(veneer_far_target, size));
+}
+
+static LLEXT_CONST uint8_t hexagon_veneer_ext[] ELF_ALIGN = {
+	#include "hexagon_veneer.inc"
+};
+LLEXT_LOAD_UNLOAD(hexagon_veneer, .test_setup = veneer_far_setup)
+#endif
 
 #ifndef CONFIG_USERSPACE
 static LLEXT_CONST uint8_t export_dependent_ext[] LLEXT_SECT ELF_ALIGN = {
