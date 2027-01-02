@@ -29,6 +29,7 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/sw_isr_table.h>
 #include <zephyr/sys/__assert.h>
+#include <zephyr/sys/device_mmio.h>
 #include <zephyr/sys/util.h>
 
 LOG_MODULE_REGISTER(xlnx_intc, CONFIG_INTC_LOG_LEVEL);
@@ -47,7 +48,7 @@ LOG_MODULE_REGISTER(xlnx_intc, CONFIG_INTC_LOG_LEVEL);
 typedef void (*xlnx_intc_config_irq_t)(void);
 
 struct xlnx_intc_config {
-	mem_addr_t base;
+	DEVICE_MMIO_ROM;
 	uint32_t isr_table_offset;
 	uint8_t num_irqs;
 	bool use_ipr;
@@ -57,6 +58,7 @@ struct xlnx_intc_config {
 };
 
 struct xlnx_intc_data {
+	DEVICE_MMIO_RAM;
 	struct k_spinlock lock;
 };
 
@@ -86,9 +88,7 @@ static inline uint32_t intc_valid_mask(const struct xlnx_intc_config *cfg)
  */
 static inline uint32_t intc_read(const struct device *dev, mem_addr_t offset)
 {
-	const struct xlnx_intc_config *cfg = dev->config;
-
-	return sys_read32(cfg->base + offset);
+	return sys_read32(DEVICE_MMIO_GET(dev) + offset);
 }
 
 /**
@@ -100,9 +100,7 @@ static inline uint32_t intc_read(const struct device *dev, mem_addr_t offset)
  */
 static inline void intc_write(const struct device *dev, uint32_t val, mem_addr_t offset)
 {
-	const struct xlnx_intc_config *cfg = dev->config;
-
-	sys_write32(val, cfg->base + offset);
+	sys_write32(val, DEVICE_MMIO_GET(dev) + offset);
 }
 
 /**
@@ -290,6 +288,8 @@ static int xlnx_intc_initialize(const struct device *dev)
 	uint32_t clear_mask = intc_valid_mask(cfg);
 	uint32_t pending;
 
+	DEVICE_MMIO_MAP(dev, K_MEM_CACHE_NONE);
+
 	intc_write(dev, 0, XIN_MER_OFFSET);
 	intc_write(dev, 0, XIN_IER_OFFSET);
 	intc_write(dev, clear_mask, XIN_IAR_OFFSET);
@@ -331,7 +331,7 @@ static int xlnx_intc_initialize(const struct device *dev)
                                                                                                    \
 	static struct xlnx_intc_data xlnx_intc_data_##inst;                                        \
 	static const struct xlnx_intc_config xlnx_intc_config_##inst = {                           \
-		.base = DT_INST_REG_ADDR(inst),                                                    \
+		DEVICE_MMIO_ROM_INIT(DT_DRV_INST(inst)),                                           \
 		.isr_table_offset = INTC_INST_ISR_TBL_OFFSET(inst),                                \
 		.num_irqs = DT_INST_PROP(inst, xlnx_num_intr_inputs),                              \
 		.use_ipr = DT_INST_PROP(inst, xlnx_has_ipr),                                       \
