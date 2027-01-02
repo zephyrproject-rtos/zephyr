@@ -328,6 +328,11 @@ void spsc_pbuf_free(struct spsc_pbuf *pb, uint16_t len)
 	uint16_t rd_idx = *rd_idx_loc + len + LEN_SZ;
 	uint8_t *data_loc = get_data_loc(pb, flags);
 
+	/* Claim already invalidated the header, which stays valid until release. */
+	if (len != sys_get_be16(&data_loc[*rd_idx_loc])) {
+		return;
+	}
+
 	rd_idx = ROUND_UP(rd_idx, sizeof(uint32_t));
 	/* Handle wrapping or the fact that next packet is a padding. */
 	if (rd_idx != pblen) {

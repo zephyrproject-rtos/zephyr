@@ -177,6 +177,35 @@ static void packet_consume(struct spsc_pbuf *pb,
 
 #define PACKET_CONSUME(_pb, _exp_rv, _exp_id) packet_consume(_pb, _exp_rv, _exp_id, __LINE__)
 
+ZTEST(test_spsc_pbuf, test_free_wrong_length)
+{
+	static uint8_t buffer[128] __aligned(MAX(Z_SPSC_PBUF_DCACHE_LINE, 4));
+	struct spsc_pbuf *pb = spsc_pbuf_init(buffer, sizeof(buffer), 0);
+	static const char first[] = "123456789";
+	static const char second[] = "next";
+	char *data;
+	uint16_t len;
+
+	zassert_equal(spsc_pbuf_write(pb, first, sizeof(first)), sizeof(first));
+	zassert_equal(spsc_pbuf_write(pb, second, sizeof(second)), sizeof(second));
+	len = spsc_pbuf_claim(pb, &data);
+	zassert_equal(len, sizeof(first));
+
+	/* Neither a short nor a long release may advance the consumer. */
+	spsc_pbuf_free(pb, len / 2U);
+	zassert_equal(spsc_pbuf_claim(pb, &data), len);
+	spsc_pbuf_free(pb, len + 4U);
+	zassert_equal(spsc_pbuf_claim(pb, &data), len);
+	zassert_mem_equal(data, first, len);
+	spsc_pbuf_free(pb, len);
+
+	len = spsc_pbuf_claim(pb, &data);
+	zassert_equal(len, sizeof(second));
+	zassert_mem_equal(data, second, len);
+	spsc_pbuf_free(pb, len);
+	zassert_equal(spsc_pbuf_claim(pb, &data), 0);
+}
+
 ZTEST(test_spsc_pbuf, test_0cpy)
 {
 	static uint8_t buffer[128] __aligned(MAX(Z_SPSC_PBUF_DCACHE_LINE, 4));
