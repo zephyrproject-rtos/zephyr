@@ -156,7 +156,6 @@
 
 	pwr-table-ble = <13>;
 	pwr-table-bt = <10 8 8>;
-	pwr-offset-bz = <16 16 16 16 16>;
 	status = "okay";
 };
 

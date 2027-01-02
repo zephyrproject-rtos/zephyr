@@ -87,16 +87,6 @@ uint64_t bl_timer_now_us64(void)
 	return k_cyc_to_us_floor64(k_cycle_get_64());
 }
 
-void BL602_Delay_US(uint32_t cnt)
-{
-	k_busy_wait(cnt);
-}
-
-void BL602_Delay_MS(uint32_t cnt)
-{
-	k_busy_wait(cnt * USEC_PER_MSEC);
-}
-
 int mfg_media_read_macaddr_with_lock(uint8_t mac[6], int reload)
 {
 	const size_t mac_len = 6U;

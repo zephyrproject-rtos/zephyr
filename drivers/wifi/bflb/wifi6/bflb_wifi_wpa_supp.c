@@ -26,6 +26,7 @@
 #include <wl_api.h>
 #include "timeout.h"
 #include "macsw_config.h"
+#include "macsw_config_shim.h"
 #include "macsw_plat.h"
 #include "mac_types.h"
 #include "mac_frame.h"
@@ -57,8 +58,6 @@ LOG_MODULE_DECLARE(bflb_wifi, CONFIG_WIFI_LOG_LEVEL);
 #define TKIP_KEY_LEN     32U
 #define TKIP_MIC_KEY_OFF 16U
 #define TKIP_MIC_KEY_LEN 8U
-
-#define ETH_HDR_LEN 14
 
 /* WEP key lengths (RFC 2661): 5 bytes = WEP-40, 13 bytes = WEP-104 */
 #define WEP104_KEY_LEN 13U
@@ -1193,6 +1192,7 @@ static int bflb_wpa_supp_signal_poll(void *if_priv, struct wpa_signal_info *si,
 	struct mac_addr mac_bssid;
 	uint16_t aid;
 	int8_t rssi;
+	int8_t noise;
 	void *vif;
 	int ch;
 
@@ -1216,7 +1216,8 @@ static int bflb_wpa_supp_signal_poll(void *if_priv, struct wpa_signal_info *si,
 	mac_vif_get_sta_status(vif, &mac_bssid, &aid, &rssi);
 	si->data.signal = rssi;
 	si->data.current_tx_rate = bflb_tx_rate_kbps();
-	si->current_noise = BFLB_NOISE_FLOOR_DBM;
+	si->current_noise = export_stats_get_channel_noise(&noise) == 0 ?
+		noise : BFLB_NOISE_FLOOR_DBM;
 
 	ch = wl80211_glb.last_connect_params != NULL ? wl80211_sta_get_channel() : -1;
 	if (ch > 0) {
@@ -1433,7 +1434,7 @@ void bflb_wifi_eapol_input(uint8_t vif_type, uint8_t *payload, size_t len)
 	struct bflb_wifi_dev *wdev = &wl80211_dev;
 	struct net_pkt *pkt;
 
-	if (payload == NULL || len < ETH_HDR_LEN || len > NET_ETH_MTU + ETH_HDR_LEN) {
+	if (payload == NULL || len < sizeof(struct net_eth_hdr) || len > NET_ETH_MAX_FRAME_SIZE) {
 		return;
 	}
 
@@ -1444,7 +1445,7 @@ void bflb_wifi_eapol_input(uint8_t vif_type, uint8_t *payload, size_t len)
 	}
 
 #ifdef CONFIG_WIFI_NM_WPA_SUPPLICANT_AP
-	if (vif_type == WL80211_VIF_AP && len > ETH_HDR_LEN) {
+	if (vif_type == WL80211_VIF_AP && len > sizeof(struct net_eth_hdr)) {
 		/* Blob payload: [dst 6B][src 6B][type 2B][EAPOL data...]
 		 * Deliver via EVENT_EAPOL_RX to the supplicant thread which
 		 * routes to hostapd internally. Deep-copy the buffers since
@@ -1461,7 +1462,7 @@ void bflb_wifi_eapol_input(uint8_t vif_type, uint8_t *payload, size_t len)
 			return;
 		}
 
-		eapol_len = len - ETH_HDR_LEN;
+		eapol_len = len - sizeof(struct net_eth_hdr);
 		src_copy = os_zalloc(ETH_ALEN);
 		data_copy = os_zalloc(eapol_len);
 		if (src_copy == NULL || data_copy == NULL) {
@@ -1470,7 +1471,7 @@ void bflb_wifi_eapol_input(uint8_t vif_type, uint8_t *payload, size_t len)
 			return;
 		}
 		memcpy(src_copy, payload + ETH_ALEN, ETH_ALEN);
-		memcpy(data_copy, payload + ETH_HDR_LEN, eapol_len);
+		memcpy(data_copy, payload + sizeof(struct net_eth_hdr), eapol_len);
 
 		LOG_DBG("AP EAPOL RX: %zu bytes from %02x:%02x:%02x:%02x:%02x:%02x", eapol_len,
 			src_copy[0], src_copy[1], src_copy[2], src_copy[3], src_copy[4],

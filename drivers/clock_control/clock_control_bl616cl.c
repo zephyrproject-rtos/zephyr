@@ -90,6 +90,8 @@ LOG_MODULE_REGISTER(clock_control_bl616cl, CONFIG_CLOCK_CONTROL_LOG_LEVEL);
 
 #define TARGET_TIMEBASE_FREQ DT_PROP(DT_PATH(cpus), timebase_frequency)
 
+#define CRYSTAL_CAPCODE_UNSET	0xffffffffU
+
 enum bl616cl_clkid {
 	bl616cl_clkid_clk_root = BL616CL_CLKID_CLK_ROOT,
 	bl616cl_clkid_clk_rc32m = BL616CL_CLKID_CLK_RC32M,
@@ -123,17 +125,20 @@ struct clock_control_bl616cl_flashclk_config {
 	uint8_t			divider;
 };
 
-struct clock_control_bl616cl_config {
-	uint32_t		crystal_id;
-};
-
 struct clock_control_bl616cl_f32k_config {
 	enum bl616cl_clkid	source;
 	bool			xtal_enabled;
 };
 
+struct clock_control_bl616cl_crystal_config {
+	bool enabled;
+	uint32_t id;
+	uint32_t capcode_in;
+	uint32_t capcode_out;
+};
+
 struct clock_control_bl616cl_data {
-	bool	crystal_enabled;
+	struct clock_control_bl616cl_crystal_config	crystal;
 	struct clock_control_bl616cl_pll_config		pll;
 	struct clock_control_bl616cl_root_config	root;
 	struct clock_control_bl616cl_bclk_config	bclk;
@@ -306,10 +311,23 @@ static int clock_control_bl616cl_set_crystal_type(uint32_t type)
 	return 0;
 }
 
-static int clock_control_bl616cl_init_crystal(void)
+static int clock_control_bl616cl_init_crystal(uint32_t capcode_in, uint32_t capcode_out)
 {
 	uint32_t tmp;
 	int count = CLOCK_TIMEOUT;
+
+	if (capcode_in != CRYSTAL_CAPCODE_UNSET || capcode_out != CRYSTAL_CAPCODE_UNSET) {
+		tmp = sys_read32(AON_BASE + AON_XTAL_CORE0_OFFSET);
+		if (capcode_in != CRYSTAL_CAPCODE_UNSET) {
+			tmp &= AON_XTAL_CAPCODE_IN_AON_UMSK;
+			tmp |= (capcode_in << AON_XTAL_CAPCODE_IN_AON_POS);
+		}
+		if (capcode_out != CRYSTAL_CAPCODE_UNSET) {
+			tmp &= AON_XTAL_CAPCODE_OUT_AON_UMSK;
+			tmp |= (capcode_out << AON_XTAL_CAPCODE_OUT_AON_POS);
+		}
+		sys_write32(tmp, AON_BASE + AON_XTAL_CORE0_OFFSET);
+	}
 
 	/* power crystal */
 	tmp = sys_read32(AON_BASE + AON_XTAL_PU_OFFSET);
@@ -769,11 +787,10 @@ static uint32_t clock_control_bl616cl_get_160m(const struct device *dev)
 static void clock_control_bl616cl_setup_pll(const struct device *dev)
 {
 	struct clock_control_bl616cl_data *data = dev->data;
-	const struct clock_control_bl616cl_config *config = dev->config;
 	const bl616cl_pll_config *const *pll_configs = bl616cl_pll_configs;
 
 	clock_control_bl616cl_init_pll(pll_configs, data->pll.source,
-				       config->crystal_id, data->pll.top_frequency);
+				       data->crystal.id, data->pll.top_frequency);
 
 	clock_control_bl616cl_ungate_pll(GLB_CGEN_ISP_WIFIPLL_80M_POS);
 	clock_control_bl616cl_ungate_pll(GLB_CGEN_ISP_WIFIPLL_120M_POS);
@@ -991,7 +1008,6 @@ static int clock_control_bl616cl_update_f32k(const struct device *dev)
 
 static __bflb_critfunc int clock_control_bl616cl_update_clocks(const struct device *dev)
 {
-	const struct clock_control_bl616cl_config *config = dev->config;
 	struct clock_control_bl616cl_data *data = dev->data;
 	uint32_t tmp;
 	int ret;
@@ -1018,15 +1034,16 @@ static __bflb_critfunc int clock_control_bl616cl_update_clocks(const struct devi
 		return ret;
 	}
 
-	if (data->crystal_enabled) {
-		if (clock_control_bl616cl_init_crystal() < 0) {
+	if (data->crystal.enabled) {
+		if (clock_control_bl616cl_init_crystal(data->crystal.capcode_in,
+						       data->crystal.capcode_out) < 0) {
 			return -EIO;
 		}
 	} else {
 		clock_control_bl616cl_deinit_crystal();
 	}
 
-	switch (config->crystal_id) {
+	switch (data->crystal.id) {
 	case CRYSTAL_ID_FREQ_24000000:
 		clock_control_bl616cl_set_crystal_type(1U);
 		break;
@@ -1075,7 +1092,7 @@ static __bflb_critfunc int clock_control_bl616cl_update_clocks(const struct devi
 		}
 		clock_control_bl616cl_init_root_as_pll(dev);
 	} else if (data->root.source == bl616cl_clkid_clk_crystal) {
-		if (!data->crystal_enabled) {
+		if (!data->crystal.enabled) {
 			return -EINVAL;
 		}
 		clock_control_bl616cl_init_root_as_crystal(dev);
@@ -1244,13 +1261,13 @@ static int clock_control_bl616cl_on(const struct device *dev, clock_control_subs
 	key = irq_lock();
 
 	if ((enum bl616cl_clkid)sys == bl616cl_clkid_clk_crystal) {
-		if (data->crystal_enabled) {
+		if (data->crystal.enabled) {
 			ret = 0;
 		} else {
-			data->crystal_enabled = true;
+			data->crystal.enabled = true;
 			ret = clock_control_bl616cl_update_clocks(dev);
 			if (ret < 0) {
-				data->crystal_enabled = false;
+				data->crystal.enabled = false;
 			}
 		}
 	} else if ((enum bl616cl_clkid)sys == bl616cl_clkid_clk_pll) {
@@ -1308,13 +1325,13 @@ static int clock_control_bl616cl_off(const struct device *dev, clock_control_sub
 	key = irq_lock();
 
 	if ((enum bl616cl_clkid)sys == bl616cl_clkid_clk_crystal) {
-		if (!data->crystal_enabled) {
+		if (!data->crystal.enabled) {
 			ret = 0;
 		} else {
-			data->crystal_enabled = false;
+			data->crystal.enabled = false;
 			ret = clock_control_bl616cl_update_clocks(dev);
 			if (ret < 0) {
-				data->crystal_enabled = true;
+				data->crystal.enabled = true;
 			}
 		}
 	} else if ((enum bl616cl_clkid)sys == bl616cl_clkid_clk_pll) {
@@ -1343,7 +1360,7 @@ static enum clock_control_status clock_control_bl616cl_get_status(const struct d
 	} else if ((enum bl616cl_clkid)sys == bl616cl_clkid_clk_bclk) {
 		return CLOCK_CONTROL_STATUS_ON;
 	} else if ((enum bl616cl_clkid)sys == bl616cl_clkid_clk_crystal) {
-		if (data->crystal_enabled) {
+		if (data->crystal.enabled) {
 			return CLOCK_CONTROL_STATUS_ON;
 		} else {
 			return CLOCK_CONTROL_STATUS_OFF;
@@ -1416,12 +1433,15 @@ static DEVICE_API(clock_control, clock_control_bl616cl_api) = {
 	.get_status = clock_control_bl616cl_get_status,
 };
 
-static const struct clock_control_bl616cl_config clock_control_bl616cl_config = {
-	.crystal_id = CRYSTAL_FREQ_TO_ID(CRYSTAL_FREQ),
-};
-
-static struct clock_control_bl616cl_data clock_control_bl616cl_data = {
-	.crystal_enabled = DT_NODE_HAS_STATUS_OKAY(DT_INST_CLOCKS_CTLR_BY_NAME(0, crystal)),
+static struct clock_control_bl616cl_data clock_control_bl616cl_data_ = {
+	.crystal = {
+		.enabled = DT_NODE_HAS_STATUS_OKAY(DT_INST_CLOCKS_CTLR_BY_NAME(0, crystal)),
+		.id = CRYSTAL_FREQ_TO_ID(CRYSTAL_FREQ),
+		.capcode_in = DT_PROP_OR(DT_INST_CLOCKS_CTLR_BY_NAME(0, crystal),
+					 capcode_in, CRYSTAL_CAPCODE_UNSET),
+		.capcode_out = DT_PROP_OR(DT_INST_CLOCKS_CTLR_BY_NAME(0, crystal),
+					  capcode_out, CRYSTAL_CAPCODE_UNSET),
+	},
 
 	.root = {
 #if CLK_SRC_IS(root, pll_top)
@@ -1500,6 +1520,6 @@ BUILD_ASSERT(TARGET_TIMEBASE_FREQ > KHZ(40)
 	     (CRYSTAL_FREQ > BFLB_RC32M_FREQUENCY ? CRYSTAL_FREQ : BFLB_RC32M_FREQUENCY),
 	     "Timebase frequency should be greater than 40 KHz and <= than the fastest XCLK");
 
-DEVICE_DT_INST_DEFINE(0, clock_control_bl616cl_init, NULL, &clock_control_bl616cl_data,
-		      &clock_control_bl616cl_config, PRE_KERNEL_1,
-		      CONFIG_CLOCK_CONTROL_INIT_PRIORITY, &clock_control_bl616cl_api);
+DEVICE_DT_INST_DEFINE(0, clock_control_bl616cl_init, NULL, &clock_control_bl616cl_data_, NULL,
+		      PRE_KERNEL_1, CONFIG_CLOCK_CONTROL_INIT_PRIORITY,
+		      &clock_control_bl616cl_api);

@@ -1,0 +1,74 @@
+# Copyright (c) 2026 MASSDRIVER EI (massdriver.space)
+#
+# SPDX-License-Identifier: Apache-2.0
+
+title: Bouffalo Lab radio frontend node
+
+description: |
+  Bouffalo Lab Radio frontend Node for configuration.
+  It manages common wireless configuration elements like temperature calibration and common power
+  curves.
+
+compatible: "bflb,radio"
+
+include: base.yaml
+
+properties:
+  pwr-offset-bz:
+    type: array
+    description: |
+      Per-channel BLE/BT and IEEE802.15.4 TX power offset.
+      Encoding: 16 = 0 dBm, step 0.25 dBm.
+      5 entries.
+
+  tcal-enable:
+    type: boolean
+    description: Enable temperature calibration.
+
+  tcal-linear-or-follow:
+    type: int
+    description: Temperature calibration mode (0=linear, 1=follow).
+    min: 0
+    max: 1
+
+  tcal-channels:
+    type: array
+    description: |
+      Temperature calibration channel frequencies in MHz.
+      5 entries.
+
+  tcal-channel-os:
+    type: array
+    description: |
+      Temperature calibration channel offsets.
+      5 entries, signed (encoded as uint16).
+
+  tcal-channel-os-low:
+    type: array
+    description: |
+      Temperature calibration channel offsets for low power.
+      5 entries, signed (encoded as uint16).
+
+  tcal-troom-os:
+    type: int
+    description: |
+      Temperature calibration room offset.
+      Encoded: 256 = 0, 255 = -1, 257 = +1.
+    min: 0
+    max: 512
+
+  tcap-enable:
+    type: boolean
+    description: Enable capcode temperature compensation.
+
+  tcap-tsen:
+    type: array
+    description: |
+      Capcode temperature compensation sensor values.
+      10 entries.
+
+  tcap-capcode:
+    type: array
+    description: |
+      Capcode temperature compensation capcode values.
+      11 entries.

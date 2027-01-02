@@ -1,0 +1,37 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+&all_ram {
+	reg = <0x62020000 DT_SIZE_K(108)>;
+	ranges = <0x0 0x62020000 DT_SIZE_K(108)>;
+};
+
+/ {
+	soc {
+		wifi_ram: memory@2203b000 {
+			compatible = "zephyr,memory-region", "mmio-sram";
+			reg = <0x2203b000 DT_SIZE_K(84)>;
+			ranges = <0x0 0x2203b000 DT_SIZE_K(84)>;
+			#address-cells = <1>;
+			#size-cells = <1>;
+			zephyr,memory-region = "WIFI_RAM";
+		};
+
+		wifi0: wifi@24000000 {
+			compatible = "bflb,wifi4";
+			reg = <0x24000000 0x1000>;
+			interrupts = <70 1>, <79 1>;
+			interrupt-names = "wifi", "wifi-ipc";
+			interrupt-parent = <&clic>;
+			clocks = <&clocks BL808_CLKID_CLK_WIFIPLL>;
+
+			pwr-table-11b = <17 17 17 17>;
+			pwr-table-11g = <15 15 15 15 15 15 15 15>;
+			pwr-table-11n = <14 14 14 14 14 14 14 14>;
+			status = "disabled";
+		};
+	};
+};
