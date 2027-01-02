@@ -6,6 +6,12 @@ find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 project(transport_udp_dtls)
 
 target_sources(app PRIVATE src/main.c)
+target_link_options(app PUBLIC
+  -Wl,--wrap=z_impl_zsock_bind
+  -Wl,--wrap=z_impl_zsock_recvfrom
+  -Wl,--wrap=z_impl_k_poll
+  -Wl,--wrap=z_impl_zsock_shutdown
+)
 
 set(cert_dir ${ZEPHYR_BASE}/samples/net/sockets/echo_server/src)
 set(gen_dir ${ZEPHYR_BINARY_DIR}/include/generated)

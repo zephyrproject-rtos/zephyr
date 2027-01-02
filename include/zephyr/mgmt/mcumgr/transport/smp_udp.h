@@ -42,6 +42,8 @@ int smp_udp_open(void);
 /**
  * @brief	Disables the UDP SMP MCUmgr transport thread(s) which will close open sockets.
  *
+ * The call blocks until the receive thread(s) have ended.
+ *
  * @note	API is not thread safe.
  *
  * @return	0 on success
