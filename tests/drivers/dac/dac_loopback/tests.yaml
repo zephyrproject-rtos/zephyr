@@ -23,6 +23,7 @@ tests:
     extra_args:
       - EXTRA_DTC_OVERLAY_FILE="dac1-channel1-adc1-channel0.overlay"
     platform_allow:
+      - nucleo_c542rc
       - nucleo_f207zg
       - nucleo_f429zi
       - nucleo_f746zg
