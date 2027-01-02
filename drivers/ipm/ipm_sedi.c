@@ -293,7 +293,7 @@ static DEVICE_API(ipm, ipm_funcs) = {
 	}								\
 	PM_DEVICE_DT_INST_DEFINE(n, ipm_power_ctrl);			\
 	DEVICE_DT_INST_DEFINE(n,					\
-			      &ipm_init,				\
+			      ipm_init,					\
 			      PM_DEVICE_DT_INST_GET(n),			\
 			      &ipm_data_##n,				\
 			      &ipm_config_##n,				\

@@ -239,7 +239,7 @@ static DEVICE_API(ipm, xlnx_ipi_api) = {
 		.cdev_list = cdev##inst,                                                           \
 		.num_cdev = ARRAY_SIZE(cdev##inst),                                                \
 	};                                                                                         \
-	DEVICE_DT_INST_DEFINE(inst, &xlnx_ipi_init, NULL, NULL, /* data */                         \
+	DEVICE_DT_INST_DEFINE(inst, xlnx_ipi_init, NULL, NULL, /* data */                          \
 			      &xlnx_ipi_config##inst,           /* conf */                         \
 			      POST_KERNEL, CONFIG_KERNEL_INIT_PRIORITY_DEFAULT, NULL);             \
 	static int xlnx_ipi_config_func##inst(const struct device *dev)                            \
