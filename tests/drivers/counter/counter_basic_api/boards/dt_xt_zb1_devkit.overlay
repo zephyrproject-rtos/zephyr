@@ -9,9 +9,11 @@
 };
 
 &timer0 {
+	frequency = <1024>;
 	status = "okay";
 };
 
 &timer1 {
+	frequency = <1024>;
 	status = "okay";
 };

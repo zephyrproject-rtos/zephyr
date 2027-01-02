@@ -18,9 +18,16 @@ LOG_MODULE_REGISTER(counter_bflb_timer, CONFIG_COUNTER_LOG_LEVEL);
 /* Timer clock source values used in TIMER_TCCR register. */
 #define BFLB_TIMER_CLKSRC_32K     1U
 #define BFLB_TIMER_CLKSRC_1K      2U
-#define BFLB_TIMER_CLKSRC_XTAL    3U
+#define BFLB_TIMER_CLKSRC_XCLK    3U
 #define BFLB_TIMER_PRELOAD_NONE   0U
 #define BFLB_TIMER_ALARM_CHANNELS 2U
+
+#define BFLB_TIMER_CLKSRC_1K_FREQ	1024LLU
+#define BFLB_TIMER_CLKSRC_32K_FREQ	32768LLU
+/* Must be un-tied from root clock before usage */
+#define BFLB_TIMER_CLKSRC_XCLK_FREQ	40000000LLU
+
+#define BFLB_TIMER_MAX_DIV		256LLU
 
 /* Per-channel register offsets, indexed by channel (0 or 1). */
 static const uint32_t tmr_match_offset[] = {TIMER_TMR0_0_OFFSET, TIMER_TMR1_0_OFFSET};
@@ -33,6 +40,7 @@ static const uint32_t tmr_preload_ctrl_offset[] = {TIMER_TPLCR0_OFFSET, TIMER_TP
 static const uint32_t tmr_cs_shift[] = {TIMER_CS_0_SHIFT, TIMER_CS_1_SHIFT};
 static const uint32_t tmr_cs_mask[] = {TIMER_CS_0_MASK, TIMER_CS_1_MASK};
 static const uint32_t tmr_div_mask[] = {TIMER_TCDR0_MASK, TIMER_TCDR1_MASK};
+static const uint32_t tmr_div_shift[] = {TIMER_TCDR0_SHIFT, TIMER_TCDR1_SHIFT};
 
 /* Bits in TCER register. */
 #define TMR_EN_BIT(ch)      BIT((ch) + 1)
@@ -53,6 +61,8 @@ struct counter_bflb_timer_config {
 	struct counter_config_info info;
 	uintptr_t base;
 	uint8_t channel;
+	uint32_t clk_src;
+	uint32_t clk_div;
 	void (*irq_config_func)(const struct device *dev);
 };
 
@@ -115,19 +125,6 @@ static void counter_bflb_timer_clear_counter(const struct counter_bflb_timer_con
 		/* No HW clear: record current counter as the new cycle base. */
 		data->cycle_start = sys_read32(cfg->base + tmr_counter_offset[cfg->channel]);
 	}
-}
-
-static uint32_t counter_bflb_timer_clock_source_from_freq(uint32_t freq)
-{
-	if (freq <= 2000U) {
-		return BFLB_TIMER_CLKSRC_1K;
-	}
-
-	if (freq <= 40000U) {
-		return BFLB_TIMER_CLKSRC_32K;
-	}
-
-	return BFLB_TIMER_CLKSRC_XTAL;
 }
 
 static void counter_bflb_timer_disable_alarm_locked(const struct counter_bflb_timer_config *cfg,
@@ -507,7 +504,6 @@ static int counter_bflb_timer_init(const struct device *dev)
 	struct counter_bflb_timer_data *data = dev->data;
 	uint8_t ch = cfg->channel;
 	uint32_t tmp;
-	uint32_t source;
 	unsigned int key;
 
 	data->top_cb = NULL;
@@ -519,15 +515,14 @@ static int counter_bflb_timer_init(const struct device *dev)
 	}
 	data->cycle_start = 0U;
 
-	source = counter_bflb_timer_clock_source_from_freq(cfg->info.freq);
-
 	tmp = sys_read32(cfg->base + TIMER_TCCR_OFFSET);
 	tmp &= ~tmr_cs_mask[ch];
-	tmp |= (source << tmr_cs_shift[ch]) & tmr_cs_mask[ch];
+	tmp |= (cfg->clk_src << tmr_cs_shift[ch]) & tmr_cs_mask[ch];
 	sys_write32(tmp, cfg->base + TIMER_TCCR_OFFSET);
 
 	tmp = sys_read32(cfg->base + TIMER_TCDR_OFFSET);
 	tmp &= ~tmr_div_mask[ch];
+	tmp |= ((cfg->clk_div - 1U) << tmr_div_shift[ch]);
 	sys_write32(tmp, cfg->base + TIMER_TCDR_OFFSET);
 
 	/* Free-run mode: counter runs to UINT32_MAX.  ISR handles wrapping
@@ -574,11 +569,36 @@ static DEVICE_API(counter, counter_bflb_timer_api) = {
 	.get_freq = counter_bflb_timer_get_freq,
 };
 
-#define COUNTER_BFLB_TIMER_FREQ(n)                                                                 \
-	DT_PROP(DT_CLOCKS_CTLR(DT_PARENT(DT_DRV_INST(n))), clock_frequency)
+#define BFLB_TIMER_SRC_FREQ(freq)                                                                  \
+	(((freq) <= BFLB_TIMER_CLKSRC_1K_FREQ)    ? BFLB_TIMER_CLKSRC_1K_FREQ                      \
+	 : ((freq) <= BFLB_TIMER_CLKSRC_32K_FREQ) ? BFLB_TIMER_CLKSRC_32K_FREQ                     \
+						  : BFLB_TIMER_CLKSRC_XCLK_FREQ)
+
+#define BFLB_TIMER_SRC_SEL(freq)                                                                   \
+	(((freq) <= BFLB_TIMER_CLKSRC_1K_FREQ)    ? BFLB_TIMER_CLKSRC_1K                           \
+	 : ((freq) <= BFLB_TIMER_CLKSRC_32K_FREQ) ? BFLB_TIMER_CLKSRC_32K                          \
+						  : BFLB_TIMER_CLKSRC_XCLK)
+
+#define BFLB_TIMER_DIV(freq) ((uint32_t)(BFLB_TIMER_SRC_FREQ(freq) / (freq)))
+
+/* True if src_freq can be divided down to freq with the 8-bit divider. */
+#define BFLB_TIMER_DIV_VALID(src_freq, freq)                                                       \
+	(((freq) > 0U) && (((src_freq) % (freq)) == 0U) &&                                         \
+	 (((src_freq) / (freq)) <= BFLB_TIMER_MAX_DIV))
+
+/* True if freq can be generated from the 1K or 32K clock source. */
+#define BFLB_TIMER_FREQ_VALID(freq)                                                                \
+	(((freq) <= BFLB_TIMER_CLKSRC_XCLK_FREQ) &&                                                \
+	 BFLB_TIMER_DIV_VALID(BFLB_TIMER_SRC_FREQ(freq), (freq)))
+
+#define BFLB_TIMER_CHECK_FREQ(n)                                                                   \
+	BUILD_ASSERT(BFLB_TIMER_FREQ_VALID(DT_INST_PROP(n, frequency)),                            \
+		     "Timer instance " STRINGIFY(n) " (" DT_NODE_FULL_NAME(DT_DRV_INST(n))         \
+		     "): frequency " STRINGIFY(DT_INST_PROP(n, frequency)) " is not available")
 
 #define COUNTER_BFLB_TIMER_DEFINE(n)                                                               \
-	BUILD_ASSERT(DT_INST_REG_ADDR(n) <= 1, "Timer channel must be 0 or 1");                   \
+	BFLB_TIMER_CHECK_FREQ(n);                                                                  \
+	BUILD_ASSERT(DT_INST_REG_ADDR(n) <= 1, "Timer channel must be 0 or 1");                    \
                                                                                                    \
 	static void counter_bflb_timer_irq_config_##n(const struct device *dev)                    \
 	{                                                                                          \
@@ -594,12 +614,14 @@ static DEVICE_API(counter, counter_bflb_timer_api) = {
 			{                                                                          \
 				.max_top_value = UINT32_MAX,                                       \
 				.channels = BFLB_TIMER_ALARM_CHANNELS,                             \
-				.freq = COUNTER_BFLB_TIMER_FREQ(n),                                \
+				.freq = DT_INST_PROP(n, frequency),                                \
 				.flags = COUNTER_CONFIG_INFO_COUNT_UP,                             \
 			},                                                                         \
-		.base = DT_REG_ADDR(DT_PARENT(DT_DRV_INST(n))),                                   \
+		.base = DT_REG_ADDR(DT_PARENT(DT_DRV_INST(n))),                                    \
 		.channel = DT_INST_REG_ADDR(n),                                                    \
 		.irq_config_func = counter_bflb_timer_irq_config_##n,                              \
+		.clk_src = BFLB_TIMER_SRC_SEL(DT_INST_PROP(n, frequency)),                         \
+		.clk_div = BFLB_TIMER_DIV(DT_INST_PROP(n, frequency)),                             \
 	};                                                                                         \
                                                                                                    \
 	DEVICE_DT_INST_DEFINE(n, counter_bflb_timer_init, NULL, &counter_bflb_timer_data_##n,      \
