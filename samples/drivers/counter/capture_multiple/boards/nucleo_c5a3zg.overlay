@@ -1,0 +1,40 @@
+/*
+ * Copyright (c) 2026 STMicroelectronics
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	aliases {
+		capture-counter = &capture_counter;
+		pwm-generator-a = &pwm_generator_a;
+	};
+};
+
+/* Connect D6 (PB10) to D5 (PB4). */
+&i2c2 {
+	status = "disabled";
+};
+
+&timers3 {
+	st,prescaler = <143>;
+	status = "okay";
+
+	capture_counter: counter {
+		pinctrl-0 = <&tim3_ch1_pb4>;
+		pinctrl-names = "default";
+		dmas = <&lpdma1 0 80 0>;
+		dma-names = "cc1";
+		status = "okay";
+	};
+};
+
+&timers2 {
+	st,prescaler = <143>;
+	status = "okay";
+
+	pwm_generator_a: pwm {
+		pinctrl-0 = <&tim2_ch3_pb10>;
+		pinctrl-names = "default";
+		status = "okay";
+	};
+};

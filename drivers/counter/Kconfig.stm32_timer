@@ -10,3 +10,13 @@ config COUNTER_TIMER_STM32
 	select COUNTER_SUPPORTS_CAPTURE
 	help
 	  Enable the counter driver for STM32 family of processors.
+
+config COUNTER_CAPTURE_WITH_DMA
+	bool "Use DMA to capture multiple timestamps on STM32 timers"
+	depends on COUNTER_TIMER_STM32 && COUNTER_CAPTURE && DMA
+	depends on $(dt_compat_any_has_prop,$(DT_COMPAT_ST_STM32_COUNTER),dmas)
+	select COUNTER_CAPTURE_MULTIPLE
+	help
+	  Use DMA to transfer captured timestamps into an application-provided
+	  buffer. Each capture channel must have a DMA request configured in
+	  devicetree.
