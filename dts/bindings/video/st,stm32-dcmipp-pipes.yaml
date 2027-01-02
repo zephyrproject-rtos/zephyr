@@ -1,0 +1,30 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+title: STM32 DCMIPP pixel pipes
+
+description: |
+  Container node for the pixel pipes of an STM32 DCMIPP. Each child node
+  describes one pipe and is a separate video device.
+
+compatible: "st,stm32-dcmipp-pipes"
+
+include: base.yaml
+
+properties:
+  "#address-cells":
+    required: true
+    const: 1
+
+  "#size-cells":
+    required: true
+    const: 0
+
+child-binding:
+  description: STM32 DCMIPP pixel pipe
+
+  properties:
+    reg:
+      type: int
+      required: true
+      description: Pipe number
