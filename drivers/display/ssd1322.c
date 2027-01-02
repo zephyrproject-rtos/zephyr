@@ -520,10 +520,6 @@ static DEVICE_API(display, ssd1322_driver_api) = {
 	.set_pixel_format = ssd1322_set_pixel_format,
 };
 
-#define SSD1322_WORD_SIZE(inst)                                                                    \
-	((DT_STRING_UPPER_TOKEN(inst, mipi_mode) == MIPI_DBI_MODE_SPI_4WIRE) ? SPI_WORD_SET(8)     \
-									     : SPI_WORD_SET(9))
-
 #ifdef CONFIG_SSD1322_DEFAULT_GRAYSCALE
 #define SSD1322_CURRENT_PIXEL_FORMAT PIXEL_FORMAT_L_8
 #else
@@ -572,7 +568,7 @@ static DEVICE_API(display, ssd1322_driver_api) = {
 		.external_vsl = DT_PROP(node_id, external_vsl),                                    \
 		.mipi_dev = DEVICE_DT_GET(DT_PARENT(node_id)),                                     \
 		.dbi_config = MIPI_DBI_CONFIG_DT(                                                  \
-			node_id, SSD1322_WORD_SIZE(node_id) | SPI_OP_MODE_CONTROLLER, 0),          \
+			node_id, MIPI_DBI_SPI_WORD_SIZE_DT(node_id) | SPI_OP_MODE_CONTROLLER, 0),  \
 		.conversion_buf = conversion_buf##node_id,                                         \
 		.conversion_buf_size = sizeof(conversion_buf##node_id),                            \
 		SSD1322_GRAYSCALE_TABLE(node_id),                                                \

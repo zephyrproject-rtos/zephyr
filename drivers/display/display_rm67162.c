@@ -1090,10 +1090,6 @@ static DEVICE_API(display, rm67162_api) = {
 			      CONFIG_APPLICATION_INIT_PRIORITY, &rm67162_api);
 
 /* 3-wire SPI sends the D/C bit with every byte as a 9-bit word */
-#define RM67162_DBI_WORD_SIZE(id)                                                                  \
-	((DT_INST_STRING_UPPER_TOKEN(id, mipi_mode) == MIPI_DBI_MODE_SPI_3WIRE) ? SPI_WORD_SET(9)  \
-										: SPI_WORD_SET(8))
-
 #define RM67162_DBI_PANEL(id)                                                                      \
 	BUILD_ASSERT(                                                                              \
 		(DT_INST_STRING_UPPER_TOKEN(id, mipi_mode) == MIPI_DBI_MODE_SPI_3WIRE) ||          \
@@ -1108,7 +1104,7 @@ static DEVICE_API(display, rm67162_api) = {
 		.rotation = DT_INST_ENUM_IDX(id, rotation),                                        \
 		.bus.dbi.mipi_dbi = DEVICE_DT_GET(DT_INST_PARENT(id)),                             \
 		.bus.dbi.dbi_config = MIPI_DBI_CONFIG_DT_INST(                                     \
-			id, SPI_OP_MODE_CONTROLLER | RM67162_DBI_WORD_SIZE(id), 0),                \
+			id, SPI_OP_MODE_CONTROLLER | MIPI_DBI_SPI_WORD_SIZE_DT_INST(id), 0),       \
 		.bus.dbi.te_mode = MIPI_DBI_TE_MODE_DT_INST(id, te_mode),                          \
 		.bus.dbi.te_delay = DT_INST_PROP(id, te_delay),                                    \
 	};                                                                                         \

@@ -580,10 +580,6 @@ static DEVICE_API(display, st75256_driver_api) = {
 	.set_pixel_format = st75256_set_pixel_format,
 };
 
-#define ST75256_WORD_SIZE(inst)                                                                    \
-	((DT_STRING_UPPER_TOKEN(inst, mipi_mode) == MIPI_DBI_MODE_SPI_4WIRE) ? SPI_WORD_SET(8)     \
-									     : SPI_WORD_SET(9))
-
 #define ST75256_CONV_BUFFER_SIZE(node_id)                                                          \
 	DIV_ROUND_UP(DT_PROP(node_id, width) * CONFIG_ST75256_CONV_BUFFER_LINES, 4)
 
@@ -620,7 +616,7 @@ static DEVICE_API(display, st75256_driver_api) = {
 		.inversion_on = DT_PROP(node_id, inversion_on),                                    \
 		.mipi_dev = DEVICE_DT_GET(DT_PARENT(node_id)),                                     \
 		.dbi_config = MIPI_DBI_CONFIG_DT(                                                  \
-			node_id, ST75256_WORD_SIZE(node_id) | SPI_OP_MODE_CONTROLLER, 0),          \
+			node_id, MIPI_DBI_SPI_WORD_SIZE_DT(node_id) | SPI_OP_MODE_CONTROLLER, 0),  \
 		.conversion_buf = conversion_buf##node_id,                                         \
 		.conversion_buf_size = sizeof(conversion_buf##node_id),                            \
 	};                                                                                         \
