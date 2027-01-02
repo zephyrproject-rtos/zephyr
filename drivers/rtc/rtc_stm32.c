@@ -799,32 +799,56 @@ static int rtc_stm32_get_time(const struct device *dev, struct rtc_time *timeptr
 }
 
 #ifdef STM32_RTC_ALARM_ENABLED
+/*
+ * The WDSEL bit tells whether the alarm day field holds a day of the week or a day of the
+ * month. The day field itself can't tell: a day of the week is in its units digit (DU).
+ * The register is read directly as the LL library only provides a WDSEL getter on HAL2.
+ */
+static inline bool rtc_stm32_alarm_is_weekday_sel(uint16_t id)
+{
+#if RTC_STM32_ALARMS_COUNT > 1
+	if (id == RTC_STM32_ALRM_B) {
+		return stm32_reg_read_bits(&RTC->ALRMBR, RTC_ALRMBR_WDSEL) != 0U;
+	}
+#endif /* RTC_STM32_ALARMS_COUNT > 1 */
+
+	return stm32_reg_read_bits(&RTC->ALRMAR, RTC_ALRMAR_WDSEL) != 0U;
+}
+
 static void rtc_stm32_alarm_get_alrm_time(uint16_t id, struct rtc_time *timeptr)
 {
+	bool weekday_sel = rtc_stm32_alarm_is_weekday_sel(id);
+	uint32_t day = 0;
+
 	if (id == RTC_STM32_ALRM_A) {
 		timeptr->tm_sec = bcd2bin(LL_RTC_ALMA_GetSecond(STM32_ARG(RTC)));
 		timeptr->tm_min = bcd2bin(LL_RTC_ALMA_GetMinute(STM32_ARG(RTC)));
 		timeptr->tm_hour = bcd2bin(LL_RTC_ALMA_GetHour(STM32_ARG(RTC)));
-		timeptr->tm_wday = bcd2bin(LL_RTC_ALMA_GetWeekDay(STM32_ARG(RTC)));
-		timeptr->tm_mday = bcd2bin(LL_RTC_ALMA_GetDay(STM32_ARG(RTC)));
-		return;
+		day = weekday_sel ? LL_RTC_ALMA_GetWeekDay(STM32_ARG(RTC))
+				  : LL_RTC_ALMA_GetDay(STM32_ARG(RTC));
 	}
 #if RTC_STM32_ALARMS_COUNT > 1
 	if (id == RTC_STM32_ALRM_B) {
 		timeptr->tm_sec = bcd2bin(LL_RTC_ALMB_GetSecond(STM32_ARG(RTC)));
 		timeptr->tm_min = bcd2bin(LL_RTC_ALMB_GetMinute(STM32_ARG(RTC)));
 		timeptr->tm_hour = bcd2bin(LL_RTC_ALMB_GetHour(STM32_ARG(RTC)));
-		timeptr->tm_wday = bcd2bin(LL_RTC_ALMB_GetWeekDay(STM32_ARG(RTC)));
-		timeptr->tm_mday = bcd2bin(LL_RTC_ALMB_GetDay(STM32_ARG(RTC)));
+		day = weekday_sel ? LL_RTC_ALMB_GetWeekDay(STM32_ARG(RTC))
+				  : LL_RTC_ALMB_GetDay(STM32_ARG(RTC));
 	}
 #endif /* RTC_STM32_ALARMS_COUNT > 1 */
+
+	if (weekday_sel) {
+		/* LL_RTC_WEEKDAY_SUNDAY = 7 but a 0 is expected in tm_wday for sunday */
+		timeptr->tm_wday = (day == LL_RTC_WEEKDAY_SUNDAY) ? 0 : (int)day;
+	} else {
+		timeptr->tm_mday = bcd2bin(day);
+	}
 }
 
 static inline uint16_t rtc_stm32_alarm_get_alrm_mask(uint16_t id)
 {
 	uint32_t ll_alarm_mask = 0;
 	uint16_t zephyr_alarm_mask = 0;
-	uint32_t week_day = 0;
 
 	/*
 	 * STM32 RTC Alarm LL mask is set for all fields beyond the broadest one
@@ -852,15 +876,7 @@ static inline uint16_t rtc_stm32_alarm_get_alrm_mask(uint16_t id)
 		zephyr_alarm_mask |= RTC_ALARM_TIME_MASK_HOUR;
 	}
 	if ((ll_alarm_mask & RTC_STM32_ALRM_MASK_DATEWEEKDAY) == 0x0) {
-		if (id == RTC_STM32_ALRM_A) {
-			week_day = LL_RTC_ALMA_GetWeekDay(STM32_ARG(RTC));
-		}
-#if RTC_STM32_ALARMS_COUNT > 1
-		if (id == RTC_STM32_ALRM_B) {
-			week_day = LL_RTC_ALMB_GetWeekDay(STM32_ARG(RTC));
-		}
-#endif /* RTC_STM32_ALARMS_COUNT > 1 */
-		if (week_day) {
+		if (rtc_stm32_alarm_is_weekday_sel(id)) {
 			zephyr_alarm_mask |= RTC_ALARM_TIME_MASK_WEEKDAY;
 		} else {
 			zephyr_alarm_mask |= RTC_ALARM_TIME_MASK_MONTHDAY;
