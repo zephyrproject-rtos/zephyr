@@ -94,6 +94,17 @@
 			clock-frequency = <DT_FREQ_M(100)>;
 			#clock-cells = <0>;
 		};
+
+		/*
+		 * RTSS_HE_CLK, the ES1 PLL mux output. Low-power peripherals
+		 * are clocked from it. An HP image can use those peripherals,
+		 * so the node is shared by every Ensemble cpucluster.
+		 */
+		rtss_he_clk: rtss-he-clk {
+			compatible = "fixed-clock";
+			clock-frequency = <DT_FREQ_M(160)>;
+			#clock-cells = <0>;
+		};
 	};
 
 	soc: soc {
