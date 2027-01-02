@@ -1752,8 +1752,8 @@ uint32_t radio_tmr_start_now(uint8_t trx)
 	 * time, defer the radio start so that the PDN and PA/LNA compares
 	 * set relative to the returned start_us are not in the past.
 	 */
-	start_us += NRF_GPIO_PDN_OFFSET + (trx ? DT_PROP(FEM_NODE, tx_en_settle_time_us) :
-						 DT_PROP(FEM_NODE, rx_en_settle_time_us));
+	start_us += NRF_GPIO_PDN_OFFSET + ((trx != 0U) ? DT_PROP(FEM_NODE, tx_en_settle_time_us) :
+							 DT_PROP(FEM_NODE, rx_en_settle_time_us));
 #endif /* HAL_RADIO_FEM_IS_NRF21540 && pdn_gpios */
 
 	/* Setup radio start at current time */
