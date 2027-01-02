@@ -877,6 +877,183 @@ ZTEST_F(nvs, test_nvs_startup_full_sector_after_ate_power_loss)
 	zassert_equal((fixture->fs.ate_wra & ADDR_SECT_MASK) >> ADDR_SECT_SHIFT,
 		      1, "nvs_gc() not trigger");
 }
+
+/*
+ * Test that nvs_startup() does not take data of a write that was interrupted
+ * before its ATE was written for an ATE.
+ *
+ * Sector layout after the simulated power loss:
+ *
+ * [ Data #1 ][ erased ][ dangling data ][ fake ATE ][ erased ][ ATE #1 ][ ATE Close ]
+ *
+ * The last 8 bytes of the dangling data are a valid ATE (correct crc8) whose
+ * offset + len ends exactly at its own position. If recovery accepts it, startup
+ * ends in ate_wra == data_wra with len != 0 and nvs_mount() fails with -ESPIPE
+ * on every boot. nvs_mount() must succeed and ATE #1 must still be readable.
+ */
+ZTEST_F(nvs, test_nvs_startup_dangling_data_looks_like_ate)
+{
+	struct nvs_ate close_ate, valid_ate, fake_ate;
+	uint8_t filler[32];
+	uint32_t data = 0xaa55aa55U;
+	uint32_t read_data = 0U;
+	size_t ate_size = sizeof(struct nvs_ate);
+	off_t sector_size = fixture->fs.sector_size;
+	off_t fake_pos = 128;
+	off_t dangling_start = 16;
+	size_t data_len = sizeof(data);
+	ssize_t len;
+	int err;
+#ifdef CONFIG_NVS_DATA_CRC
+	uint32_t data_crc = crc32_ieee((const uint8_t *)&data, sizeof(data));
+
+	data_len += sizeof(data_crc);
+#endif
+
+	fixture->fs.sector_count = 3;
+
+	/* Sector 0 is closed and empty */
+	close_ate.id = 0xffff;
+	close_ate.offset = sector_size - 2 * ate_size;
+	close_ate.len = 0;
+	close_ate.part = 0xff;
+	close_ate.crc8 = crc8_ccitt(0xff, &close_ate, offsetof(struct nvs_ate, crc8));
+	err = flash_write(fixture->fs.flash_device,
+			  fixture->fs.offset + sector_size - ate_size,
+			  &close_ate, sizeof(close_ate));
+	zassert_ok(err, "flash_write failed: %d", err);
+
+	/* Sector 1 is the open sector: data #1 and its ATE */
+	valid_ate.id = 0x0001;
+	valid_ate.offset = 0;
+	valid_ate.len = data_len;
+	valid_ate.part = 0xff;
+	valid_ate.crc8 = crc8_ccitt(0xff, &valid_ate, offsetof(struct nvs_ate, crc8));
+	err = flash_write(fixture->fs.flash_device, fixture->fs.offset + sector_size,
+			  &data, sizeof(data));
+	zassert_ok(err, "flash_write failed: %d", err);
+#ifdef CONFIG_NVS_DATA_CRC
+	err = flash_write(fixture->fs.flash_device,
+			  fixture->fs.offset + sector_size + sizeof(data),
+			  &data_crc, sizeof(data_crc));
+	zassert_ok(err, "flash_write failed: %d", err);
+#endif
+	err = flash_write(fixture->fs.flash_device,
+			  fixture->fs.offset + 2 * sector_size - 2 * ate_size,
+			  &valid_ate, sizeof(valid_ate));
+	zassert_ok(err, "flash_write failed: %d", err);
+
+	/* Data of a write whose ATE was never written, ending in a valid looking ATE */
+	memset(filler, ~(fixture->fs.flash_parameters->erase_value), sizeof(filler));
+	for (off_t pos = dangling_start; pos < fake_pos; pos += sizeof(filler)) {
+		size_t wr = MIN(sizeof(filler), fake_pos - pos);
+
+		err = flash_write(fixture->fs.flash_device,
+				  fixture->fs.offset + sector_size + pos, filler, wr);
+		zassert_ok(err, "flash_write failed: %d", err);
+	}
+
+	fake_ate.id = 0x0304;
+	fake_ate.offset = fake_pos - 8;
+	fake_ate.len = 8;
+	fake_ate.part = 0xff;
+	fake_ate.crc8 = crc8_ccitt(0xff, &fake_ate, offsetof(struct nvs_ate, crc8));
+	err = flash_write(fixture->fs.flash_device,
+			  fixture->fs.offset + sector_size + fake_pos,
+			  &fake_ate, sizeof(fake_ate));
+	zassert_ok(err, "flash_write failed: %d", err);
+
+	err = nvs_mount(&fixture->fs);
+	if (err != 0) {
+		/* the after() hook only clears a mounted fs, do not leave the flash dirty */
+		(void)flash_erase(fixture->fs.flash_device, fixture->fs.offset,
+				  fixture->fs.sector_count * sector_size);
+	}
+	zassert_ok(err, "nvs_mount failed: %d", err);
+
+	len = nvs_read(&fixture->fs, 0x0001, &read_data, sizeof(read_data));
+	zassert_equal(len, sizeof(read_data), "nvs_read failed: %d", (int)len);
+	zassert_equal(read_data, data, "unexpected value %x", read_data);
+
+	/* The dangling data must not be reachable as an entry */
+	len = nvs_read(&fixture->fs, 0x0304, &read_data, sizeof(read_data));
+	zassert_equal(len, -ENOENT, "unexpected entry 0x0304: %d", (int)len);
+
+	/* New data goes behind the dangling data */
+	data = 0x12345678U;
+	len = nvs_write(&fixture->fs, 0x0002, &data, sizeof(data));
+	zassert_equal(len, sizeof(data), "nvs_write failed: %d", (int)len);
+	len = nvs_read(&fixture->fs, 0x0002, &read_data, sizeof(read_data));
+	zassert_equal(len, sizeof(read_data), "nvs_read failed: %d", (int)len);
+	zassert_equal(read_data, data, "unexpected value %x", read_data);
+}
+
+/*
+ * Same as above, but the interrupted write was the first one in the open sector:
+ * no ATE has been written there yet.
+ *
+ * [ dangling data ][ fake ATE ][ erased ][ ATE Close (erased) ]
+ */
+ZTEST_F(nvs, test_nvs_startup_dangling_data_looks_like_ate_no_ate)
+{
+	struct nvs_ate close_ate, fake_ate;
+	uint8_t filler[32];
+	uint32_t data = 0x12345678U;
+	uint32_t read_data = 0U;
+	size_t ate_size = sizeof(struct nvs_ate);
+	off_t sector_size = fixture->fs.sector_size;
+	off_t fake_pos = 128;
+	ssize_t len;
+	int err;
+
+	fixture->fs.sector_count = 3;
+
+	/* Sector 0 is closed and empty */
+	close_ate.id = 0xffff;
+	close_ate.offset = sector_size - 2 * ate_size;
+	close_ate.len = 0;
+	close_ate.part = 0xff;
+	close_ate.crc8 = crc8_ccitt(0xff, &close_ate, offsetof(struct nvs_ate, crc8));
+	err = flash_write(fixture->fs.flash_device,
+			  fixture->fs.offset + sector_size - ate_size,
+			  &close_ate, sizeof(close_ate));
+	zassert_ok(err, "flash_write failed: %d", err);
+
+	/* Sector 1 is the open sector: only data of a write whose ATE was never written */
+	memset(filler, ~(fixture->fs.flash_parameters->erase_value), sizeof(filler));
+	for (off_t pos = 0; pos < fake_pos; pos += sizeof(filler)) {
+		err = flash_write(fixture->fs.flash_device,
+				  fixture->fs.offset + sector_size + pos, filler, sizeof(filler));
+		zassert_ok(err, "flash_write failed: %d", err);
+	}
+
+	fake_ate.id = 0x0304;
+	fake_ate.offset = fake_pos - 8;
+	fake_ate.len = 8;
+	fake_ate.part = 0xff;
+	fake_ate.crc8 = crc8_ccitt(0xff, &fake_ate, offsetof(struct nvs_ate, crc8));
+	err = flash_write(fixture->fs.flash_device,
+			  fixture->fs.offset + sector_size + fake_pos,
+			  &fake_ate, sizeof(fake_ate));
+	zassert_ok(err, "flash_write failed: %d", err);
+
+	err = nvs_mount(&fixture->fs);
+	if (err != 0) {
+		/* the after() hook only clears a mounted fs, do not leave the flash dirty */
+		(void)flash_erase(fixture->fs.flash_device, fixture->fs.offset,
+				  fixture->fs.sector_count * sector_size);
+	}
+	zassert_ok(err, "nvs_mount failed: %d", err);
+
+	len = nvs_read(&fixture->fs, 0x0304, &read_data, sizeof(read_data));
+	zassert_equal(len, -ENOENT, "unexpected entry 0x0304: %d", (int)len);
+
+	len = nvs_write(&fixture->fs, 0x0002, &data, sizeof(data));
+	zassert_equal(len, sizeof(data), "nvs_write failed: %d", (int)len);
+	len = nvs_read(&fixture->fs, 0x0002, &read_data, sizeof(read_data));
+	zassert_equal(len, sizeof(read_data), "nvs_read failed: %d", (int)len);
+	zassert_equal(read_data, data, "unexpected value %x", read_data);
+}
 #endif /* CONFIG_TEST_NVS_SIMULATOR */
 
 #ifdef CONFIG_NVS_LOOKUP_CACHE
