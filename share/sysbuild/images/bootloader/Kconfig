@@ -28,6 +28,24 @@ config BOOTLOADER_MCUBOOT
 
 endchoice
 
+choice BOOTLOADER_BUILD
+	prompt "Bootloader image build"
+	depends on !BOOTLOADER_NONE
+	default BOOTLOADER_BUILD_IMAGE
+
+config BOOTLOADER_DO_NOT_BUILD
+	bool "Do not build"
+	help
+	  Will configure the images to support the bootloader but will not build the bootloader
+	  image itself.
+
+config BOOTLOADER_BUILD_IMAGE
+	bool "Build from source"
+	help
+	  Will build the bootloader from source code.
+
+endchoice
+
 if BOOTLOADER_MCUBOOT
 
 choice MCUBOOT_MODE
