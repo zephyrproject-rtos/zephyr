@@ -464,6 +464,19 @@ ZTEST(lwm2m_firmware_update, test_pull_reset_by_null_package)
 	pull_check_stopped(&req);
 }
 
+ZTEST(lwm2m_firmware_update, test_pull_set_and_reset_locally)
+{
+	struct pull_request req;
+
+	zassert_ok(lwm2m_set_string(&LWM2M_OBJ(5, 0, 1), PULL_URI));
+	zassert_equal(get_state(), STATE_DOWNLOADING);
+	zassert_ok(pull_server_recv(&req, 1000));
+
+	zassert_ok(lwm2m_set_string(&LWM2M_OBJ(5, 0, 1), ""));
+	zassert_equal(cancel_calls, 1);
+	pull_check_stopped(&req);
+}
+
 ZTEST(lwm2m_firmware_update, test_pull_restarts_after_reset)
 {
 	struct pull_request req;
