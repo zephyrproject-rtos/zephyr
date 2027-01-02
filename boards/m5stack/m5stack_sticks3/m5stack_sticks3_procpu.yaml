@@ -5,9 +5,12 @@ arch: xtensa
 toolchain:
   - zephyr
 supported:
+  - display
   - gpio
   - i2c
   - pinmux
+  - regulator
+  - spi
   - uart
   - watchdog
 vendor: m5stack
