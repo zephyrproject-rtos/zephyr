@@ -1,0 +1,16 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* Remove the receiver of the board overlay: the node is transmit only. */
+
+&pio0_pulse_io {
+	/delete-node/ rx_pins;
+};
+
+&pulse_io0 {
+	dmas = <&dma 0 0 0>;
+	dma-names = "tx";
+};

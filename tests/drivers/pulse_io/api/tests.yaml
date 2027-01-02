@@ -3,11 +3,19 @@ common:
     - drivers
     - pulse_io
   filter: dt_nodelabel_enabled("pulse_io0")
-  integration_platforms:
-    - native_sim
-    - nrf52840dk/nrf52840
-    - nrf5340dk/nrf5340/cpuapp
-    - rpi_pico2/rp2350a/m33_0
+  harness: ztest
 tests:
   drivers.pulse_io.api:
-    harness: ztest
+    integration_platforms:
+      - native_sim
+      - nrf52840dk/nrf52840
+      - nrf5340dk/nrf5340/cpuapp
+      - rpi_pico2/rp2350a/m33_0
+  drivers.pulse_io.api.rpi_pico_tx_only:
+    platform_allow:
+      - rpi_pico
+      - rpi_pico2/rp2350a/m33_0
+      - rpi_pico2/rp2350a/hazard3_0
+    integration_platforms:
+      - rpi_pico2/rp2350a/m33_0
+    extra_args: EXTRA_DTC_OVERLAY_FILE=rpi_pico_tx_only.overlay
