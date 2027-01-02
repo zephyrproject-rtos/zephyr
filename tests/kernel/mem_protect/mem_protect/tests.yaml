@@ -18,7 +18,9 @@ tests:
       - qemu_x86
       - mps2/an385
       - qemu_arc/qemu_arc_em
+      - qemu_riscv32/qemu_virt_riscv32/smode
       - qemu_riscv32e/qemu_virt_riscv32e
+      - qemu_riscv64/qemu_virt_riscv64/smode
   kernel.memory_protection.gap_filling.arc:
     filter: CONFIG_ARCH_HAS_USERSPACE and CONFIG_MPU_REQUIRES_NON_OVERLAPPING_REGIONS
     arch_allow: arc
