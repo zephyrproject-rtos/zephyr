@@ -178,6 +178,46 @@ static inline bool z_log_is_local_domain(uint8_t domain_id)
  */
 log_timestamp_t z_log_timestamp(void);
 
+/** @brief Check whether logging is currently in panic mode or flushing for panic.
+ *
+ * @return True if in panic mode or panic flush.
+ */
+bool z_log_in_panic_mode(void);
+
+#ifdef CONFIG_LOG_MULTIDOMAIN
+/** @brief Get domain name, copying remote names into a caller buffer under lock.
+ *
+ * For the local domain, returns CONFIG_LOG_DOMAIN_NAME directly without touching
+ * @p buf. For remote domains, copies the cached or fetched name into @p buf
+ * while holding the name cache lock so concurrent evictions cannot overwrite the
+ * returned string while it is being formatted.
+ *
+ * @param domain_id Domain ID.
+ * @param buf Caller buffer for remote domain names.
+ * @param size Size of @p buf in bytes.
+ *
+ * @return Pointer to the domain name (local literal, @p buf, or "invalid").
+ */
+const char *z_log_domain_name_get_buf(uint32_t domain_id, char *buf, size_t size);
+
+/** @brief Get source name, copying remote names into a caller buffer under lock.
+ *
+ * For the local domain, returns the static source name pointer without touching
+ * @p buf. For remote domains, copies the cached or fetched name into @p buf
+ * while holding the name cache lock so concurrent evictions cannot overwrite the
+ * returned string while it is being formatted.
+ *
+ * @param domain_id Domain ID.
+ * @param source_id Source ID.
+ * @param buf Caller buffer for remote source names.
+ * @param size Size of @p buf in bytes.
+ *
+ * @return Pointer to the source name (local literal or @p buf), or NULL.
+ */
+const char *z_log_source_name_get_buf(uint32_t domain_id, uint32_t source_id, char *buf,
+				      size_t size);
+#endif
+
 /** @endcond */
 
 #ifdef __cplusplus

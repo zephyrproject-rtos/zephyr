@@ -718,10 +718,21 @@ void log_output_msg_process(const struct log_output *output,
 	uint8_t level = log_msg_get_level(msg);
 	uint8_t domain_id = log_msg_get_domain(msg);
 	int16_t source_id = log_msg_get_source_id(msg);
-
+#ifdef CONFIG_LOG_MULTIDOMAIN
+	char dname_buf[CONFIG_LOG_DOMAIN_NAME_CACHE_ENTRY_SIZE];
+	char sname_buf[CONFIG_LOG_SOURCE_NAME_CACHE_ENTRY_SIZE];
+	const char *dname =
+		IS_ENABLED(CONFIG_LOG_DOMAIN_NAME_PREFIX)
+			? z_log_domain_name_get_buf(domain_id, dname_buf, sizeof(dname_buf))
+			: NULL;
+	const char *sname = source_id >= 0 ? z_log_source_name_get_buf(domain_id, source_id,
+								       sname_buf, sizeof(sname_buf))
+					   : NULL;
+#else
 	const char *dname = IS_ENABLED(CONFIG_LOG_DOMAIN_NAME_PREFIX) ?
 		log_domain_name_get(domain_id) : NULL;
 	const char *sname = source_id >= 0 ? log_source_name_get(domain_id, source_id) : NULL;
+#endif
 	size_t plen, dlen;
 	uint8_t *package = log_msg_get_package(msg, &plen);
 	uint8_t *data = log_msg_get_data(msg, &dlen);
