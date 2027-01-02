@@ -1,0 +1,19 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 RAKwireless Technology Limited
+# SPDX-License-Identifier: Apache-2.0
+
+# Common fields for SDI-12 transports
+
+include: base.yaml
+
+class: sdi12
+
+bus: sdi12
+
+properties:
+  dir-gpios:
+    type: phandle-array
+    description: |
+      Direction or output enable line of the level translator between the
+      controller and the data line. The active level is the one that enables
+      the transmitter onto the bus. Omit it when the hardware switches
+      direction on its own.
