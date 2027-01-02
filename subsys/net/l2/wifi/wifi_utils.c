@@ -211,16 +211,29 @@ uint16_t wifi_utils_get_next_chan_6g(uint16_t chan)
 	}
 }
 
-static int wifi_utils_get_all_chans_in_range(uint8_t chan_start,
-		uint8_t chan_end,
-		struct wifi_band_channel *band_chan,
-		uint8_t band_idx,
-		uint8_t *chan_idx)
+static int wifi_utils_add_chan(struct wifi_band_channel *band_chan, uint8_t max_channels,
+			       uint8_t *chan_idx, uint8_t band_idx, uint8_t chan)
+{
+	if (*chan_idx >= max_channels) {
+		NET_ERR("Too many channels specified (%d)", max_channels);
+		return -EINVAL;
+	}
+
+	band_chan[*chan_idx].band = band_idx;
+	band_chan[*chan_idx].channel = chan;
+	(*chan_idx)++;
+
+	return 0;
+}
+
+static int wifi_utils_get_all_chans_in_range(uint8_t chan_start, uint8_t chan_end,
+					     struct wifi_band_channel *band_chan,
+					     uint8_t max_channels, uint8_t band_idx,
+					     uint8_t *chan_idx)
 {
 	uint8_t i;
 	bool start = false;
-	bool end = false;
-	uint8_t idx;
+	int ret;
 
 	if (!wifi_utils_validate_chan(band_idx, chan_start)) {
 		NET_ERR("Invalid channel value %d in band %d", chan_start, band_idx);
@@ -239,63 +252,56 @@ static int wifi_utils_get_all_chans_in_range(uint8_t chan_start,
 		return -EINVAL;
 	}
 
+	if (chan_end == chan_start) {
+		/* The start channel has already been added */
+		return 0;
+	}
+
 	switch (band_idx) {
 	case WIFI_FREQ_BAND_2_4_GHZ:
-		idx = *chan_idx;
-
-		for (i = chan_start+1; i <= chan_end; i++) {
-			band_chan[idx].band = band_idx;
-			band_chan[idx].channel = i;
-			idx++;
+		for (i = chan_start + 1; i <= chan_end; i++) {
+			ret = wifi_utils_add_chan(band_chan, max_channels, chan_idx, band_idx, i);
+			if (ret < 0) {
+				return ret;
+			}
 		}
-
-		*chan_idx = idx;
 
 		break;
 	case WIFI_FREQ_BAND_5_GHZ:
-		idx = *chan_idx;
-
 		for (i = 0; i < ARRAY_SIZE(valid_5g_chans_20mhz); i++) {
 			if (valid_5g_chans_20mhz[i] == chan_start) {
 				start = true;
 				continue;
 			}
 
+			if (!start) {
+				continue;
+			}
+
+			ret = wifi_utils_add_chan(band_chan, max_channels, chan_idx, band_idx,
+						  valid_5g_chans_20mhz[i]);
+			if (ret < 0) {
+				return ret;
+			}
+
 			if (valid_5g_chans_20mhz[i] == chan_end) {
-				end = true;
-			}
-
-			if (start) {
-				if (idx > WIFI_MGMT_SCAN_CHAN_MAX_MANUAL) {
-					*chan_idx = idx;
-					break;
-				}
-				band_chan[idx].band = band_idx;
-				band_chan[idx].channel = valid_5g_chans_20mhz[i];
-				idx++;
-			}
-
-			if (end) {
-				*chan_idx = idx;
 				break;
 			}
 		}
 
 		break;
 	case WIFI_FREQ_BAND_6_GHZ:
-		idx = *chan_idx;
-
 		i = wifi_utils_get_next_chan_6g(chan_start);
 
 		while (i <= chan_end) {
-			band_chan[idx].band = band_idx;
-			band_chan[idx].channel = i;
-			idx++;
+			ret = wifi_utils_add_chan(band_chan, max_channels, chan_idx, band_idx, i);
+			if (ret < 0) {
+				return ret;
+			}
 
 			i = wifi_utils_get_next_chan_6g(i);
 		}
 
-		*chan_idx = idx;
 		break;
 	default:
 		NET_ERR("Unknown band value: %d", band_idx);
@@ -477,19 +483,13 @@ int wifi_utils_parse_scan_chan(char *scan_chan_str,
 			memset(chan_str, 0, sizeof(chan_str));
 
 			if (chan_start) {
-				if (wifi_utils_get_all_chans_in_range(chan_start,
-								      chan_val,
-								      band_chan,
-								      band,
+				if (wifi_utils_get_all_chans_in_range(chan_start, chan_val,
+								      band_chan, max_channels, band,
 								      &chan_idx)) {
 					NET_ERR("Channel range invalid");
 					return -EINVAL;
 				}
 
-				if (chan_idx > max_channels) {
-					NET_ERR("Too many channels specified (%d)", max_channels);
-					return -EINVAL;
-				}
 				chan_start = 0;
 			} else {
 				if (!wifi_utils_validate_chan(band,

@@ -6,6 +6,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <string.h>
+
 #include <zephyr/ztest.h>
 
 #include <zephyr/net/wifi.h>
@@ -224,6 +226,97 @@ ZTEST(net_wifi_utils, test_chan_to_freq_round_trip)
 				      "Channel %u in band %d is %u MHz, which maps back to %u",
 				      chan, bands[i], freq, wifi_utils_freq_to_chan(freq));
 		}
+	}
+}
+
+/* wifi_utils_parse_scan_chan() may store at most SCAN_CHAN_MAX channels. The
+ * array has room for more, so that writes past the limit stay inside it and
+ * can be detected in the guard entries after the limit.
+ */
+#define SCAN_CHAN_MAX   3
+#define SCAN_CHAN_GUARD 64
+#define SCAN_CHAN_FILL  0xa5
+
+static struct wifi_band_channel scan_chans[SCAN_CHAN_MAX + SCAN_CHAN_GUARD];
+
+static int parse_scan_chan(const char *spec)
+{
+	char buf[64];
+
+	zassert_true(strlen(spec) < sizeof(buf), "Channel specification too long");
+	strcpy(buf, spec);
+	memset(scan_chans, SCAN_CHAN_FILL, sizeof(scan_chans));
+
+	return wifi_utils_parse_scan_chan(buf, scan_chans, SCAN_CHAN_MAX);
+}
+
+/* Return how many entries after the limit were written, 0 if none */
+static int count_guard_written(void)
+{
+	int written = 0;
+
+	for (int i = SCAN_CHAN_MAX; i < ARRAY_SIZE(scan_chans); i++) {
+		if (scan_chans[i].band != SCAN_CHAN_FILL ||
+		    scan_chans[i].channel != SCAN_CHAN_FILL) {
+			written++;
+		}
+	}
+
+	return written;
+}
+
+ZTEST(net_wifi_utils, test_parse_scan_chan_range_fits)
+{
+	static const struct {
+		const char *spec;
+		uint8_t band;
+		uint8_t count;
+		uint8_t chans[SCAN_CHAN_MAX];
+	} tests[] = {
+		{"2:1-3", WIFI_FREQ_BAND_2_4_GHZ, 3, {1, 2, 3}},
+		{"5:36-44", WIFI_FREQ_BAND_5_GHZ, 3, {36, 40, 44}},
+		{"6:1-5", WIFI_FREQ_BAND_6_GHZ, 3, {1, 2, 5}},
+		{"2:6-6", WIFI_FREQ_BAND_2_4_GHZ, 1, {6}},
+		{"5:36-36", WIFI_FREQ_BAND_5_GHZ, 1, {36}},
+		{"6:5-5", WIFI_FREQ_BAND_6_GHZ, 1, {5}},
+	};
+
+	for (int i = 0; i < ARRAY_SIZE(tests); i++) {
+		zassert_equal(parse_scan_chan(tests[i].spec), 0, "\"%s\" not accepted",
+			      tests[i].spec);
+
+		for (int j = 0; j < tests[i].count; j++) {
+			zassert_equal(scan_chans[j].band, tests[i].band,
+				      "\"%s\": entry %d has band %d", tests[i].spec, j,
+				      scan_chans[j].band);
+			zassert_equal(scan_chans[j].channel, tests[i].chans[j],
+				      "\"%s\": entry %d is channel %d", tests[i].spec, j,
+				      scan_chans[j].channel);
+		}
+
+		for (int j = tests[i].count; j < SCAN_CHAN_MAX; j++) {
+			zassert_equal(scan_chans[j].channel, SCAN_CHAN_FILL,
+				      "\"%s\": entry %d was written", tests[i].spec, j);
+		}
+
+		zexpect_equal(count_guard_written(), 0, "\"%s\" wrote past the limit of %d",
+			      tests[i].spec, SCAN_CHAN_MAX);
+	}
+}
+
+ZTEST(net_wifi_utils, test_parse_scan_chan_range_too_long)
+{
+	static const char *const specs[] = {
+		"2:1-4", "2:1-14", "2:1,6-14", "5:36-48", "5:36-165", "6:1-9", "6:1-233",
+	};
+
+	for (int i = 0; i < ARRAY_SIZE(specs); i++) {
+		int ret = parse_scan_chan(specs[i]);
+		int written = count_guard_written();
+
+		zexpect_equal(ret, -EINVAL, "\"%s\" returned %d", specs[i], ret);
+		zexpect_equal(written, 0, "\"%s\" wrote %d entries past the limit of %d", specs[i],
+			      written, SCAN_CHAN_MAX);
 	}
 }
 
