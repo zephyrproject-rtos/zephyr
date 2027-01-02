@@ -156,6 +156,21 @@ void rpmsg_rpdev_wait(void)
 	}
 }
 
+struct rpmsg_endpoint *rpmsgfs_test_ept(void)
+{
+	struct metal_list *node;
+
+	metal_list_for_each(&rpdev->endpoints, node) {
+		struct rpmsg_endpoint *ept = metal_container_of(node, struct rpmsg_endpoint, node);
+
+		if (strncmp(ept->name, "rpmsgfs-", strlen("rpmsgfs-")) == 0) {
+			return ept;
+		}
+	}
+
+	return NULL;
+}
+
 void rpmsg_mng_task(void *arg1, void *arg2, void *arg3)
 {
 	ARG_UNUSED(arg1);
