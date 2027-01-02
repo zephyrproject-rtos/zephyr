@@ -101,6 +101,9 @@ Default Zephyr Peripheral Mapping:
 - SPI2_SCK : PB13
 - SPI2_MISO : PB14
 - SPI2_MOSI : PB15
+- I2S3_WS : PA15
+- I2S3_CK : PB3
+- I2S3_SD : PB5
 - CAN1_RX : PD0
 - CAN1_TX : PD1
 - USB_DM : PA11
