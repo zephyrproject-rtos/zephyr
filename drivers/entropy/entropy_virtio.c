@@ -88,15 +88,24 @@ static int entropy_virtio_init(const struct device *dev)
 	struct entropy_virtio_data *data = dev->data;
 	int ret;
 
+	if (!device_is_ready(cfg->vdev)) {
+		return -ENODEV;
+	}
+
 	ret = virtio_commit_feature_bits(cfg->vdev);
 	if (ret != 0) {
 		return ret;
 	}
 
 	ret = virtio_init_virtqueues(cfg->vdev, &data->vq, 1);
-	if (ret) {
+	if (ret != 0) {
 		LOG_ERR("virtio_init_virtqueues failed: %d", ret);
 		return ret;
+	}
+
+	if (data->vq.num < 1U) {
+		LOG_ERR("entropy virtqueue is unavailable");
+		return -ENOTSUP;
 	}
 
 	virtio_finalize_init(cfg->vdev);

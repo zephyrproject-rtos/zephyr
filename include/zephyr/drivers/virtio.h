@@ -12,6 +12,7 @@
 
 #ifndef ZEPHYR_VIRTIO_VIRTIO_H_
 #define ZEPHYR_VIRTIO_VIRTIO_H_
+#include <errno.h>
 #include <zephyr/device.h>
 #include "virtio/virtqueue.h"
 
@@ -173,14 +174,28 @@ static inline int virtio_commit_feature_bits(const struct device *dev)
  * Each virtqueue is set up with the size it was defined with, limited to the maximum
  * size the device supports for it. The resulting size is found in virtq::num.
  *
+ * On PCI transports, requesting more queues than the device advertises fails with
+ * -EINVAL. On MMIO transports, unavailable queue indices report a maximum size of zero
+ * and initialization can still succeed with those entries left unused (virtq::num == 0).
+ * Callers that require specific queues or minimum sizes must check virtq::num on return.
+ *
  * @param dev virtio device it operates on
- * @param virtqueues array of virtqueues to initialize, indexed by the virtqueue index
- * @param num_queues number of queues to initialize
- * @return 0 on success or negative error code on failure
+ * @param virtqueues non-NULL array of virtqueues to initialize, indexed by the virtqueue index
+ * @param num_queues non-zero number of queues to initialize
+ * @retval 0 Success (some requested queues may remain unavailable with virtq::num == 0).
+ * @retval -EINVAL
+ *     - @p virtqueues is NULL.
+ *     - @p num_queues is zero, or exceeds the device queue count on PCI transports.
+ *     - A virtqueue has an invalid resulting size or invalid device max queue size.
+ *     - A PCI queue notify offset is unaligned or out of range.
  */
 static inline int virtio_init_virtqueues(
 	const struct device *dev, struct virtq *virtqueues, uint16_t num_queues)
 {
+	if ((virtqueues == NULL) || (num_queues == 0U)) {
+		return -EINVAL;
+	}
+
 	return DEVICE_API_GET(virtio, dev)->init_virtqueues(dev, virtqueues, num_queues);
 }
 
