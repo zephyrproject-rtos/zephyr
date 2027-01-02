@@ -119,6 +119,32 @@ IPv6 options
 The :c:macro:`ZSOCK_IP_DONTFRAG` and :c:macro:`ZSOCK_IPV6_DONTFRAG` options are
 used internally by the QUIC stack during DPLPMTUD probing (see :ref:`quic_dplpmtud`).
 
+.. _socket_error_queue:
+
+Socket error queue
+******************
+
+With :kconfig:option:`CONFIG_NET_SOCKETS_ZEROCOPY`, TCP, UDP and packet sockets have an
+error queue, as on Linux. It reports when the stack is done with the data of zero-copy
+sends, which an application allows with the :c:macro:`ZSOCK_SO_ZEROCOPY` socket option.
+The option is experimental and no send uses it yet.
+
+* :c:func:`zsock_recvmsg` with :c:macro:`ZSOCK_MSG_ERRQUEUE` returns one notification.
+  It returns 0, sets :c:macro:`ZSOCK_MSG_ERRQUEUE` in ``msg_flags`` and puts a
+  :c:struct:`net_sock_extended_err` in an ancillary message: level ``NET_IPPROTO_IP`` and
+  type :c:macro:`ZSOCK_IP_RECVERR` on IPv4 sockets, ``NET_IPPROTO_IPV6`` and
+  :c:macro:`ZSOCK_IPV6_RECVERR` on IPv6 sockets, :c:macro:`ZSOCK_SOL_PACKET` and
+  :c:macro:`ZSOCK_PACKET_TX_TIMESTAMP` on packet sockets. A read never blocks and fails
+  with ``EAGAIN`` when the queue is empty.
+* :c:func:`zsock_poll` reports :c:macro:`ZSOCK_POLLERR` while the queue holds a
+  notification, whether or not it was asked for.
+* Notifications come from a pool shared by all sockets, of
+  :kconfig:option:`CONFIG_NET_SOCKETS_ZEROCOPY_NOTIF_COUNT` entries.
+
+:c:macro:`ZSOCK_SO_ZEROCOPY` has a different value than ``SO_ZEROCOPY`` of Linux, which
+Zephyr already uses for :c:macro:`ZSOCK_SO_SOCKS5`. Linux does not take the option on packet
+sockets. TLS sockets do not take it, and their error queue is always empty.
+
 .. _secure_sockets_interface:
 
 Secure Sockets

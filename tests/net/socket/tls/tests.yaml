@@ -28,3 +28,6 @@ tests:
     extra_configs:
       - CONFIG_NET_SOCKETS_TLS_MAX_SESSION_CONTEXTS=6
       - CONFIG_MBEDTLS_HEAP_SIZE=45000
+  net.socket.tls.zerocopy:
+    extra_configs:
+      - CONFIG_NET_SOCKETS_ZEROCOPY=y

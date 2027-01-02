@@ -113,6 +113,8 @@ static int zpacket_socket(int family, int type, int proto)
 	/* recv_q and accept_q are in union */
 	k_fifo_init(&ctx->recv_q);
 
+	zsock_errqueue_init(ctx);
+
 	/* Register the callback so that the socket is able to receive packets
 	 * as soon as it's created.
 	 */
@@ -312,6 +314,10 @@ ssize_t zpacket_recvfrom_ctx(struct net_context *ctx, void *buf, size_t max_len,
 	size_t recv_len = 0;
 	k_timeout_t timeout = K_FOREVER;
 	struct net_pkt *pkt;
+
+	if ((flags & ZSOCK_MSG_ERRQUEUE) != 0) {
+		return zsock_errqueue_recv(ctx, NULL);
+	}
 
 	if ((flags & ZSOCK_MSG_DONTWAIT) || sock_is_nonblock(ctx)) {
 		timeout = K_NO_WAIT;
@@ -524,6 +530,10 @@ static ssize_t zpacket_recvmsg_ctx(struct net_context *ctx, struct net_msghdr *m
 	if (msg == NULL) {
 		errno = EINVAL;
 		return -1;
+	}
+
+	if ((flags & ZSOCK_MSG_ERRQUEUE) != 0) {
+		return zsock_errqueue_recv(ctx, msg);
 	}
 
 	if (msg->msg_iov == NULL) {
