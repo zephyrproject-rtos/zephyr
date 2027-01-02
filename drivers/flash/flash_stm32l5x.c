@@ -48,6 +48,14 @@ LOG_MODULE_REGISTER(LOG_DOMAIN);
 	? (true) : (false))
 #endif /* CONFIG_SOC_SERIES_STM32H5X */
 
+#if defined(CONFIG_SOC_SERIES_STM32U5X)
+/*
+ * Burst programming writes 8 quad-words with a single program operation.
+ * See 7.3.7 in STM32U5 reference manual.
+ */
+#define FLASH_STM32_BURST_SIZE (8 * FLASH_STM32_WRITE_BLOCK_SIZE)
+#endif /* CONFIG_SOC_SERIES_STM32U5X */
+
 /*
  * offset and len must be aligned on write-block-size for write,
  * positive and not beyond end of flash
@@ -76,15 +84,28 @@ bool flash_stm32_valid_range(const struct device *dev, off_t offset,
 	return flash_stm32_range_exists(dev, offset, len);
 }
 
+/*
+ * Program n words, either a single flash word (double/quad word) or, on series that
+ * support it, a burst of FLASH_STM32_BURST_SIZE bytes.
+ */
 static int write_nwords(const struct device *dev, off_t offset, const uint32_t *buff, size_t n)
 {
 	FLASH_TypeDef *regs = FLASH_STM32_REGS(dev);
 	volatile uint32_t *flash = (uint32_t *)((uintptr_t)offset
 						+ FLASH_STM32_BASE_ADDRESS);
+	uint32_t pg_bits = FLASH_STM32_NSPG;
 	bool full_zero = true;
 	uint32_t tmp;
 	int rc;
 	int i;
+
+#if defined(FLASH_STM32_BURST_SIZE)
+	bool burst = (n == FLASH_STM32_BURST_SIZE / 4);
+
+	if (burst) {
+		pg_bits |= FLASH_NSCR_BWR;
+	}
+#endif
 
 	/* if the non-secure control register is locked,do not fail silently */
 	if (regs->NSCR & FLASH_STM32_NSLOCK) {
@@ -120,8 +141,8 @@ static int write_nwords(const struct device *dev, off_t offset, const uint32_t *
 		}
 	}
 
-	/* Set the NSPG bit */
-	regs->NSCR |= FLASH_STM32_NSPG;
+	/* Set the NSPG bit (and NSBWR for a burst) */
+	regs->NSCR |= pg_bits;
 
 	/* Flush the register write */
 	tmp = regs->NSCR;
@@ -134,11 +155,25 @@ static int write_nwords(const struct device *dev, off_t offset, const uint32_t *
 	/* Wait until the NSBSY bit is cleared */
 	rc = flash_stm32_wait_flash_idle(dev);
 
-	/* Clear the NSPG bit */
-	regs->NSCR &= (~FLASH_STM32_NSPG);
+	/* Clear the NSPG bit (and NSBWR for a burst) */
+	regs->NSCR &= ~pg_bits;
 
 	return rc;
 }
+
+#if defined(FLASH_STM32_BURST_SIZE)
+static bool burst_erased(off_t offset)
+{
+	const volatile uint32_t *flash = (uint32_t *)(offset + FLASH_STM32_BASE_ADDRESS);
+
+	for (int i = 0; i < FLASH_STM32_BURST_SIZE / 4; i++) {
+		if (flash[i] != 0xFFFFFFFFUL) {
+			return false;
+		}
+	}
+	return true;
+}
+#endif /* FLASH_STM32_BURST_SIZE */
 
 static int erase_page(const struct device *dev, unsigned int offset)
 {
@@ -251,6 +286,7 @@ int flash_stm32_block_erase_loop(const struct device *dev,
 int flash_stm32_write_range(const struct device *dev, unsigned int offset,
 			    const void *data, unsigned int len)
 {
+	unsigned int block;
 	int i, rc = 0;
 
 	/* Disable icache, this will start the invalidation procedure.
@@ -263,9 +299,21 @@ int flash_stm32_write_range(const struct device *dev, unsigned int offset,
 
 	sys_cache_instr_disable();
 
-	for (i = 0; i < len; i += FLASH_STM32_WRITE_BLOCK_SIZE) {
-		rc = write_nwords(dev, offset + i, ((const uint32_t *) data + (i>>2)),
-				  FLASH_STM32_WRITE_BLOCK_SIZE / 4);
+	for (i = 0; i < len; i += block) {
+		block = FLASH_STM32_WRITE_BLOCK_SIZE;
+
+#if defined(FLASH_STM32_BURST_SIZE)
+		/* Program aligned and erased blocks with bursts, which are about 2.5 times
+		 * faster than programming each quad-word on the STM32U585. Overwriting
+		 * quad-words with zeros, unaligned starts and remainders are programmed a
+		 * quad-word at a time.
+		 */
+		if (((offset + i) % FLASH_STM32_BURST_SIZE == 0) &&
+		    (len - i >= FLASH_STM32_BURST_SIZE) && burst_erased(offset + i)) {
+			block = FLASH_STM32_BURST_SIZE;
+		}
+#endif
+		rc = write_nwords(dev, offset + i, ((const uint32_t *)data + (i >> 2)), block / 4);
 		if (rc < 0) {
 			break;
 		}
