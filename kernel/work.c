@@ -279,7 +279,8 @@ static inline int queue_submit_locked(struct k_work_q *queue,
 	 * * -EBUSY if plugged and not draining
 	 * * otherwise OK
 	 */
-	if (!flag_test(&queue->flags, K_WORK_QUEUE_STARTED_BIT)) {
+	if (!flag_test(&queue->flags, K_WORK_QUEUE_STARTED_BIT) ||
+	    flag_test(&queue->flags, K_WORK_QUEUE_ABORTING_BIT)) {
 		ret = -ENODEV;
 	} else if (draining && !chained) {
 		ret = -EBUSY;
@@ -609,6 +610,7 @@ static void work_timeout_handler(struct _timeout *record)
 	k_work_handler_t handler = NULL;
 	const char *name;
 	const char *space = " ";
+	sys_snode_t *node;
 	k_spinlock_key_t key = k_spin_lock(&work_lock);
 
 	work = queue->work;
@@ -631,6 +633,13 @@ static void work_timeout_handler(struct _timeout *record)
 	}
 	queue->finished = true;
 
+	/* Mark the queue as aborting while keeping K_WORK_QUEUE_STARTED_BIT
+	 * set so new submissions and drains are rejected immediately,
+	 * restarts wait until cleanup completes, and work stays marked
+	 * running until k_thread_abort() finishes on SMP.
+	 */
+	flag_set(&queue->flags, K_WORK_QUEUE_ABORTING_BIT);
+
 	k_spin_unlock(&work_lock, key);
 
 	name = k_thread_name_get(queue->thread_id);
@@ -643,6 +652,46 @@ static void work_timeout_handler(struct _timeout *record)
 		queue, space, name, work, handler);
 
 	k_thread_abort(queue->thread_id);
+
+	key = k_spin_lock(&work_lock);
+
+	/* The worker thread is now halted: clear the running item and any
+	 * queued items, transition the queue to the stopped state, and
+	 * release all pending flush, cancel, drain, and restart waiters.
+	 */
+	queue->work = NULL;
+	flag_clear(&work->flags, K_WORK_RUNNING_BIT);
+	if (flag_test(&work->flags, K_WORK_FLUSHING_BIT)) {
+		finalize_flush_locked(work);
+	}
+	if (flag_test(&work->flags, K_WORK_CANCELING_BIT)) {
+		finalize_cancel_locked(work);
+	}
+
+	while ((node = sys_slist_get(&queue->pending)) != NULL) {
+		struct k_work *item = CONTAINER_OF(node, struct k_work, node);
+
+		flag_clear(&item->flags, K_WORK_QUEUED_BIT);
+		if (flag_test(&item->flags, K_WORK_FLUSHING_BIT)) {
+			finalize_flush_locked(item);
+		}
+		if (flag_test(&item->flags, K_WORK_CANCELING_BIT)) {
+			finalize_cancel_locked(item);
+		}
+	}
+
+	flags_set(&queue->flags, 0);
+	(void)z_sched_wake_all(&queue->drainq, -ENODEV, NULL);
+
+	k_spin_unlock(&work_lock, key);
+}
+
+static void wait_for_abort_locked(struct k_work_q *queue, k_spinlock_key_t *key)
+{
+	while (flag_test(&queue->flags, K_WORK_QUEUE_ABORTING_BIT)) {
+		(void)z_sched_wait(&work_lock, *key, &queue->drainq, K_FOREVER, NULL);
+		*key = k_spin_lock(&work_lock);
+	}
 }
 
 static void work_timeout_start_locked(struct k_work_q *queue, struct k_work *work)
@@ -816,9 +865,8 @@ void k_work_queue_init(struct k_work_q *queue)
 
 void k_work_queue_run(struct k_work_q *queue, const struct k_work_queue_config *cfg)
 {
-	__ASSERT_NO_MSG(!flag_test(&queue->flags, K_WORK_QUEUE_STARTED_BIT));
-
 	uint32_t flags = K_WORK_QUEUE_STARTED;
+	k_spinlock_key_t key;
 
 	if ((cfg != NULL) && cfg->no_yield) {
 		flags |= K_WORK_QUEUE_NO_YIELD;
@@ -827,6 +875,12 @@ void k_work_queue_run(struct k_work_q *queue, const struct k_work_queue_config *
 	if ((cfg != NULL) && (cfg->name != NULL)) {
 		(void)k_thread_name_set(_current, cfg->name);
 	}
+
+	key = k_spin_lock(&work_lock);
+#if defined(CONFIG_WORKQUEUE_WORK_TIMEOUT)
+	wait_for_abort_locked(queue, &key);
+#endif /* defined(CONFIG_WORKQUEUE_WORK_TIMEOUT) */
+	__ASSERT_NO_MSG(!flag_test(&queue->flags, K_WORK_QUEUE_STARTED_BIT));
 
 #if defined(CONFIG_WORKQUEUE_WORK_TIMEOUT)
 	if ((cfg != NULL) && (cfg->work_timeout_ms)) {
@@ -841,6 +895,7 @@ void k_work_queue_run(struct k_work_q *queue, const struct k_work_queue_config *
 	z_waitq_init(&queue->drainq);
 	queue->thread_id = _current;
 	flags_set(&queue->flags, flags);
+	k_spin_unlock(&work_lock, key);
 	work_queue_main(queue, NULL, NULL);
 }
 
@@ -852,7 +907,6 @@ void k_work_queue_start(struct k_work_q *queue,
 {
 	__ASSERT_NO_MSG(queue);
 	__ASSERT_NO_MSG(stack);
-	__ASSERT_NO_MSG(!flag_test(&queue->flags, K_WORK_QUEUE_STARTED_BIT));
 
 	/* In future, this whole function will be deprecated, but for now, we
 	 * have to use the `thread` field to create a new thread in it.
@@ -860,22 +914,38 @@ void k_work_queue_start(struct k_work_q *queue,
 	TOOLCHAIN_DISABLE_WARNING(TOOLCHAIN_WARNING_DEPRECATED_DECLARATIONS);
 
 	uint32_t flags = K_WORK_QUEUE_STARTED;
+	k_spinlock_key_t key;
 
 	SYS_PORT_TRACING_OBJ_FUNC_ENTER(k_work_queue, start, queue);
+
+	if ((cfg != NULL) && cfg->no_yield) {
+		flags |= K_WORK_QUEUE_NO_YIELD;
+	}
+
+	key = k_spin_lock(&work_lock);
+#if defined(CONFIG_WORKQUEUE_WORK_TIMEOUT)
+	wait_for_abort_locked(queue, &key);
+#endif /* defined(CONFIG_WORKQUEUE_WORK_TIMEOUT) */
+	__ASSERT_NO_MSG(!flag_test(&queue->flags, K_WORK_QUEUE_STARTED_BIT));
 
 	sys_slist_init(&queue->pending);
 	z_waitq_init(&queue->notifyq);
 	z_waitq_init(&queue->drainq);
 
-	if ((cfg != NULL) && cfg->no_yield) {
-		flags |= K_WORK_QUEUE_NO_YIELD;
+#if defined(CONFIG_WORKQUEUE_WORK_TIMEOUT)
+	if ((cfg != NULL) && (cfg->work_timeout_ms)) {
+		queue->work_timeout = K_MSEC(cfg->work_timeout_ms);
+	} else {
+		queue->work_timeout = K_FOREVER;
 	}
+#endif /* defined(CONFIG_WORKQUEUE_WORK_TIMEOUT) */
 
 	/* It hasn't actually been started yet, but all the state is in place
 	 * so we can submit things and once the thread gets control it's ready
 	 * to roll.
 	 */
 	flags_set(&queue->flags, flags);
+	k_spin_unlock(&work_lock, key);
 
 	(void)k_thread_create(&queue->thread, stack, stack_size,
 			      work_queue_main, queue, NULL, NULL,
@@ -888,14 +958,6 @@ void k_work_queue_start(struct k_work_q *queue,
 	if ((cfg != NULL) && (cfg->essential)) {
 		queue->thread.base.user_options |= K_ESSENTIAL;
 	}
-
-#if defined(CONFIG_WORKQUEUE_WORK_TIMEOUT)
-	if ((cfg != NULL) && (cfg->work_timeout_ms)) {
-		queue->work_timeout = K_MSEC(cfg->work_timeout_ms);
-	} else {
-		queue->work_timeout = K_FOREVER;
-	}
-#endif /* defined(CONFIG_WORKQUEUE_WORK_TIMEOUT) */
 
 	k_thread_start(&queue->thread);
 	queue->thread_id = &queue->thread;
@@ -916,10 +978,14 @@ int k_work_queue_drain(struct k_work_q *queue,
 	int ret = 0;
 	k_spinlock_key_t key = k_spin_lock(&work_lock);
 
-	if (((flags_get(&queue->flags)
-	      & (K_WORK_QUEUE_BUSY | K_WORK_QUEUE_DRAIN)) != 0U)
-	    || plug
-	    || !sys_slist_is_empty(&queue->pending)) {
+	if (!flag_test(&queue->flags, K_WORK_QUEUE_STARTED_BIT) ||
+	    flag_test(&queue->flags, K_WORK_QUEUE_ABORTING_BIT)) {
+		k_spin_unlock(&work_lock, key);
+		ret = -ENODEV;
+	} else if (((flags_get(&queue->flags)
+		     & (K_WORK_QUEUE_BUSY | K_WORK_QUEUE_DRAIN)) != 0U)
+		   || plug
+		   || !sys_slist_is_empty(&queue->pending)) {
 		flag_set(&queue->flags, K_WORK_QUEUE_DRAIN_BIT);
 		if (plug) {
 			flag_set(&queue->flags, K_WORK_QUEUE_PLUGGED_BIT);
@@ -971,7 +1037,8 @@ int k_work_queue_stop(struct k_work_q *queue, k_timeout_t timeout)
 
 	k_spinlock_key_t key = k_spin_lock(&work_lock);
 
-	if (!flag_test(&queue->flags, K_WORK_QUEUE_STARTED_BIT)) {
+	if (!flag_test(&queue->flags, K_WORK_QUEUE_STARTED_BIT) ||
+	    flag_test(&queue->flags, K_WORK_QUEUE_ABORTING_BIT)) {
 		k_spin_unlock(&work_lock, key);
 		SYS_PORT_TRACING_OBJ_FUNC_EXIT(k_work_queue, stop, queue, timeout, -EALREADY);
 		return -EALREADY;
