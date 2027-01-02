@@ -12,6 +12,7 @@ supported:
   - charger
   - counter
   - display
+  - fuel_gauge
   - gpio
   - i2c
   - input

@@ -1,0 +1,27 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Texas Instruments BQ27220 single-cell CEDV fuel gauge.
+  For more info visit https://www.ti.com/product/BQ27220
+
+  The gauge keeps its configuration in RAM, initialized from ROM at power on.
+
+  The gauge updates its readings once per second. The datasheet asks the host
+  not to issue a standard command more than two times per second, so poll
+  each property at 2 Hz or less.
+
+compatible: "ti,bq27220"
+
+include:
+  - i2c-device.yaml
+  - fuel-gauge.yaml
+  - name: battery.yaml
+    property-allowlist:
+      - charge-full-design-microamp-hours
+
+properties:
+  charge-full-design-microamp-hours:
+    description: |
+      Design capacity of the battery. The gauge works in mAh, so the value
+      must be a multiple of 1000 and at most 32767000.
