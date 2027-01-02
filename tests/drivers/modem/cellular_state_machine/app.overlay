@@ -15,6 +15,29 @@
 		status = "okay";
 	};
 
+	/* One MUX line per autostarting modem with SIM slots */
+	sim_gpio: sim-test-gpio {
+		compatible = "zephyr,gpio-emul";
+		gpio-controller;
+		#gpio-cells = <2>;
+		ngpios = <2>;
+		status = "okay";
+	};
+
+	sim_mux_autostart: sim-mux-autostart {
+		compatible = "gpio-mux";
+		#mux-control-cells = <0>;
+		#mux-state-cells = <1>;
+		mux-gpios = <&sim_gpio 0 0>;
+	};
+
+	sim_mux_autostart_status: sim-mux-autostart-status {
+		compatible = "gpio-mux";
+		#mux-control-cells = <0>;
+		#mux-state-cells = <1>;
+		mux-gpios = <&sim_gpio 1 0>;
+	};
+
 	modem_uart_default: uart-emul-default {
 		compatible = "zephyr,uart-emul";
 		current-speed = <115200>;
@@ -115,6 +138,22 @@
 			startup-time-ms = <500>;
 			target-baudrate = <921600>;
 			status = "okay";
+
+			sim-slots {
+				compatible = "modem-sims";
+				#address-cells = <1>;
+				#size-cells = <0>;
+
+				sim-slot@0 {
+					reg = <0>;
+					mux-states = <&sim_mux_autostart 0>;
+				};
+
+				sim-slot@1 {
+					reg = <1>;
+					mux-states = <&sim_mux_autostart 1>;
+				};
+			};
 		};
 	};
 
@@ -154,6 +193,22 @@
 			shutdown-time-ms = <300>;
 			target-baudrate = <921600>;
 			status = "okay";
+
+			sim-slots {
+				compatible = "modem-sims";
+				#address-cells = <1>;
+				#size-cells = <0>;
+
+				sim-slot@0 {
+					reg = <0>;
+					mux-states = <&sim_mux_autostart_status 0>;
+				};
+
+				sim-slot@1 {
+					reg = <1>;
+					mux-states = <&sim_mux_autostart_status 1>;
+				};
+			};
 		};
 	};
 
