@@ -10,9 +10,9 @@ This Zephyr shield exposes an IEEE 802.15.4 Radio Co-Processor (RCP) over a SPI
 transport, using an NXP M.2 module connected to the host platform through its M.2
 interface slot. The RCP runs the 802.15.4 radio and communicates with the host
 using the Spinel protocol carried over an HDLC-framed SPI link
-(``spi,hdlc-rcp-if``). This makes the shield suitable for OpenThread host
-applications such as the OpenThread Border Router, where the host runs the
-OpenThread stack and the M.2 module provides the 802.15.4 radio.
+(:dtcompatible:`zephyr,hdlc-rcp-if-spi`). This makes the shield suitable for
+OpenThread host applications such as the OpenThread Border Router, where the host
+runs the OpenThread stack and the M.2 module provides the 802.15.4 radio.
 
 The shield is tested with the following M.2 modules:
 
@@ -39,7 +39,7 @@ To use the shield, the requirements below must be satisfied.
   controller exposing SCK, SDI, SDO, a chip-select GPIO and an interrupt GPIO.
 - The board overlay must enable the host SPI controller (for example ``&lpspi4``
   on the MIMXRT1060-EVK Rev-C) with ``cs-gpios`` and pinctrl, and instantiate the
-  ``spi,hdlc-rcp-if`` device node with its ``int-gpios``.
+  :dtcompatible:`zephyr,hdlc-rcp-if-spi` device node with its ``int-gpios``.
 
 Integration Platform
 ********************
