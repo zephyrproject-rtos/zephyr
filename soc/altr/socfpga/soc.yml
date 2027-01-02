@@ -1,0 +1,6 @@
+family:
+  - name: altr_socfpga
+    series:
+      - name: agilex3
+        socs:
+          - name: agilex3

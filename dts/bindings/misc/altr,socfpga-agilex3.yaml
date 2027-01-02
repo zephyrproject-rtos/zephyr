@@ -1,0 +1,13 @@
+# Copyright (c) 2026 Altera Corporation
+# SPDX-License-Identifier: Apache-2.0
+
+description: Altera SoC FPGA Agilex3
+
+compatible: "altr,socfpga-agilex3"
+
+include: base.yaml
+
+properties:
+  model:
+    type: string
+    description: Human readable string that describes the device tree's top level node

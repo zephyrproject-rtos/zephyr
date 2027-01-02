@@ -1,0 +1,10 @@
+# Copyright (c) 2022, Intel Corporation
+# Copyright (c) 2026 Altera Corporation
+# SPDX-License-Identifier: Apache-2.0
+
+config RESET_ALTERA_SOCFPGA
+	bool "Altera SoC FPGA reset driver"
+	default y
+	depends on DT_HAS_INTEL_SOCFPGA_RESET_ENABLED || DT_HAS_ALTR_SOCFPGA_RESET_ENABLED
+	help
+	  Enable the reset driver for Altera/Intel SoC FPGA devices.

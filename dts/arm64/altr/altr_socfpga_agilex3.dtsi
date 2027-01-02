@@ -1,0 +1,17 @@
+/*
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Copyright (C) 2026 Altera Corporation
+ *
+ */
+
+#include <intel/intel_socfpga_agilex5.dtsi>
+#include <zephyr/dt-bindings/clock/altr_socfpga_clock.h>
+#include <zephyr/dt-bindings/reset/altr_socfpga_reset.h>
+
+/ {
+	cpus {
+		/delete-node/ cpu@200;
+		/delete-node/ cpu@300;
+	};
+};
