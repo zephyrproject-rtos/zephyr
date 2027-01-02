@@ -24,8 +24,8 @@
  * @brief Element handing pipeline buffers to the application.
  *
  * The application boundary on the consuming side. Each buffer reaching the
- * sink is delivered once, fragment by fragment: to the callback when one is
- * registered, otherwise to a queue the application drains with
+ * sink is delivered once: to the callback when one is registered, otherwise
+ * to a queue the application drains with
  * @ref mpipe_app_sink_pull. End of stream is reported on the pipeline bus,
  * as for every sink.
  *
@@ -36,7 +36,9 @@
 
 #include <zephyr/kernel.h>
 #include <zephyr/net_buf.h>
+#include <zephyr/sys/atomic.h>
 
+#include <zephyr/mpipe/mpipe_buffer.h>
 #include <zephyr/mpipe/mpipe_element.h>
 #include <zephyr/mpipe/mpipe_sink.h>
 #include <zephyr/mpipe/mpipe_structure.h>
@@ -55,6 +57,13 @@ enum {
 	 * With a callback set, buffers are not queued for pulling.
 	 */
 	MPIPE_PROP_BASE_APP_SINK_CB,
+	/**
+	 * Buffer pool the application wants the buffers delivered in, a struct
+	 * mpipe_buffer_pool pointer, not copied: the pool must outlive the
+	 * element. The sink proposes it upstream at every negotiation; an
+	 * upstream element that does not adopt it delivers buffers of its own.
+	 */
+	MPIPE_PROP_BASE_APP_SINK_POOL,
 };
 
 /**
@@ -88,10 +97,16 @@ struct mpipe_app_sink {
 	struct mpipe_structure caps;
 	/** Optional buffer callback */
 	struct mpipe_app_sink_cb cb;
+	/** Optional pool proposed upstream */
+	struct mpipe_buffer_pool *pool;
 	/** Queue of buffers awaiting a pull (when no callback is set) */
 	struct k_msgq msgq;
 	/** Backing storage for the queue */
 	char msgq_buffer[CONFIG_MPIPE_BASE_APP_SINK_QUEUE_DEPTH * sizeof(void *)];
+	/** Set once the end of stream reached the element, until it is READY again */
+	atomic_t eos;
+	/** The event handler of the base sink */
+	int (*base_event_fn)(struct mpipe_pad *pad, struct mpipe_dispatch *event);
 };
 
 /**
@@ -118,6 +133,7 @@ int mpipe_app_sink_init(struct mpipe_app_sink *app_sink, uint8_t id);
  *
  * @retval 0 Success
  * @retval -EAGAIN No buffer arrived within @p timeout
+ * @retval -ENODATA The stream ended and every buffer was pulled
  */
 int mpipe_app_sink_pull(struct mpipe_app_sink *app_sink, struct net_buf **buf, k_timeout_t timeout);
 

@@ -93,13 +93,7 @@ static int mpipe_tee_sink_query_fn(struct mpipe_pad *pad, struct mpipe_dispatch 
 			/* Combine all downstream branch's pool config proposals */
 			merged.size = MAX(merged.size, cfg->size);
 			merged.min_buffers = MAX(merged.min_buffers, cfg->min_buffers);
-			int align = sys_lcm(merged.align, cfg->align);
-
-			if (align == 0 && cfg->align != 0) {
-				merged.align = cfg->align;
-			} else {
-				merged.align = align;
-			}
+			merged.align = MAX(merged.align, cfg->align);
 		}
 
 		/*
@@ -125,7 +119,8 @@ static int mpipe_tee_sink_event_fn(struct mpipe_pad *pad, struct mpipe_dispatch 
 
 	switch (event->type) {
 	case MPIPE_DISPATCH_CAPS:
-	case MPIPE_DISPATCH_EOS: {
+	case MPIPE_DISPATCH_EOS:
+	case MPIPE_DISPATCH_FLUSH_START: {
 		struct mpipe_structure evt_caps;
 		/* An event carrying no capability is informational: only forward it */
 		bool is_caps = (event->type == MPIPE_DISPATCH_CAPS && event->caps != NULL);
@@ -255,7 +250,11 @@ static int mpipe_tee_set_property(struct mpipe_object *obj, uint32_t id, const v
 		}
 
 		while (tee->src_pads_num < requested) {
-			mpipe_tee_add_src_pad(tee);
+			int ret = mpipe_tee_add_src_pad(tee);
+
+			if (ret != 0) {
+				return ret;
+			}
 		}
 
 		return 0;
@@ -293,7 +292,10 @@ int mpipe_tee_init(struct mpipe_tee *tee, uint8_t id)
 	/* Initialize the default source pads */
 	tee->src_pads_num = 0;
 	while (tee->src_pads_num < DEFAULT_SRC_PADS_NUM) {
-		mpipe_tee_add_src_pad(tee);
+		ret = mpipe_tee_add_src_pad(tee);
+		if (ret != 0) {
+			return ret;
+		}
 	}
 
 	return 0;

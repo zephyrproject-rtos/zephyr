@@ -78,6 +78,35 @@ ZTEST_F(mpipe_element_api, test_link_two_elements)
 		     "src pad peer must be linked to sink pad");
 }
 
+/* A chosen pad is linked, not the first unlinked one, and only while it is unlinked */
+ZTEST_F(mpipe_element_api, test_link_pads_by_id)
+{
+	struct mpipe_pad second_src_pad;
+
+	memset(&second_src_pad, 0, sizeof(second_src_pad));
+	mpipe_pad_init(&second_src_pad, 7, MPIPE_PAD_SRC, MPIPE_PAD_ALWAYS);
+	mpipe_structure_init_any(&second_src_pad.caps);
+
+	mpipe_element_add_pad(&fixture->src, &fixture->src_pad);
+	mpipe_element_add_pad(&fixture->src, &second_src_pad);
+	mpipe_element_add_pad(&fixture->sink, &fixture->sink_pad);
+
+	zassert_equal(mpipe_element_link_pads(&fixture->src, 3, &fixture->sink, MPIPE_PAD_ID_ANY),
+		      -EINVAL, "A pad identifier the element does not have shall be refused");
+	zassert_is_null(fixture->sink_pad.peer, "A refused link shall leave the pads unlinked");
+
+	zassert_ok(mpipe_element_link_pads(&fixture->src, 7, &fixture->sink, 1),
+		   "Linking two pads by identifier shall succeed");
+	zassert_true(fixture->sink_pad.peer == &second_src_pad,
+		     "The sink pad shall be linked to the chosen source pad");
+	zassert_true(second_src_pad.peer == &fixture->sink_pad,
+		     "The chosen source pad shall be linked to the sink pad");
+	zassert_is_null(fixture->src_pad.peer, "The other source pad shall stay unlinked");
+
+	zassert_equal(mpipe_element_link_pads(&fixture->src, 7, &fixture->sink, MPIPE_PAD_ID_ANY),
+		      -EINVAL, "A pad already linked shall be refused");
+}
+
 /*
  * A bus lives on a bin, so a bin answers with its own and anything else with
  * the bin holding it. A nested bin is what makes "nearest" observable: its
@@ -152,4 +181,35 @@ ZTEST_F(mpipe_element_api, test_sanity)
 
 	zassert_true(mpipe_element_link(&src, &sink, NULL) < 0,
 		     "Linking elements without pads shall fail");
+}
+
+/* Linking is refused where the pad capabilities cannot intersect */
+ZTEST_F(mpipe_element_api, test_link_refuses_incompatible_caps)
+{
+	mpipe_element_add_pad(&fixture->src, &fixture->src_pad);
+	mpipe_element_add_pad(&fixture->sink, &fixture->sink_pad);
+
+	zassert_ok(mpipe_structure_init_fields(&fixture->src_pad.caps, MPIPE_MEDIA_VIDEO,
+					       MPIPE_CAPS_IMAGE_WIDTH, MPIPE_TYPE_UINT, 640,
+					       MPIPE_CAPS_END));
+	zassert_ok(mpipe_structure_init_fields(&fixture->sink_pad.caps, MPIPE_MEDIA_AUDIO_PCM,
+					       MPIPE_CAPS_SAMPLE_RATE, MPIPE_TYPE_UINT, 48000,
+					       MPIPE_CAPS_END));
+
+	zassert_equal(mpipe_element_link(&fixture->src, &fixture->sink, NULL), -ENOTSUP,
+		      "a video pad was linked to an audio pad");
+	zassert_is_null(fixture->src_pad.peer, "the refused link set a peer");
+}
+
+/* An element without a state hook cannot change state, and a bin holds an element once */
+ZTEST_F(mpipe_element_api, test_set_state_without_hook_and_double_add)
+{
+	fixture->src.set_state = NULL;
+	zassert_equal(mpipe_element_set_state(&fixture->src, MPIPE_STATE_PAUSED), -ENOSYS,
+		      "an element with no set_state hook changed state");
+
+	zassert_ok(mpipe_pipeline_init(&fixture->pipeline, 7));
+	zassert_ok(mpipe_bin_add((struct mpipe_bin *)&fixture->pipeline, &fixture->sink, NULL));
+	zassert_equal(mpipe_bin_add((struct mpipe_bin *)&fixture->pipeline, &fixture->sink, NULL),
+		      -EBUSY, "an element was added to a bin twice");
 }
