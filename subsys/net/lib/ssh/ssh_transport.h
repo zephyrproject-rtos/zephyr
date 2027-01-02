@@ -164,7 +164,7 @@ struct ssh_transport {
 	struct ssh_channel channels[CONFIG_SSH_MAX_CHANNELS];
 
 	uint8_t kex_heap_buf[4096];
-	uint8_t tx_buf[2048]; /* TODO: config */
+	uint8_t tx_buf[2048 + 32]; /* Packet and its MAC. TODO: config */
 	uint8_t rx_buf[2048];
 };
 
