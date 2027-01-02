@@ -508,6 +508,7 @@ static int transceive(const struct device *dev, const struct spi_config *config,
 	}
 
 	if (fsp_err != FSP_SUCCESS) {
+		renesas_ra_spi_context_unlock_unconditionally(dev);
 		return -EIO;
 	}
 
