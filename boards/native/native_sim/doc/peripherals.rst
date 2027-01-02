@@ -592,6 +592,44 @@ This driver emulates a touch panel input using the SDL library. It can be enable
 More information on using SDL and the Display driver can be found in
 :ref:`its section <nsim_per_disp_sdl>`.
 
+.. _nsim_per_gpio_emul_sdl:
+
+GPIO SDL emulator
+=================
+
+The GPIO SDL emulator drives a :dtcompatible:`zephyr,gpio-emul` controller from
+SDL2 keyboard events. :kconfig:option:`CONFIG_GPIO_EMUL_SDL` is enabled by
+default when :kconfig:option:`CONFIG_GPIO_EMUL`,
+:kconfig:option:`CONFIG_HAS_SDL`, and an enabled
+:dtcompatible:`zephyr,gpio-emul-sdl` node are present.
+
+It requires the host SDL2 development library; see
+:ref:`Display driver <nsim_per_disp_sdl>` for installation steps.
+
+Place the node as a child of an enabled :dtcompatible:`zephyr,gpio-emul` node
+(enforced at build time) and list the keys to map in ``scancodes``:
+
+.. code-block:: devicetree
+
+   &gpio0 {
+     ngpios = <3>;
+
+     sdl_gpio {
+       compatible = "zephyr,gpio-emul-sdl";
+       scancodes = <30 31 32>;
+     };
+   };
+
+Each array index maps to the corresponding pin on the parent controller.
+Values in ``scancodes`` are USB HID Keyboard/Keypad usage codes (not Linux
+``input-event-codes.h`` values); for example, ``30``, ``31``, and ``32`` map
+keys ``1``, ``2``, and ``3``.
+
+* Only active-high pins (``GPIO_ACTIVE_HIGH``) are supported, since no events
+  are emitted for unpressed keys.
+* Simultaneous key presses are best-effort; state is kept, but no events fire
+  once the last key is released.
+
 .. _nsim_per_can:
 
 CAN controller
