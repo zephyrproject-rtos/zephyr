@@ -16,6 +16,12 @@
 #define DEV_CFG(_dev) ((const struct udc_dwc2_config *)(_dev)->config)
 #define DEV_DATA(_dev) ((struct udc_dwc2_data *)(udc_get_private(_dev)))
 
+enum dwc2_runtime_flag {
+	DWC2_FLAG_HIBERNATED,
+	DWC2_FLAG_ENUMDONE,
+	DWC2_FLAG_IGNORE_EP0_NAKEFF,
+};
+
 enum dwc2_suspend_type {
 	DWC2_SUSPEND_NO_POWER_SAVING,
 	DWC2_SUSPEND_HIBERNATION,
@@ -89,6 +95,8 @@ struct udc_dwc2_data {
 	atomic_t xfer_new;
 	/* Finished transactions (IN on bits 0-15, OUT on bits 16-31) */
 	atomic_t xfer_finished;
+	/* Runtime state flags */
+	atomic_t flags;
 	struct dwc2_reg_backup backup;
 	uint32_t ghwcfg1;
 	uint32_t max_xfersize;
@@ -111,11 +119,6 @@ struct udc_dwc2_data {
 	unsigned int syncrst : 1;
 	/* Defect workarounds */
 	unsigned int wa_essregrestored : 1;
-	/* Runtime state flags */
-	unsigned int hibernated : 1;
-	unsigned int enumdone : 1;
-	unsigned int enumspd : 2;
-	unsigned int ignore_ep0_nakeff : 1;
 	enum dwc2_suspend_type suspend_type;
 	/* Number of endpoints including control endpoint */
 	uint8_t numdeveps;
@@ -123,6 +126,8 @@ struct udc_dwc2_data {
 	uint8_t ineps;
 	/* Number of OUT endpoints including control endpoint */
 	uint8_t outeps;
+	/* Enumerated device speed */
+	uint8_t enumspd;
 	uint8_t setup[8];
 };
 
