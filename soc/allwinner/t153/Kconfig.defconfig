@@ -1,6 +1,17 @@
 # SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
 # SPDX-License-Identifier: Apache-2.0
 
+if SOC_T153_E907 || SOC_T153_A7
+
+configdefault CLOCK_CONTROL
+	default y if DT_HAS_ALLWINNER_SUN8I_T153_CCU_CLK_ENABLED
+
+# Initialize syscon before the CCU.
+configdefault SYSCON_INIT_PRIORITY
+	default 20 if CLOCK_CONTROL_T153_CCU
+
+endif
+
 if SOC_T153_E907
 
 configdefault NUM_IRQS

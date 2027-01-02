@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config CLOCK_CONTROL_T153_CCU
+	bool "Allwinner T153 CCU clock control"
+	default y
+	depends on DT_HAS_ALLWINNER_SUN8I_T153_CCU_CLK_ENABLED
+	select CLOCK_CONTROL_FIXED_RATE_CLOCK
+	select SYSCON
+	help
+	  Enable clock control for the Allwinner T153 CCU.

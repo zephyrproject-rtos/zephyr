@@ -3,9 +3,23 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <zephyr/dt-bindings/clock/sun8i_t153_ccu.h>
+
 / {
 	#address-cells = <1>;
 	#size-cells = <1>;
+
+	hosc: clock-24m {
+		compatible = "fixed-clock";
+		clock-frequency = <24000000>;
+		#clock-cells = <0>;
+	};
+
+	iosc: clock-16m {
+		compatible = "fixed-clock";
+		clock-frequency = <16000000>;
+		#clock-cells = <0>;
+	};
 
 	soc: soc {
 		compatible = "simple-bus";
@@ -15,14 +29,21 @@
 
 		ccu: syscon@2002000 {
 			compatible = "syscon";
-			reg = <0x02002000 0x1000>;
-			status = "disabled";
+			reg = <0x02002000 0x2000>;
+
+			ccu_clk: clock-controller {
+				compatible = "allwinner,sun8i-t153-ccu-clk";
+				clocks = <&hosc>, <&iosc>;
+				clock-names = "hosc", "iosc";
+				#clock-cells = <1>;
+			};
 		};
 
 		uart0: serial@2600000 {
 			compatible = "ns16550";
 			reg = <0x02600000 0x400>;
 			reg-shift = <2>;
+			clocks = <&ccu_clk CLK_BUS_UART0_APB>;
 			status = "disabled";
 		};
 
@@ -30,6 +51,7 @@
 			compatible = "ns16550";
 			reg = <0x02603000 0x400>;
 			reg-shift = <2>;
+			clocks = <&ccu_clk CLK_BUS_UART3_APB>;
 			status = "disabled";
 		};
 

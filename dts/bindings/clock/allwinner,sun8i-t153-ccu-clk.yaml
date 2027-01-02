@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Allwinner T153 Clock Control Unit (CCU)
+
+  This node must be a child of the CCU syscon node.
+  Clock IDs are defined in include/zephyr/dt-bindings/clock/sun8i_t153_ccu.h.
+
+compatible: "allwinner,sun8i-t153-ccu-clk"
+
+include: [clock-controller.yaml, base.yaml]
+
+properties:
+  clocks:
+    required: true
+    min-len: 2
+    max-len: 2
+    description: High-frequency oscillator (HOSC) and internal RC oscillator (IOSC).
+
+  clock-names:
+    required: true
+    const: ["hosc", "iosc"]
+
+  "#clock-cells":
+    const: 1
+
+clock-cells:
+  - clkid
