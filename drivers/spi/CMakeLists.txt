@@ -72,7 +72,6 @@ zephyr_library_sources_ifdef(CONFIG_SPI_RENESAS_RZ spi_renesas_rz.c)
 zephyr_library_sources_ifdef(CONFIG_SPI_RENESAS_RZ_RSPI spi_renesas_rz_rspi.c)
 zephyr_library_sources_ifdef(CONFIG_SPI_RENESAS_RZ_SPI_B spi_renesas_rz.c)
 zephyr_library_sources_ifdef(CONFIG_SPI_ROCKCHIP spi_rockchip.c)
-zephyr_library_sources_ifdef(CONFIG_SPI_RPI_PICO_PIO spi_rpi_pico_pio.c)
 zephyr_library_sources_ifdef(CONFIG_SPI_RTS5817 spi_rts5817.c)
 zephyr_library_sources_ifdef(CONFIG_SPI_RV32M1_LPSPI spi_rv32m1_lpspi.c)
 zephyr_library_sources_ifdef(CONFIG_SPI_SAM spi_sam.c)
@@ -98,6 +97,7 @@ zephyr_library_sources_ifdef(CONFIG_SPI_XMC4XXX spi_xmc4xxx.c)
 # zephyr-keep-sorted-stop
 
 add_subdirectory(spi_nxp_lpspi)
+add_subdirectory(spi_rpi_pico_pio)
 
 zephyr_library_include_directories_ifdef(CONFIG_SPI_AMEBA ${ZEPHYR_BASE}/drivers/dma)
 
