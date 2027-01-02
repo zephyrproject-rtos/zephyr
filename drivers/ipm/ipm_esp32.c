@@ -205,7 +205,7 @@ static int esp_32_ipm_set_enabled(const struct device *dev, int enable)
 static int esp32_ipm_init(const struct device *dev)
 {
 	struct esp32_ipm_data *data = (struct esp32_ipm_data *)dev->data;
-	struct esp32_ipm_config *cfg = (struct esp32_ipm_config *)dev->config;
+	const struct esp32_ipm_config *cfg = dev->config;
 	int ret;
 
 	data->this_core_id = esp_core_id();
@@ -280,7 +280,7 @@ static DEVICE_API(ipm, esp32_ipm_driver_api) = {
 
 #define ESP32_IPM_INIT(idx)			\
 										\
-static struct esp32_ipm_config esp32_ipm_device_cfg_##idx = {		\
+static const struct esp32_ipm_config esp32_ipm_device_cfg_##idx = {		\
 	.irq_source_pro_cpu = DT_INST_IRQ_BY_IDX(idx, 0, irq),			\
 	.irq_priority_pro_cpu = DT_INST_IRQ_BY_IDX(idx, 0, priority),	\
 	.irq_flags_pro_cpu = DT_INST_IRQ_BY_IDX(idx, 0, flags),			\
