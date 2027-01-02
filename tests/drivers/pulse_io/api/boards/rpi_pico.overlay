@@ -5,8 +5,8 @@
  */
 
 /*
- * One PIO state machine as the pulse_io backend, output on GP4. The test does
- * not need a wire: the backend is transmit only.
+ * One PIO block with the pulse_io backend: the transmitter and the receiver
+ * both on GP4. The receiver reads the pad, so the test does not need a wire.
  */
 
 &pinctrl {
@@ -14,6 +14,11 @@
 		pulse_pins {
 			pinmux = <PIO0_P4>;
 			/* The test reads the pad back. */
+			input-enable;
+		};
+
+		rx_pins {
+			pinmux = <PIO0_P4>;
 			input-enable;
 		};
 	};
@@ -31,8 +36,8 @@
 		#pulse-io-cells = <1>;
 		pinctrl-0 = <&pio0_pulse_io>;
 		pinctrl-names = "default";
-		dmas = <&dma 0 0 0>;
-		dma-names = "tx";
+		dmas = <&dma 0 0 0>, <&dma 1 0 0>;
+		dma-names = "tx", "rx";
 		status = "okay";
 	};
 };

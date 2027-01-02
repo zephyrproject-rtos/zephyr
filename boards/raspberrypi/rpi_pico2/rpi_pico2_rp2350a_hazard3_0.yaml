@@ -18,6 +18,7 @@ supported:
   - pico_i2c
   - pico_serial
   - pico_spi
+  - pulse_io
   - pwm
   - spi
   - uart

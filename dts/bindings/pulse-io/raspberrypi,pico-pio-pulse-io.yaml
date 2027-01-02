@@ -1,14 +1,28 @@
 # SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
 # SPDX-License-Identifier: Apache-2.0
 
-title: Raspberry Pi Pico PIO pulse_io transmitter
+title: Raspberry Pi Pico PIO pulse_io transmitter and receiver
 
 description: |
-  A PIO state machine exposed through the pulse_io API as one TX-only
-  channel in SYMBOL or CELL mode. The node is a child of a raspberrypi,pico-pio
-  node. The output pin is the first pin of the "pulse_pins" group of the
-  "default" pinctrl state; the symbols reach the state machine through
-  a DMA channel.
+  PIO state machines exposed through the pulse_io API. The node is a child of
+  a raspberrypi,pico-pio node and has channel 0, a transmitter in SYMBOL or
+  CELL mode. The output pin is the first pin of the "pulse_pins" group of the
+  "default" pinctrl state; the symbols reach the state machine through a DMA
+  channel named "tx".
+
+  The node also has channel 1, a SYMBOL mode receiver, if it has the optional
+  "rx_pins" pinctrl group and the optional "rx" DMA channel. The two must be
+  present together; with neither the node is transmit only. The input pin is
+  the first pin of the "rx_pins" group, which needs "input-enable".
+
+  The receiver uses a second state machine of the same PIO block. The
+  transmit program takes 3 and the receive program 24 of the 32 instructions
+  of a PIO block, so a block has room for one node with a receiver.
+
+  The receiver reads the pad, so a transmit and a receive pin may be the same
+  pin: the transmitter and the receiver then see the same line without a wire.
+  In that case give both groups "input-enable", as the group that is applied
+  last decides whether the pad input is on.
 
 compatible: "raspberrypi,pico-pio-pulse-io"
 
@@ -24,13 +38,18 @@ properties:
   dmas:
     required: true
     description: |
-      DMA channel specifier that feeds the PIO TX FIFO. Only the channel
-      cell is used. The slot and channel-config cells are ignored; the
-      driver derives the request from the state machine.
+      DMA channel specifiers. The one named "tx" feeds the PIO TX FIFO and is
+      required. The one named "rx" is optional and moves the words of the
+      receiver from the PIO RX FIFO into memory. Only the channel cell is
+      used. The slot and channel-config cells are ignored; the driver derives
+      the request from the state machine. Each channel is used only by this
+      node.
 
   dma-names:
     required: true
-    description: The name of the DMA channel specifier, must be "tx".
+    description: |
+      The names of the DMA channel specifiers: "tx", and "rx" if the node
+      has a receiver.
 
 examples:
   - |
@@ -56,5 +75,37 @@ examples:
             pinctrl-names = "default";
             dmas = <&dma 0 0 0>;
             dma-names = "tx";
+        };
+    };
+
+  - |
+    /* Transmit on GP4 and receive on GP5, with a wire between them. */
+    &pinctrl {
+        pio1_pulse_default: pio1_pulse_default {
+            pulse_pins {
+                pinmux = <PIO1_P4>;
+            };
+
+            rx_pins {
+                pinmux = <PIO1_P5>;
+                input-enable;
+            };
+        };
+    };
+
+    &dma {
+        status = "okay";
+    };
+
+    &pio1 {
+        status = "okay";
+
+        pulse_io0: pulse-io {
+            compatible = "raspberrypi,pico-pio-pulse-io";
+            #pulse-io-cells = <1>;
+            pinctrl-0 = <&pio1_pulse_default>;
+            pinctrl-names = "default";
+            dmas = <&dma 0 0 0>, <&dma 1 0 0>;
+            dma-names = "tx", "rx";
         };
     };

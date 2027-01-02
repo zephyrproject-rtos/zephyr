@@ -1,0 +1,52 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Internal loopback on GP4: the PIO transmitter and the PIO receiver are on the
+ * same pin and the receiver reads the pad, so no wire is needed.
+ */
+
+&pinctrl {
+	pio0_pulse_io: pio0_pulse_io {
+		/* In both groups: the one applied last decides whether the pad input is on. */
+		pulse_pins {
+			pinmux = <PIO0_P4>;
+			input-enable;
+		};
+
+		rx_pins {
+			pinmux = <PIO0_P4>;
+			input-enable;
+		};
+	};
+};
+
+&dma {
+	status = "okay";
+};
+
+&pio0 {
+	status = "okay";
+
+	pulse_io0: pulse_io {
+		compatible = "raspberrypi,pico-pio-pulse-io";
+		#pulse-io-cells = <1>;
+		pinctrl-0 = <&pio0_pulse_io>;
+		pinctrl-names = "default";
+		dmas = <&dma 0 0 0>, <&dma 1 0 0>;
+		dma-names = "tx", "rx";
+		status = "okay";
+	};
+};
+
+/* The board routes i2c0 to GP4/GP5. */
+&i2c0 {
+	status = "disabled";
+};
+
+/ {
+	aliases {
+		pulse-io0 = &pulse_io0;
+	};
+};
