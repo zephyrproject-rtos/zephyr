@@ -8,6 +8,7 @@
 #define DT_DRV_COMPAT espressif_esp32_usb_serial
 
 #include <hal/usb_serial_jtag_ll.h>
+#include <soc/soc_caps.h>
 
 #include <zephyr/kernel.h>
 #include <zephyr/device.h>
@@ -20,6 +21,31 @@
 #include <esp_attr.h>
 #include <esp_rom_serial_output.h>
 #include <esp_rom_sys.h>
+
+#if defined(CONFIG_PM) && defined(SOC_USB_SERIAL_JTAG_SUPPORTED) &&                                \
+	!defined(SOC_USB_SERIAL_JTAG_SUPPORT_LIGHT_SLEEP)
+#define SERIAL_ESP32_USB_PM_LOCK 1
+#else
+#define SERIAL_ESP32_USB_PM_LOCK 0
+#endif
+
+#if defined(CONFIG_UART_INTERRUPT_DRIVEN) || SERIAL_ESP32_USB_PM_LOCK
+#define SERIAL_ESP32_USB_HAS_ISR 1
+#else
+#define SERIAL_ESP32_USB_HAS_ISR 0
+#endif
+
+#if SERIAL_ESP32_USB_PM_LOCK
+#include <zephyr/pm/pm.h>
+#include <zephyr/pm/policy.h>
+#include <zephyr/spinlock.h>
+
+/*
+ * Hold off disconnect long enough to ride through USB host port resets
+ * (50-200 ms of SE0 without SOF frames during enumeration).
+ */
+#define USBSERIAL_SOF_TIMEOUT_MS 250U
+#endif
 
 /*
  * Timeout after which the poll_out function stops waiting for space in the tx fifo.
@@ -41,15 +67,27 @@ struct serial_esp32_usb_config {
 };
 
 struct serial_esp32_usb_data {
-#ifdef CONFIG_UART_INTERRUPT_DRIVEN
+#if defined(CONFIG_UART_INTERRUPT_DRIVEN)
 	uart_irq_callback_user_data_t irq_cb;
 	void *irq_cb_data;
+#endif
+#if SERIAL_ESP32_USB_PM_LOCK
+	struct k_timer sof_timer;
+	struct pm_notifier notifier;
+	struct k_spinlock pm_lock;
+	uint32_t saved_int_ena;
+	bool standby_locked;
 #endif
 	int64_t last_tx_time;
 };
 
-#ifdef CONFIG_UART_INTERRUPT_DRIVEN
+#if SERIAL_ESP32_USB_HAS_ISR
 static void serial_esp32_usb_isr(void *arg);
+#endif
+#if SERIAL_ESP32_USB_PM_LOCK
+static void check_usb_sof(struct k_timer *timer);
+static void save_usb_int_ena(enum pm_state state);
+static void restore_usb_int_ena(enum pm_state state);
 #endif
 
 static int serial_esp32_usb_poll_in(const struct device *dev, unsigned char *p_char)
@@ -119,7 +157,16 @@ static int serial_esp32_usb_init(const struct device *dev)
 	usb_serial_jtag_ll_phy_set_defaults();
 #endif
 
-#ifdef CONFIG_UART_INTERRUPT_DRIVEN
+#if SERIAL_ESP32_USB_PM_LOCK
+	struct serial_esp32_usb_data *data = dev->data;
+
+	k_timer_init(&data->sof_timer, check_usb_sof, NULL);
+	data->notifier.state_entry = save_usb_int_ena;
+	data->notifier.state_exit = restore_usb_int_ena;
+	pm_notifier_register(&data->notifier);
+#endif
+
+#if SERIAL_ESP32_USB_HAS_ISR
 	ret = esp_intr_alloc(config->irq_source,
 			     ESP_PRIO_TO_FLAGS(config->irq_priority) |
 				     ESP_INT_FLAGS_CHECK(config->irq_flags) | ESP_INTR_FLAG_IRAM,
@@ -130,6 +177,9 @@ static int serial_esp32_usb_init(const struct device *dev)
 
 	usb_serial_jtag_ll_clr_intsts_mask(USB_SERIAL_JTAG_INTR_BUS_RESET);
 	usb_serial_jtag_ll_ena_intr_mask(USB_SERIAL_JTAG_INTR_BUS_RESET);
+#if SERIAL_ESP32_USB_PM_LOCK
+	usb_serial_jtag_ll_ena_intr_mask(USB_SERIAL_JTAG_INTR_SOF);
+#endif
 #endif
 	return ret;
 }
@@ -253,13 +303,16 @@ static void serial_esp32_usb_irq_callback_set(const struct device *dev,
 	data->irq_cb = cb;
 }
 
+#endif /* CONFIG_UART_INTERRUPT_DRIVEN */
+
+#if SERIAL_ESP32_USB_HAS_ISR
 static void IRAM_ATTR serial_esp32_usb_isr(void *arg)
 {
 	const struct device *dev = (const struct device *)arg;
 	struct serial_esp32_usb_data *data = dev->data;
 	uint32_t uart_intr_status = usb_serial_jtag_ll_get_intsts_mask();
 
-	if (uart_intr_status == 0) {
+	if (uart_intr_status == 0U) {
 		return;
 	}
 	usb_serial_jtag_ll_clr_intsts_mask(uart_intr_status);
@@ -281,12 +334,30 @@ static void IRAM_ATTR serial_esp32_usb_isr(void *arg)
 		}
 	}
 
-	if (data->irq_cb != NULL) {
+#if SERIAL_ESP32_USB_PM_LOCK
+	/* Kick the timer rather than calling the PM policy from an IRAM ISR,
+	 * because the PM subsystem is placed in flash.
+	 */
+	if ((uart_intr_status &
+	     (USB_SERIAL_JTAG_INTR_SOF | USB_SERIAL_JTAG_INTR_BUS_RESET)) != 0U) {
+		k_spinlock_key_t key = k_spin_lock(&data->pm_lock);
+		k_timeout_t delay =
+			data->standby_locked ? K_MSEC(USBSERIAL_SOF_TIMEOUT_MS) : K_NO_WAIT;
+
+		usb_serial_jtag_ll_disable_intr_mask(USB_SERIAL_JTAG_INTR_SOF);
+		k_timer_start(&data->sof_timer, delay, K_MSEC(USBSERIAL_SOF_TIMEOUT_MS));
+		k_spin_unlock(&data->pm_lock, key);
+	}
+#endif
+
+#if defined(CONFIG_UART_INTERRUPT_DRIVEN)
+	if (((uart_intr_status & ~(uint32_t)USB_SERIAL_JTAG_INTR_SOF) != 0U) &&
+	    (data->irq_cb != NULL)) {
 		data->irq_cb(dev, data->irq_cb_data);
 	}
+#endif
 }
-
-#endif /* CONFIG_UART_INTERRUPT_DRIVEN */
+#endif /* SERIAL_ESP32_USB_HAS_ISR */
 
 static DEVICE_API(uart, serial_esp32_usb_api) = {
 	.poll_in = serial_esp32_usb_poll_in,
@@ -323,3 +394,66 @@ static struct serial_esp32_usb_data serial_esp32_usb_data_0;
 DEVICE_DT_INST_DEFINE(0, serial_esp32_usb_init, NULL, &serial_esp32_usb_data_0,
 		      &serial_esp32_usb_cfg, PRE_KERNEL_1,
 		      CONFIG_SERIAL_INIT_PRIORITY, &serial_esp32_usb_api);
+
+#if SERIAL_ESP32_USB_PM_LOCK
+static void check_usb_sof(struct k_timer *timer)
+{
+	struct serial_esp32_usb_data *data =
+		CONTAINER_OF(timer, struct serial_esp32_usb_data, sof_timer);
+	k_spinlock_key_t key = k_spin_lock(&data->pm_lock);
+
+	if (!data->standby_locked) {
+		pm_policy_state_lock_get(PM_STATE_STANDBY, PM_ALL_SUBSTATES);
+		data->standby_locked = true;
+		usb_serial_jtag_ll_clr_intsts_mask(USB_SERIAL_JTAG_INTR_SOF);
+	} else if ((usb_serial_jtag_ll_get_intraw_mask() &
+		    (uint32_t)USB_SERIAL_JTAG_INTR_SOF) != 0U) {
+		usb_serial_jtag_ll_clr_intsts_mask(USB_SERIAL_JTAG_INTR_SOF);
+	} else {
+		k_timer_stop(&data->sof_timer);
+		pm_policy_state_lock_put(PM_STATE_STANDBY, PM_ALL_SUBSTATES);
+		data->standby_locked = false;
+		usb_serial_jtag_ll_clr_intsts_mask(USB_SERIAL_JTAG_INTR_SOF);
+		usb_serial_jtag_ll_ena_intr_mask(USB_SERIAL_JTAG_INTR_SOF);
+	}
+
+	k_spin_unlock(&data->pm_lock, key);
+}
+
+/* Peripheral power down resets USB_SERIAL_JTAG registers in the TOP domain,
+ * wiping the armed SOF and bus-reset interrupt masks across standby.
+ */
+static void save_usb_int_ena(enum pm_state state)
+{
+	struct serial_esp32_usb_data *data = &serial_esp32_usb_data_0;
+	k_spinlock_key_t key;
+	uint32_t int_ena;
+
+	if (state != PM_STATE_STANDBY) {
+		return;
+	}
+
+	key = k_spin_lock(&data->pm_lock);
+	int_ena = usb_serial_jtag_ll_get_intr_ena_status();
+	if (int_ena != 0U) {
+		data->saved_int_ena = int_ena;
+	}
+	k_spin_unlock(&data->pm_lock, key);
+}
+
+static void restore_usb_int_ena(enum pm_state state)
+{
+	struct serial_esp32_usb_data *data = &serial_esp32_usb_data_0;
+	k_spinlock_key_t key;
+
+	if (state != PM_STATE_STANDBY) {
+		return;
+	}
+
+	key = k_spin_lock(&data->pm_lock);
+	if (usb_serial_jtag_ll_get_intr_ena_status() == 0U) {
+		usb_serial_jtag_ll_ena_intr_mask(data->saved_int_ena);
+	}
+	k_spin_unlock(&data->pm_lock, key);
+}
+#endif /* SERIAL_ESP32_USB_PM_LOCK */
