@@ -1,0 +1,83 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Analog Devices, Inc.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/adc/adc.h>
+#include <zephyr/dt-bindings/gpio/gpio.h>
+#include <zephyr/dt-bindings/gpio/mikro-bus.h>
+#include <zephyr/dt-bindings/mfd/ad74115h.h>
+
+/ {
+	aliases {
+		adc0 = &ad74115h_adc_mikroe_ad_swio_3_click;
+	};
+
+	zephyr,user {
+		io-channels = <&ad74115h_adc_mikroe_ad_swio_3_click 0>;
+	};
+
+	leds_mikroe_ad_swio_3_click: leds-mikroe-ad-swio-3-click {
+		compatible = "gpio-leds";
+
+		led_0_mikroe_ad_swio_3_click: led-0-mikroe-ad-swio-3-click {
+			gpios = <&ad74115h_gpio_mikroe_ad_swio_3_click 0 GPIO_ACTIVE_HIGH>;
+			label = "LD2";
+		};
+
+		led_1_mikroe_ad_swio_3_click: led-1-mikroe-ad-swio-3-click {
+			gpios = <&ad74115h_gpio_mikroe_ad_swio_3_click 1 GPIO_ACTIVE_HIGH>;
+			label = "LD3";
+		};
+
+		led_2_mikroe_ad_swio_3_click: led-2-mikroe-ad-swio-3-click {
+			gpios = <&ad74115h_gpio_mikroe_ad_swio_3_click 2 GPIO_ACTIVE_HIGH>;
+			label = "LD4";
+		};
+
+		led_3_mikroe_ad_swio_3_click: led-3-mikroe-ad-swio-3-click {
+			gpios = <&ad74115h_gpio_mikroe_ad_swio_3_click 3 GPIO_ACTIVE_HIGH>;
+			label = "LD5";
+		};
+	};
+};
+
+&mikrobus_spi {
+	status = "okay";
+
+	ad74115h_mikroe_ad_swio_3_click: ad74115h@0 {
+		compatible = "adi,ad74115h";
+		reg = <0x0>;
+		/* The SPI signals cross the ADP1034 digital isolators */
+		spi-max-frequency = <100000>;
+		/* ADP1034 latency + AD74115H SYNC to SDO + ADP1034 return delay */
+		spi-cs-setup-delay-ns = <200>;
+		spi-cpol;
+		reset-gpios = <&mikrobus_header MIKROBUS_RST GPIO_ACTIVE_LOW>;
+		adi,ch-func = <AD74115H_CH_FUNC_VOLTAGE_INPUT>;
+
+		ad74115h_adc_mikroe_ad_swio_3_click: adc-controller {
+			compatible = "adi,ad74115h-adc";
+			#address-cells = <1>;
+			#size-cells = <0>;
+			#io-channel-cells = <1>;
+
+			channel@0 {
+				reg = <0>;
+				zephyr,gain = "ADC_GAIN_1";
+				zephyr,reference = "ADC_REF_INTERNAL";
+				zephyr,vref-mv = <12000>;
+				zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+				zephyr,resolution = <16>;
+			};
+		};
+
+		/* GPIO_A to GPIO_D drive the LD2 to LD5 LEDs */
+		ad74115h_gpio_mikroe_ad_swio_3_click: gpio-controller {
+			compatible = "adi,ad74115h-gpio";
+			gpio-controller;
+			#gpio-cells = <2>;
+			ngpios = <4>;
+		};
+	};
+};
