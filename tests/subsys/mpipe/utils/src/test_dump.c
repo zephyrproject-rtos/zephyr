@@ -20,7 +20,7 @@ enum {
 	DUMP_SINK_ID,
 };
 
-/* 'R', 'G', 'B', 'P': the fourcc VIDEO_PIX_FMT_RGB565 is spelled with */
+/* 'R', 'G', 'B', 'P': the fourcc PIX_FMT_RGB565 is spelled with */
 #define TEST_FOURCC_RGBP 0x50424752U
 
 #define TEST_DUMP_BUF_SIZE 2048
