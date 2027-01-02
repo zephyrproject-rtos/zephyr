@@ -88,6 +88,10 @@ struct fragmented_advertiser {
 		FRAG_ADV_INACTIVE,
 		FRAG_ADV_REASSEMBLING,
 		FRAG_ADV_DISCARDING,
+		/* Reports were dropped. The next one may be the rest of one of them, which nothing
+		 * tells from a complete one, so all is discarded up to the end of a report.
+		 */
+		FRAG_ADV_RESYNCING,
 	} state;
 };
 
@@ -928,6 +932,11 @@ void bt_hci_le_adv_ext_report(struct net_buf *buf)
 
 	LOG_DBG("Adv number of reports %u", num_reports);
 
+	if (atomic_test_and_clear_bit(bt_dev.flags, BT_DEV_ADV_REPORTS_LOST)) {
+		reset_reassembling_advertiser();
+		reassembling_advertiser.state = FRAG_ADV_RESYNCING;
+	}
+
 	while (num_reports--) {
 		struct bt_hci_evt_le_ext_advertising_info *evt;
 		struct bt_le_scan_recv_info scan_info;
@@ -992,6 +1001,13 @@ void bt_hci_le_adv_ext_report(struct net_buf *buf)
 			 */
 			create_ext_adv_info(evt, &scan_info, &direct_addr);
 			le_adv_recv(&evt->addr, &scan_info, &buf->b, evt->length);
+			goto cont;
+		}
+
+		if (reassembling_advertiser.state == FRAG_ADV_RESYNCING) {
+			if (!more_to_come) {
+				reset_reassembling_advertiser();
+			}
 			goto cont;
 		}
 

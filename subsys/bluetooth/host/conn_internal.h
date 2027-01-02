@@ -88,6 +88,7 @@ enum {
 	BT_CONN_PERIPHERAL_PARAM_AUTO_UPDATE, /* If periph param auto update on timer fired */
 	BT_CONN_PERIPHERAL_PARAM_SET,         /* If periph param were set from app */
 	BT_CONN_PERIPHERAL_PARAM_L2CAP,       /* If should force L2CAP for CPUP */
+	BT_CONN_RX_LOST,                      /* Received data was dropped, pending disconnect */
 	BT_CONN_FORCE_PAIR,                   /* Pairing even with existing keys. */
 	BT_CONN_LE_NON_PAIRED,                /* Non-paired security model: no SMP, TAK only */
 	BT_CONN_LE_TAK_PRESENT,               /* bt_conn.le.tak holds a key for the Central */
