@@ -380,7 +380,11 @@ static struct k_object *dynamic_object_create(enum k_objects otype, size_t align
 		struct z_stack_data *stack_data = (struct z_stack_data *)
 			((uint8_t *)dyn->data + adjusted_size - sizeof(*stack_data));
 		stack_data->priv = (uint8_t *)dyn->data;
-		stack_data->size = adjusted_size;
+		/* Like for static stacks, this is the size of the stack object
+		 * that user mode threads may use, not of the whole allocation,
+		 * which also holds the privileged stack and stack_data.
+		 */
+		stack_data->size = K_THREAD_STACK_LEN(size);
 		dyn->kobj.data.stack_data = stack_data;
 #if defined(CONFIG_ARM_MPU) || defined(CONFIG_ARC_MPU)
 		dyn->kobj.name = (void *)ROUND_UP(
