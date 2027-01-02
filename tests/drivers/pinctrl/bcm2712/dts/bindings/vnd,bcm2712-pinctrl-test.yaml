@@ -1,0 +1,8 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+description: BCM2712 pinctrl state expansion test consumer
+
+compatible: "vnd,bcm2712-pinctrl-test"
+
+include: pinctrl-device.yaml

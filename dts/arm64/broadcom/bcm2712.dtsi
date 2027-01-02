@@ -58,6 +58,16 @@
 			status = "disabled";
 		};
 
+		sdio2: mmc@1001100000 {
+			compatible = "brcm,bcm2712-sdhci";
+			reg = <0x10 0x01100000 0x260>,
+			      <0x10 0x01100400 0x200>;
+			reg-names = "host", "cfg";
+			clocks = <&clk_emmc2>;
+			interrupts = <GIC_SPI 274 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+			status = "disabled";
+		};
+
 		mbox0: mbox@107c013880 {
 			compatible = "brcm,bcm2711-mbox";
 			reg = <0x10 0x7c013880 0x40>;
@@ -84,9 +94,35 @@
 			status = "okay";
 		};
 
+		/*
+		 * D0 boards override both pin controller compatibles and set
+		 * their register sizes to 0x20 for main and 0x1c for AON.
+		 */
 		pinctrl: pinctrl@107d504100 {
-			compatible = "brcm,bcm2712-pinctrl";
-			reg = <0x10 0x7d504100 0x200>;
+			compatible = "brcm,bcm2712c0-pinctrl";
+			reg = <0x10 0x7d504100 0x30>;
+			status = "okay";
+		};
+
+		gpio1@107d508500 {
+			compatible = "simple-bus";
+			reg = <0x10 0x7d508500 0x40>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			gio: gpio@0 {
+				compatible = "brcm,brcmstb-gpio";
+				reg = <0>;
+				gpio-controller;
+				#gpio-cells = <2>;
+				/* Only bank0 (GPIO0-31) is exposed; bank1 is not implemented. */
+				status = "disabled";
+			};
+		};
+
+		pinctrl_aon: pinctrl@107d510700 {
+			compatible = "brcm,bcm2712c0-aon-pinctrl";
+			reg = <0x10 0x7d510700 0x20>;
 			status = "okay";
 		};
 

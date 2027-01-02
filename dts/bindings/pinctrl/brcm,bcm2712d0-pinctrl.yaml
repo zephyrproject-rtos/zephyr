@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+title: Broadcom BCM2712 D0 Main Pin Controller
+
+description: GPIO mux and pad bias control for the BCM2712 D0 main bank.
+
+compatible: "brcm,bcm2712d0-pinctrl"
+
+include: brcm,bcm2712-pinctrl-common.yaml

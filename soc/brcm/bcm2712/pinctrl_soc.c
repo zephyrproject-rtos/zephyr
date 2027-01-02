@@ -18,13 +18,13 @@ int pinctrl_configure_pins(const pinctrl_soc_pin_t *pins, uint8_t pin_cnt, uintp
 	ARG_UNUSED(reg);
 
 	for (uint8_t i = 0U; i < pin_cnt; i++) {
-		if (pins[i].type == DT_DEP_ORD(DT_NODELABEL(pinctrl))) {
+		if (IS_ENABLED(CONFIG_PINCTRL_BCM2712) && pins[i].kind == BCM2712_PINCTRL_SOC) {
 			ret = brcm_bcm2712_pinctrl_configure_pin(&pins[i].brcm_bcm2712_pinctrl);
 
 			if (ret != 0) {
 				break;
 			}
-		} else if (pins[i].type == DT_DEP_ORD(DT_NODELABEL(rp1_pinctrl))) {
+		} else if (IS_ENABLED(CONFIG_PINCTRL_RP1) && pins[i].kind == BCM2712_PINCTRL_RP1) {
 			ret = raspberrypi_rp1_pinctrl_configure_pin(
 				&pins[i].raspberrypi_rp1_pinctrl);
 
@@ -32,7 +32,7 @@ int pinctrl_configure_pins(const pinctrl_soc_pin_t *pins, uint8_t pin_cnt, uintp
 				break;
 			}
 		} else {
-			LOG_ERR("Unsupported pin controller type %d", pins[i].type);
+			LOG_ERR("Unsupported pin controller type %d", pins[i].kind);
 			return -ENOTSUP;
 		}
 	}

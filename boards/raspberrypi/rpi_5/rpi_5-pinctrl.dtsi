@@ -5,8 +5,30 @@
  */
 
 #include <broadcom/rp1_common-pinctrl.dtsi>
+#include <zephyr/dt-bindings/pinctrl/bcm2712-pinctrl.h>
 
 &pinctrl {
-	/* Not yet implemented BCM2712 side pinctrl. Put a stub definition at this time. */
+	sdio2_default: sdio2-default {
+		clock {
+			pinmux = <BCM2712_SD2_CLK_P30>;
+			bias-disable;
+		};
+
+		command-data {
+			pinmux = <BCM2712_SD2_CMD_P31>,
+				 <BCM2712_SD2_DAT0_P32>,
+				 <BCM2712_SD2_DAT1_P33>,
+				 <BCM2712_SD2_DAT2_P34>,
+				 <BCM2712_SD2_DAT3_P35>;
+			bias-pull-up;
+		};
+
+		power-enable {
+			pinmux = <BCM2712_PINMUX(28, BCM2712_FUNC_GPIO)>;
+			bias-disable;
+		};
+	};
+
+	/* The dedicated debug UART retains the firmware pin configuration. */
 	uart10_default: uart10_default {};
 };
