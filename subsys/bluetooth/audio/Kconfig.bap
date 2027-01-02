@@ -7,9 +7,7 @@
 #
 
 config BT_BAP_UNICAST
-	# FIXME: BT_ASCS should not enable this, but it is added as a temporary solution while ASCS
-	# and BAP are being decoupled
-	def_bool BT_BAP_UNICAST_SERVER || BT_BAP_UNICAST_CLIENT || BT_ASCS
+	def_bool BT_BAP_UNICAST_SERVER || BT_BAP_UNICAST_CLIENT
 
 config BT_BAP_UNICAST_SERVER
 	bool "Bluetooth Unicast Audio Server Support"
@@ -274,10 +272,7 @@ config BT_BAP_DEBUG_STREAM_DATA
 	  audio data received and sent.
 
 config BT_BAP_STREAM
-	# Virtual/hidden option
-	bool
-	default y if BT_ASCS || BT_BAP_UNICAST_CLIENT || \
-			BT_BAP_BROADCAST_SOURCE || BT_BAP_BROADCAST_SINK
+	def_bool BT_AUDIO_UNICAST || BT_BAP_BROADCAST_SOURCE || BT_BAP_BROADCAST_SINK
 
 config BT_BAP_DEBUG_STREAM_SEQ_NUM
 	bool "Bluetooth Audio Stream sequence number debug"

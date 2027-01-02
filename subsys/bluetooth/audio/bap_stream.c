@@ -191,9 +191,9 @@ bool bt_bap_qos_cfg_eq(const struct bt_bap_qos_cfg *a, const struct bt_bap_qos_c
 	       a->framing == b->framing &&
 	       a->phy == b->phy &&
 	       a->sdu == b->sdu &&
-#if defined(CONFIG_BT_BAP_BROADCAST_SOURCE) || defined(CONFIG_BT_BAP_UNICAST)
+#if defined(CONFIG_BT_BAP_BROADCAST_SOURCE) || defined(CONFIG_BT_AUDIO_UNICAST)
 	       a->rtn == b->rtn && a->latency == b->latency &&
-#endif /*  CONFIG_BT_BAP_BROADCAST_SOURCE || CONFIG_BT_BAP_UNICAST */
+#endif /* CONFIG_BT_BAP_BROADCAST_SOURCE || CONFIG_BT_AUDIO_UNICAST */
 #if defined(CONFIG_BT_ISO_TEST_PARAMS)
 	       a->max_pdu == b->max_pdu &&
 	       a->burst_number == b->burst_number &&
@@ -252,13 +252,13 @@ enum bt_bap_ascs_reason bt_audio_verify_qos(const struct bt_bap_qos_cfg *qos)
 		return BT_BAP_ASCS_REASON_SDU;
 	}
 
-#if defined(CONFIG_BT_BAP_BROADCAST_SOURCE) || defined(CONFIG_BT_BAP_UNICAST)
+#if defined(CONFIG_BT_BAP_BROADCAST_SOURCE) || defined(CONFIG_BT_AUDIO_UNICAST)
 	if (qos->latency < BT_ISO_LATENCY_MIN ||
 	    qos->latency > BT_ISO_LATENCY_MAX) {
 		LOG_DBG("Invalid Latency %u", qos->latency);
 		return BT_BAP_ASCS_REASON_LATENCY;
 	}
-#endif /* CONFIG_BT_BAP_BROADCAST_SOURCE || CONFIG_BT_BAP_UNICAST */
+#endif /* CONFIG_BT_BAP_BROADCAST_SOURCE || CONFIG_BT_AUDIO_UNICAST */
 
 	if (qos->pd > BT_AUDIO_PD_MAX) {
 		LOG_DBG("Invalid presentation delay %u", qos->pd);
@@ -888,7 +888,9 @@ static bool bap_stream_valid_ase_op(const struct bt_conn *conn, const struct bt_
 
 	return valid_op;
 }
+#endif /* CONFIG_BT_BAP_UNICAST */
 
+#if defined(CONFIG_BT_AUDIO_UNICAST)
 static bool valid_snk_state_transition(enum bt_bap_ep_state old_state,
 				       enum bt_bap_ep_state new_state)
 {
@@ -1200,7 +1202,9 @@ int bt_bap_stream_disconnect(struct bt_bap_stream *stream)
 
 	return bt_iso_chan_disconnect(iso_chan);
 }
+#endif /* CONFIG_BT_AUDIO_UNICAST */
 
+#if defined(CONFIG_BT_BAP_UNICAST)
 void bt_bap_stream_reset(struct bt_bap_stream *stream)
 {
 	LOG_DBG("stream %p", stream);

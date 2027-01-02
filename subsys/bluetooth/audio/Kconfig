@@ -19,6 +19,12 @@ menuconfig BT_AUDIO
 
 if BT_AUDIO
 
+config BT_AUDIO_UNICAST
+	def_bool BT_ASCS || BT_BAP_UNICAST_CLIENT
+	help
+	  Enable the stream state machine and codec and QoS parameters shared
+	  by ASCS and the BAP unicast client.
+
 config BT_AUDIO_RX
 	def_bool BT_ASCS_ASE_SNK || BT_BAP_UNICAST_CLIENT_ASE_SRC || BT_BAP_BROADCAST_SINK
 	help

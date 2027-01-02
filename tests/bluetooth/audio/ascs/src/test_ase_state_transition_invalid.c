@@ -36,6 +36,7 @@
 
 #include "ascs.h"
 #include "audio/ascs_internal.h"
+#include "audio/bap_endpoint.h"
 #include "bap_stream.h"
 #include "conn.h"
 #include "gatt_expects.h"
@@ -574,8 +575,6 @@ static void test_server_disable_expect_error(struct bt_bap_stream *stream)
 }
 
 #if defined(CONFIG_BT_BAP_UNICAST_CLIENT)
-#include "bap_endpoint.h"
-
 static void test_server_config_qos_expect_error(struct bt_bap_stream *stream)
 {
 	struct bt_bap_unicast_group group;

@@ -184,7 +184,7 @@ extern "C" {
 		.phy = _phy,                                                                       \
 		.sdu = _sdu,                                                                       \
 		IF_ENABLED(UTIL_OR(IS_ENABLED(CONFIG_BT_BAP_BROADCAST_SOURCE),                     \
-				   IS_ENABLED(CONFIG_BT_BAP_UNICAST)),                             \
+				   IS_ENABLED(CONFIG_BT_AUDIO_UNICAST)),                           \
 			   (.latency = _latency, .rtn = _rtn,))                                   \
 		.pd = _pd,                                                                         \
 	})
@@ -273,7 +273,7 @@ struct bt_bap_qos_cfg {
 		 */
 		uint16_t sdu;
 
-#if defined(CONFIG_BT_BAP_BROADCAST_SOURCE) || defined(CONFIG_BT_BAP_UNICAST) ||                   \
+#if defined(CONFIG_BT_BAP_BROADCAST_SOURCE) || defined(CONFIG_BT_AUDIO_UNICAST) ||                 \
 	defined(__DOXYGEN__)
 		/**
 		 * @brief Maximum Transport Latency
@@ -290,7 +290,7 @@ struct bt_bap_qos_cfg {
 		 * Not used for the @kconfig{CONFIG_BT_BAP_BROADCAST_SINK} role.
 		 */
 		uint8_t rtn;
-#endif /*  CONFIG_BT_BAP_BROADCAST_SOURCE || CONFIG_BT_BAP_UNICAST */
+#endif /* CONFIG_BT_BAP_BROADCAST_SOURCE || CONFIG_BT_AUDIO_UNICAST */
 
 		/**
 		 * @brief SDU Interval
@@ -751,7 +751,7 @@ struct bt_bap_stream {
 
 /** @brief Stream operation. */
 struct bt_bap_stream_ops {
-#if defined(CONFIG_BT_BAP_UNICAST) || defined(__DOXYGEN__)
+#if defined(CONFIG_BT_AUDIO_UNICAST) || defined(__DOXYGEN__)
 	/**
 	 * @brief Stream codec configured callback
 	 *
@@ -811,7 +811,7 @@ struct bt_bap_stream_ops {
 	 * @param stream Stream object that has been released.
 	 */
 	void (*released)(struct bt_bap_stream *stream);
-#endif /* CONFIG_BT_BAP_UNICAST */
+#endif /* CONFIG_BT_AUDIO_UNICAST */
 
 	/**
 	 * @brief Stream started callback
