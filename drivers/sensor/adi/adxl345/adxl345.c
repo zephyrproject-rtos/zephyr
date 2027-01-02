@@ -482,14 +482,30 @@ int adxl345_read_sample(const struct device *dev,
 	int16_t raw_x, raw_y, raw_z;
 	uint8_t axis_data[6], status1;
 	struct adxl345_dev_data *data = dev->data;
+	int rc;
 
 	if (!IS_ENABLED(CONFIG_ADXL345_TRIGGER)) {
+		k_timepoint_t end = sys_timepoint_calc(K_MSEC(ADXL345_DATA_RDY_TIMEOUT_MS));
+		bool expired;
+
 		do {
-			adxl345_get_status(dev, &status1, NULL);
-		} while (!(ADXL345_STATUS_DATA_RDY(status1)));
+			/* Check the time first, so the status is read once more after it expires */
+			expired = sys_timepoint_expired(end);
+
+			rc = adxl345_reg_read_byte(dev, ADXL345_INT_SOURCE, &status1);
+			if (rc < 0) {
+				LOG_ERR("Status read failed with rc=%d", rc);
+				return rc;
+			}
+		} while ((ADXL345_STATUS_DATA_RDY(status1) == 0) && !expired);
+
+		if (ADXL345_STATUS_DATA_RDY(status1) == 0) {
+			LOG_ERR("Timed out waiting for data");
+			return -ETIMEDOUT;
+		}
 	}
 
-	int rc = adxl345_reg_read(dev, ADXL345_X_AXIS_DATA_0_REG, axis_data, 6);
+	rc = adxl345_reg_read(dev, ADXL345_X_AXIS_DATA_0_REG, axis_data, 6);
 
 	if (rc < 0) {
 		LOG_ERR("Samples read failed with rc=%d\n", rc);

@@ -1,0 +1,20 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	test_i2c: i2c@10002000 {
+		compatible = "zephyr,i2c-emul-controller";
+		reg = <0x10002000 4>;
+		clock-frequency = <100000>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		status = "okay";
+
+		adxl345: adxl345@1d {
+			compatible = "adi,adxl345";
+			reg = <0x1d>;
+		};
+	};
+};
