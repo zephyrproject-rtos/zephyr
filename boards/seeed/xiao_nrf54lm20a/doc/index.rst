@@ -32,12 +32,30 @@ Hardware
   PDM/DMIC, and PWM
 - Built-in PMIC (Nordic NPM1300) with battery charging
 - RGB LED (blue, red, green)
-- LSM6DS3TR-C 6-axis IMU (accelerometer + gyroscope)
+- LSM6DS3TR-C 6-axis IMU (accelerometer + gyroscope); see :ref:`mixed IMU BOM <xiao_nrf54lm20a_mixed_imu_bom>`
 - USB HS
 - NFCT (Near Field Communication)
 - External SPI flash (PY25Q64HA, 64 Mbit)
 - 28-pin XIAO connector (D0-D27)
 - Advanced security including TrustZone(R) isolation and cryptographic engine protection
+
+
+Hardware Revisions
+==================
+
+The board is available in two hardware revisions:
+
+* Revision 1.0.0 (default): the original board, with an on-board SAMD11
+  USB-UART debugger providing the console, a 64 Mbit PY25Q64HA SPI NOR
+  flash, and the SoC default dual-slot internal flash layout.
+* Revision 2.0.0: reuses the XIAO nRF54LM20B PCB with the nRF54LM20A SoC.
+  The SAMD11 debugger is removed and the nRF54 native USB CDC ACM device
+  is the console; the SPI NOR is the 128 Mbit PY25Q128HA; and the internal
+  RRAM uses the factory MCUboot firmware-loader layout (24 KiB bootloader,
+  1784 KiB image-0 slot, 116 KiB image-1 USB loader slot, 16 KiB storage).
+
+Select the revision in the board target name, for example
+``west build -b xiao_nrf54lm20a@2.0.0/nrf54lm20a/cpuapp``.
 
 
 For more information about the nRF54LM20A SoC and XIAO nRF54LM20A board, refer to these
@@ -144,6 +162,11 @@ Programming and Debugging
 The XIAO nRF54LM20A contains a SAMD11 with CMSIS-DAP, allowing flashing, debugging, logging, etc. over
 the USB port.
 
+On revision 2.0.0 boards the SAMD11 debugger is absent: flashing and debugging require an
+external debug probe, and the console is the nRF54 native USB CDC ACM port. Applications for
+revision 2.0.0 are loaded by the factory MCUboot firmware updater and must be built for its
+image slot.
+
 Flashing
 ========
 
@@ -164,6 +187,36 @@ Reset the board and you should see the following message in the terminal:
 .. code-block:: console
 
    Hello World! xiao_nrf54lm20a/nrf54lm20a/cpuapp
+
+.. _xiao_nrf54lm20a_mixed_imu_bom:
+
+Mixed IMU BOM
+=============
+
+Some boards produced during the V1 production run carry an LSM6DSV16X IMU
+instead of the LSM6DS3TR-C, as a BOM transition towards later hardware
+revisions. The two parts sit on the same I2C bus and address (0x6A) with the
+same INT1 wiring, and cannot be distinguished other than by their WHO_AM_I
+register value (0x6A for LSM6DS3TR-C, 0x70 for LSM6DSV16X).
+
+By default the board devicetree keeps the LSM6DS3TR-C node enabled and the
+LSM6DSV16X node (``imu1``) disabled. If your board has the newer part, enable
+it with a devicetree overlay:
+
+.. code-block:: devicetree
+
+   &lsm6dsv16x {
+      status = "okay";
+   };
+
+   &lsm6ds3tr_c {
+      status = "disabled";
+   };
+
+Pass the overlay to the build (``-DEXTRA_DTC_OVERLAY_FILE=imu.overlay``);
+the ``CONFIG_LSM6DSV16X`` driver is selected automatically once the node is
+enabled. Note the LSM6DSV16X ODR ladder differs from the LSM6DS3TR-C (e.g.
+the closest setting to 104/208 Hz is 120 Hz).
 
 .. _xiao_nrf54lm20a_tfm:
 
