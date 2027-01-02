@@ -2,3 +2,13 @@ tests:
   integration.kernel:
     tags:
       - integration
+  integration.kernel.features:
+    tags:
+      - integration
+    extra_args: EXTRA_CONF_FILE=features.conf
+    platform_allow:
+      - qemu_x86
+      - qemu_cortex_a53/qemu_cortex_a53/smp
+    integration_platforms:
+      - qemu_x86
+      - qemu_cortex_a53/qemu_cortex_a53/smp
