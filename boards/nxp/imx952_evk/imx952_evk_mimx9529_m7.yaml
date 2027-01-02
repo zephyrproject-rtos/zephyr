@@ -15,6 +15,7 @@ toolchain:
   - gnuarmemb
 supported:
   - adc
+  - counter
   - dma
   - gpio
   - i2s
