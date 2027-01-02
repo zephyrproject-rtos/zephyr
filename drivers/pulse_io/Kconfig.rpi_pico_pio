@@ -8,9 +8,12 @@ config PULSE_IO_RPI_PICO_PIO
 	depends on PIO_RPI_PICO
 	select DMA
 	help
-	  Enable the Pulse IO backend on a Raspberry Pi RP2040/RP2350 PIO
-	  state machine. It transmits SYMBOL and CELL mode streams on one line,
-	  one PIO TX FIFO word per symbol (or per cell half), fed by DMA.
+	  Enable the Pulse IO backend on Raspberry Pi RP2040/RP2350 PIO state
+	  machines. Channel 0 transmits SYMBOL and CELL mode streams on one
+	  line, one PIO TX FIFO word per symbol (or per cell half), fed by DMA.
+	  Channel 1, present when the devicetree node has a receive pin and
+	  DMA channel, receives SYMBOL mode frames, see
+	  PULSE_IO_RPI_PICO_PIO_RX_BUF_WORDS.
 
 config PULSE_IO_RPI_PICO_PIO_BUF_WORDS
 	int "Transmit buffer size of the Raspberry Pi Pico PIO backend, in words"
@@ -35,3 +38,31 @@ config PULSE_IO_RPI_PICO_PIO_BUF_WORDS
 	  The tx_max_streaming capability reports (BUF_WORDS - 1) / 2, the frame
 	  length that fits in both modes. SYMBOL mode accepts nearly twice as many
 	  symbols.
+
+config PULSE_IO_RPI_PICO_PIO_RX_BUF_WORDS
+	int "Receive ring size of the Raspberry Pi Pico PIO backend, in words"
+	depends on PULSE_IO_RPI_PICO_PIO
+	default 1024
+	range 8 8192
+	help
+	  Size of the static per-instance receive ring in 32-bit words, used by
+	  instances that have the receive channel. It must be a power of two. The
+	  DMA writes the words of a frame into it without stopping (a header word,
+	  one word per segment between two edges, and the end mark) and the
+	  receiving thread follows the write position and converts them into the
+	  symbols of the caller as they come. So a frame can be much longer than
+	  the ring; what matters is the time the receiving thread may be late.
+
+	  If the thread falls more than BUF_WORDS words behind, the DMA has
+	  overwritten words it did not read and receive fails with -EIO. A segment
+	  takes at least 3 (high) or 5 (low) system clock cycles. The thread looks
+	  at the ring about every 100 to 200 us while a frame comes in (with
+	  SYS_CLOCK_TICKS_PER_SEC=10000, longer with a slower tick), but only
+	  about every 1.1 ms until the first segment is complete (the header word
+	  alone). So the ring must hold the words that arrive in about 1.1 ms after
+	  the frame starts, plus any delay of the thread. Example: the default 1024
+	  words suit a frame whose segments average about 1.1 us or longer at its
+	  start; shorter segments at the start of a long frame need a larger ring.
+	  Frames that fit in the ring are never a problem. The ring is not used by
+	  transmit. The upper limit is the 2^15 bytes of the DMA ring size field;
+	  the buffer is aligned to its own size.
