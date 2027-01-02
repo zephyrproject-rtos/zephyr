@@ -73,7 +73,7 @@ struct ptp_clock_nxp_enet_qos_data {
 	struct k_work_sync output_sync;
 	struct precision_clock_output_waveform_config output_config;
 	enum ptp_clock_nxp_enet_qos_output_gate_state output_gate_state;
-	/* Cleanup failed; get_status() surfaces this until stop succeeds. */
+	/* Report faults on an owned channel until stop succeeds. */
 	int output_fault_error;
 	bool output_configured;
 	bool output_stopping;
@@ -122,7 +122,7 @@ static void ptp_clock_nxp_enet_qos_output_clear(struct ptp_clock_nxp_enet_qos_da
 {
 	data->output_fault_error = 0;
 	data->output_configured = false;
-	data->output_gate_state = PTP_CLOCK_NXP_ENET_QOS_OUTPUT_HELD_LOW;
+	data->output_gate_state = PTP_CLOCK_NXP_ENET_QOS_OUTPUT_DISARMED;
 	data->output_config = (struct precision_clock_output_waveform_config){0};
 }
 
@@ -156,15 +156,16 @@ static void ptp_clock_nxp_enet_qos_output_fail(struct ptp_clock_nxp_enet_qos_dat
 
 	LOG_ERR("PPS output arming failed: %d", error);
 
+	/* Driving the pad low does not release an already accepted waveform. */
+	data->output_fault_error = error;
 	ret = ptp_clock_nxp_enet_qos_output_gate_low(data->dev);
 	if (ret < 0) {
-		data->output_fault_error = error;
 		LOG_ERR("Scheduled output faulted: arming failed (%d), holding low failed (%d)",
 			error, ret);
 		return;
 	}
 
-	ptp_clock_nxp_enet_qos_output_clear(data);
+	data->output_gate_state = PTP_CLOCK_NXP_ENET_QOS_OUTPUT_DISARMED;
 }
 
 static int ptp_clock_nxp_enet_qos_output_reschedule(struct ptp_clock_nxp_enet_qos_data *data,
@@ -208,7 +209,7 @@ static void ptp_clock_nxp_enet_qos_output_rearm(struct ptp_clock_nxp_enet_qos_da
 {
 	int ret;
 
-	if (!data->output_configured || data->output_stopping || data->output_fault_error != 0 ||
+	if (data->output_stopping || data->output_fault_error != 0 ||
 	    data->output_gate_state != PTP_CLOCK_NXP_ENET_QOS_OUTPUT_HELD_LOW) {
 		return;
 	}
@@ -240,7 +241,8 @@ static int ptp_clock_nxp_enet_qos_output_phase_prepare(const struct device *dev)
 	unsigned int key;
 	int ret;
 
-	if (!data->output_configured) {
+	/* A safely disconnected output must not block subsequent PHC updates. */
+	if (data->output_gate_state == PTP_CLOCK_NXP_ENET_QOS_OUTPUT_DISARMED) {
 		return 0;
 	}
 	if (data->output_fault_error != 0) {
@@ -367,7 +369,10 @@ static int ptp_clock_nxp_enet_qos_output_start(const struct device *dev, uint32_
 	ret = ptp_clock_nxp_enet_qos_output_arm(data);
 	if (ret < 0) {
 		ptp_clock_nxp_enet_qos_output_fail(data, ret);
-		if (data->output_configured) {
+		/* A synchronous failure with successful cleanup transfers no ownership. */
+		if (data->output_gate_state == PTP_CLOCK_NXP_ENET_QOS_OUTPUT_DISARMED) {
+			ptp_clock_nxp_enet_qos_output_clear(data);
+		} else {
 			ret = -EINPROGRESS;
 		}
 	}
@@ -396,13 +401,13 @@ static int ptp_clock_nxp_enet_qos_output_stop(const struct device *dev, uint32_t
 	(void)k_work_cancel_delayable_sync(&data->output_work, &data->output_sync);
 
 	k_mutex_lock(&data->ptp_mutex, K_FOREVER);
-	if (data->output_configured) {
+	if (data->output_gate_state != PTP_CLOCK_NXP_ENET_QOS_OUTPUT_DISARMED) {
 		ret = ptp_clock_nxp_enet_qos_output_gate_low(dev);
-		if (ret == 0) {
-			ptp_clock_nxp_enet_qos_output_clear(data);
-		} else {
-			data->output_fault_error = ret;
-		}
+	}
+	if (ret == 0) {
+		ptp_clock_nxp_enet_qos_output_clear(data);
+	} else {
+		data->output_fault_error = ret;
 	}
 	data->output_stopping = false;
 	k_mutex_unlock(&data->ptp_mutex);

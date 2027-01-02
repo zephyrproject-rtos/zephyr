@@ -218,9 +218,14 @@ If less than one millisecond remains before a routed first edge, the driver
 returns ``-EAGAIN`` without changing the PHC or the route. A failure to hold
 the pin low also rejects the phase update. Once the PHC has changed, the
 clock operation succeeds even if the original PPS target can no longer be
-met or the running route cannot be restored. In that case the output becomes
-unconfigured so the PPS service can rearm it. If driving the pad low fails,
-the configuration and fault remain visible until stop succeeds.
+met or the running route cannot be restored.
+
+If delayed arming or routing fails after a successful start, ``get_status()``
+returns the original error (for example, ``-ETIME`` for a missed first edge).
+The channel retains its configuration until a successful stop, even if the
+driver has already driven the pad low. In that case PHC updates can continue
+without reactivating the output. The PPS service can stop and rearm the
+channel after consecutive status errors.
 
 Public ``get()`` remains a nonblocking hardware register observation with or
 without scheduled output. The PTP API does not restrict reads to thread context,

@@ -513,7 +513,7 @@ static void missed_target_on_phase_update(bool absolute)
 	/* Rearming failed, but the PHC phase update itself has already committed. */
 	zassert_equal(hardware_time(), 5100 * (precision_time_t)NSEC_PER_MSEC);
 	zassert_false(pad_routed);
-	assert_status(false, 0);
+	assert_status(true, -ETIME);
 }
 
 ZTEST(nxp_enet_qos_provider, test_set_crossing_first_target_reports_missed_activation)
@@ -656,7 +656,7 @@ ZTEST(nxp_enet_qos_provider, test_running_resume_failure_does_not_repeat_adjustm
 	zassert_equal(hardware_time(), 5399 * (precision_time_t)NSEC_PER_MSEC);
 	zassert_false(phase_updated_while_routed);
 	zassert_false(pad_routed);
-	assert_status(false, 0);
+	assert_status(true, -ENODEV);
 }
 
 static void stop_in_phase(unsigned int phase)
@@ -781,7 +781,34 @@ ZTEST(nxp_enet_qos_provider, test_work_missing_route_window_stays_low)
 	hardware_time_set(waveform().first_rising_time - 1);
 	run_pending_work();
 	zassert_false(pad_routed);
+	assert_status(true, -ETIME);
+}
+
+ZTEST(nxp_enet_qos_provider, test_work_missed_deadline_retains_fault_until_stop)
+{
+	hardware_time_set(4 * (precision_time_t)NSEC_PER_SEC);
+	zassert_ok(start_output());
+	assert_status(true, 0);
+
+	/* Routing completes too late. GPIO cleanup succeeds on the workqueue. */
+	hardware_time_set(4500 * (precision_time_t)NSEC_PER_MSEC);
+	route_finishes_at = waveform().first_rising_time;
+	run_pending_work();
+	zassert_false(pad_routed);
+	assert_status(true, -ETIME);
+	zassert_equal(start_output(), -EBUSY);
+
+	/* The PHC remains usable, but a step back must not revive the output. */
+	route_finishes_at = 0;
+	set_time(4750 * (precision_time_t)NSEC_PER_MSEC, 0);
+	zassert_false(pad_routed);
+	assert_status(true, -ETIME);
+
+	zassert_ok(stop_output());
 	assert_status(false, 0);
+	zassert_ok(start_output());
+	zassert_true(pad_routed);
+	assert_status(true, 0);
 }
 
 ZTEST(nxp_enet_qos_provider, test_work_cleanup_failure_retains_owner_and_fault)

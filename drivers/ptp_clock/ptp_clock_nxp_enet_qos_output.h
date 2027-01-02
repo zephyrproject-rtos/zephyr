@@ -35,6 +35,8 @@ struct ptp_clock_nxp_enet_qos_output_gate_decision {
 };
 
 enum ptp_clock_nxp_enet_qos_output_gate_state {
+	/* The pad is safely low with no pending route, even if a fault is latched. */
+	PTP_CLOCK_NXP_ENET_QOS_OUTPUT_DISARMED,
 	PTP_CLOCK_NXP_ENET_QOS_OUTPUT_HELD_LOW,
 	PTP_CLOCK_NXP_ENET_QOS_OUTPUT_ROUTED_PENDING,
 	PTP_CLOCK_NXP_ENET_QOS_OUTPUT_STARTED,
