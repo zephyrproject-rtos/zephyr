@@ -18,6 +18,7 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/drivers/watchdog.h>
 #include <zephyr/drivers/hwinfo.h>
+#include <zephyr/sys/device_mmio.h>
 
 enum xilinx_wdt_axi_register {
 	REG_TWCSR0 = 0x00, /* Control/Status Register 0 */
@@ -44,13 +45,14 @@ enum {
 LOG_MODULE_REGISTER(wdt_xilinx_axi, CONFIG_WDT_LOG_LEVEL);
 
 struct xilinx_wdt_axi_config {
-	mem_addr_t base;
+	DEVICE_MMIO_ROM;
 	uint32_t clock_rate;
 	uint8_t timer_width_max;
 	bool enable_once;
 };
 
 struct xilinx_wdt_axi_data {
+	DEVICE_MMIO_RAM;
 	struct k_spinlock lock;
 	bool timeout_active;
 	bool wdt_started;
@@ -62,7 +64,6 @@ static int wdt_xilinx_axi_setup(const struct device *dev, uint8_t options)
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
-	const struct xilinx_wdt_axi_config *config = dev->config;
 	struct xilinx_wdt_axi_data *data = dev->data;
 	k_spinlock_key_t key = k_spin_lock(&data->lock);
 	int ret;
@@ -81,8 +82,8 @@ static int wdt_xilinx_axi_setup(const struct device *dev, uint8_t options)
 	 * the WDT pauses in CPU sleep or when halted by the debugger,
 	 * so we don't check anything with the options.
 	 */
-	sys_write32(CSR0_EWDT1 | CSR0_WDS, config->base + REG_TWCSR0);
-	sys_write32(CSR1_EWDT2, config->base + REG_TWCSR1);
+	sys_write32(CSR0_EWDT1 | CSR0_WDS, DEVICE_MMIO_GET(dev) + REG_TWCSR0);
+	sys_write32(CSR1_EWDT2, DEVICE_MMIO_GET(dev) + REG_TWCSR1);
 	data->wdt_started = true;
 	ret = 0;
 
@@ -110,8 +111,8 @@ static int wdt_xilinx_axi_disable(const struct device *dev)
 		goto out;
 	}
 
-	sys_write32(CSR0_WDS, config->base + REG_TWCSR0);
-	sys_write32(0, config->base + REG_TWCSR1);
+	sys_write32(CSR0_WDS, DEVICE_MMIO_GET(dev) + REG_TWCSR0);
+	sys_write32(0, DEVICE_MMIO_GET(dev) + REG_TWCSR1);
 	data->wdt_started = false;
 	ret = 0;
 
@@ -168,7 +169,7 @@ static int wdt_xilinx_axi_install_timeout(const struct device *dev,
 		goto out;
 	}
 
-	sys_write32(timer_width, config->base + REG_MWR);
+	sys_write32(timer_width, DEVICE_MMIO_GET(dev) + REG_MWR);
 	data->timeout_active = true;
 	ret = 0;
 
@@ -181,10 +182,9 @@ static int wdt_xilinx_axi_feed(const struct device *dev, int channel_id)
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
-	const struct xilinx_wdt_axi_config *config = dev->config;
 	struct xilinx_wdt_axi_data *data = dev->data;
 	k_spinlock_key_t key = k_spin_lock(&data->lock);
-	uint32_t twcsr0 = sys_read32(config->base + REG_TWCSR0);
+	uint32_t twcsr0 = sys_read32(DEVICE_MMIO_GET(dev) + REG_TWCSR0);
 	int ret;
 
 	if (channel_id != 0 || !data->timeout_active) {
@@ -197,7 +197,7 @@ static int wdt_xilinx_axi_feed(const struct device *dev, int channel_id)
 		twcsr0 |= CSR0_EWDT1;
 	}
 
-	sys_write32(twcsr0, config->base + REG_TWCSR0);
+	sys_write32(twcsr0, DEVICE_MMIO_GET(dev) + REG_TWCSR0);
 	ret = 0;
 
 out:
@@ -207,6 +207,8 @@ out:
 
 static int wdt_xilinx_axi_init(const struct device *dev)
 {
+	DEVICE_MMIO_MAP(dev, K_MEM_CACHE_NONE);
+
 	if (IS_ENABLED(CONFIG_WDT_XILINX_AXI_HWINFO_API)) {
 		if (first_wdt_dev) {
 			LOG_WRN("Multiple WDT instances, only first will implement HWINFO");
@@ -226,9 +228,7 @@ int z_impl_hwinfo_get_reset_cause(uint32_t *cause)
 		return -ENOSYS;
 	}
 
-	const struct xilinx_wdt_axi_config *config = first_wdt_dev->config;
-
-	if ((sys_read32(config->base + REG_TWCSR0) & CSR0_WRS) != 0) {
+	if ((sys_read32(DEVICE_MMIO_GET(first_wdt_dev) + REG_TWCSR0) & CSR0_WRS) != 0) {
 		*cause = RESET_WATCHDOG;
 	} else {
 		*cause = 0;
@@ -243,15 +243,14 @@ int z_impl_hwinfo_clear_reset_cause(void)
 		return -ENOSYS;
 	}
 
-	const struct xilinx_wdt_axi_config *config = first_wdt_dev->config;
 	struct xilinx_wdt_axi_data *data = first_wdt_dev->data;
 
 	k_spinlock_key_t key = k_spin_lock(&data->lock);
-	uint32_t twcsr0 = sys_read32(config->base + REG_TWCSR0);
+	uint32_t twcsr0 = sys_read32(DEVICE_MMIO_GET(first_wdt_dev) + REG_TWCSR0);
 
 	if ((twcsr0 & CSR0_WRS) != 0) {
 		twcsr0 |= CSR0_WRS;
-		sys_write32(twcsr0, config->base + REG_TWCSR0);
+		sys_write32(twcsr0, DEVICE_MMIO_GET(first_wdt_dev) + REG_TWCSR0);
 	}
 
 	k_spin_unlock(&data->lock, key);
@@ -282,7 +281,7 @@ static DEVICE_API(wdt, wdt_xilinx_api) = {
 	static struct xilinx_wdt_axi_data wdt_xilinx_axi_##inst##_dev_data;                        \
                                                                                                    \
 	static const struct xilinx_wdt_axi_config wdt_xilinx_axi_##inst##_cfg = {                  \
-		.base = DT_INST_REG_ADDR(inst),                                                    \
+		DEVICE_MMIO_ROM_INIT(DT_DRV_INST(inst)),                                           \
 		.clock_rate = DT_INST_PROP_BY_PHANDLE(inst, clocks, clock_frequency),              \
 		.timer_width_max = DT_INST_PROP(inst, xlnx_wdt_interval),                          \
 		.enable_once = DT_INST_PROP(inst, xlnx_wdt_enable_once),                           \
