@@ -382,6 +382,7 @@ config BT_DRV_RX_STACK_SIZE
 	default HCI_NXP_RX_STACK_SIZE if HCI_NXP_RX_THREAD
 	default 1024 if BT_SF32LB
 	default 1024 if BT_BFLB
+	default 1024 if BT_SILABS_EFR32
 	default 512
 	help
 	  Stack size for the HCI driver's RX thread.
