@@ -11,7 +11,7 @@ Key Features:
 - USB OTG or full-speed device
 - 1 user LEDs
 - 1 boot and reset push-buttons
-- 15 MHz and 32.768 kHz crystal oscillators
+- 25 MHz and 32.768 kHz crystal oscillators
 
 Board connectors:
 
@@ -77,7 +77,8 @@ System Clock
 
 FK723M1-ZGT6 System Clock could be driven by an internal or external
 oscillator, as well as the main PLL clock. By default, the System clock is
-driven by the PLL clock at 550MHz, driven by an 15MHz high-speed external clock.
+driven by the PLL clock at 520MHz, driven by an 25MHz high-speed external clock.
+For higher System clock frequencies, consult section 2.4 of RM0468.
 
 Serial Port
 -----------
