@@ -454,9 +454,9 @@ static DEVICE_API(i2c, bcm2711_i2c_driver_api) = {
 		 .sda = GPIO_DT_SPEC_INST_GET_OR(n, sda_gpios, {0}),)) };
 
 #define BCM2711_I2C_INIT(n)                                                                        \
-	DEVICE_DT_INST_DEFINE(n, &bcm2711_i2c_init, NULL, &bcm2711_i2c_data_##n,                   \
-			      &bcm2711_i2c_config_##n, POST_KERNEL, CONFIG_I2C_INIT_PRIORITY,      \
-			      &bcm2711_i2c_driver_api);
+	I2C_DEVICE_DT_INST_DEFINE(n, bcm2711_i2c_init, NULL, &bcm2711_i2c_data_##n,                \
+				  &bcm2711_i2c_config_##n, POST_KERNEL, CONFIG_I2C_INIT_PRIORITY,  \
+				  &bcm2711_i2c_driver_api);
 
 #define BCM2711_I2C_INSTANTIATE(inst)                                                              \
 	BCM2711_I2C_PINCTRL_DEFINE(inst);                                                          \
