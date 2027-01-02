@@ -4,14 +4,14 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-/* connect the PB15 to PC03 */
+/* connect the PB15 to PB14 */
 
 #include <zephyr/dt-bindings/gpio/gpio.h>
 
 / {
 	zephyr,user {
 		pwms = <&tc5 1 PWM_MSEC(1) 0>;
-		gpios = <&portc 3 GPIO_ACTIVE_HIGH>;
+		gpios = <&portb 14 GPIO_ACTIVE_HIGH>;
 	};
 };
 
