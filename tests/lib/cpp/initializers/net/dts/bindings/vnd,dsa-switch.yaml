@@ -1,0 +1,8 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: Switch for the DSA initializer test
+
+compatible: "vnd,dsa-switch"
+
+include: [dsa.yaml, base.yaml]

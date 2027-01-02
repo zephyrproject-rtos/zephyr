@@ -62,8 +62,8 @@ extern "C" {
 	struct dsa_switch_context dsa_switch_context_##n = {                                       \
 		.dapi = _dapi,                                                                     \
 		.prv_data = data,                                                                  \
-		.init_ports = 0,                                                                   \
 		.num_ports = DT_INST_CHILD_NUM_STATUS_OKAY(n),                                     \
+		.init_ports = 0,                                                                   \
 	};                                                                                         \
 	DT_INST_FOREACH_CHILD_STATUS_OKAY_VARGS(n, fn, n);
 

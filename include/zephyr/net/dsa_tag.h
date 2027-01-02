@@ -83,6 +83,10 @@ void dsa_tag_setup(const struct device *dev_cpu);
 
 /** @endcond */
 
+#ifdef __cplusplus
+}
+#endif
+
 /**
  * @}
  */
