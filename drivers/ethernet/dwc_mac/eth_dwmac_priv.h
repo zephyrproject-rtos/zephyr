@@ -125,6 +125,9 @@ struct dwmac_config {
 #if defined(CONFIG_PTP_CLOCK_DWC_MAC)
 	const struct device *ptp_clock;
 	const clock_control_subsys_t ptp_clk;
+#ifdef CONFIG_PTP_CLOCK_DWC_MAC_OUTPUT
+	bool pps_has_mcgren;
+#endif
 #endif
 #if defined(CONFIG_NET_STATISTICS_ETHERNET_VENDOR)
 	/* MMC counter registers, one per entry of mmc_vendor */

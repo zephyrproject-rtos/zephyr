@@ -8,6 +8,7 @@ common:
   depends_on: ptp_clock
 tests:
   drivers.ethernet.stm32_ptp_output:
+    extra_args: EXTRA_CONF_FILE=hal.conf
     platform_allow:
       - nucleo_h563zi
       - stm32h5f5j_dk
@@ -18,10 +19,41 @@ tests:
     platform_allow: nucleo_h563zi
     integration_platforms:
       - nucleo_h563zi
-    extra_args: EXPECT_FIXED_PPS=ON
+    extra_args:
+      - EXTRA_CONF_FILE=hal.conf
+      - EXPECT_FIXED_PPS=ON
     extra_configs:
       - CONFIG_ETH_STM32_HAL_PTP_CLOCK_SRC_HZ=200000000
   drivers.ethernet.stm32_ptp_output.no_rearm_window:
     <<: *fixed_pps
     extra_configs:
       - CONFIG_SYS_CLOCK_TICKS_PER_SEC=10
+  drivers.ethernet.stm32_ptp_output.dwmac:
+    platform_allow:
+      - nucleo_h563zi
+      - stm32h5f5j_dk
+    integration_platforms:
+      - nucleo_h563zi
+      - stm32h5f5j_dk
+    extra_configs:
+      - CONFIG_ETH_STM32_HAL=n
+      - CONFIG_PTP_CLOCK_DWC_MAC_OUTPUT=y
+  drivers.ethernet.stm32_ptp_output.dwmac.no_rearm_window:
+    platform_allow: nucleo_h563zi
+    integration_platforms:
+      - nucleo_h563zi
+    extra_args: EXPECT_FIXED_PPS=ON
+    extra_configs:
+      - CONFIG_ETH_STM32_HAL=n
+      - CONFIG_PTP_CLOCK_DWC_MAC_OUTPUT=y
+      - CONFIG_SYS_CLOCK_TICKS_PER_SEC=5
+  drivers.ethernet.stm32_ptp_output.dwmac.fixed:
+    platform_allow:
+      - nucleo_h563zi
+      - nucleo_h743zi
+    integration_platforms:
+      - nucleo_h563zi
+      - nucleo_h743zi
+    extra_args: EXPECT_FIXED_PPS=ON
+    extra_configs:
+      - CONFIG_ETH_STM32_HAL=n

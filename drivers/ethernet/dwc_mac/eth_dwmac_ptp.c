@@ -22,6 +22,9 @@
 #endif
 
 #include "eth_dwmac_priv.h"
+#ifdef CONFIG_PTP_CLOCK_DWC_MAC_OUTPUT
+#include "eth_dwmac_flexpps.h"
+#endif
 
 LOG_MODULE_REGISTER(dwmac_ptp_clock, CONFIG_ETHERNET_LOG_LEVEL);
 
@@ -35,8 +38,19 @@ struct dwmac_ptp_config {
 };
 
 struct dwmac_ptp_data {
+#ifdef CONFIG_PTP_CLOCK_DWC_MAC_OUTPUT
+	struct dwmac_flexpps output;
+#endif
 	uint32_t default_addend;
 };
+
+#ifdef CONFIG_PTP_CLOCK_DWC_MAC_OUTPUT
+#define DWMAC_PTP_REARM_MIN_RATE_PCT 90
+#define DWMAC_PTP_REARM_MAX_RATE_PCT 110
+
+BUILD_ASSERT(offsetof(struct dwmac_ptp_data, output) == 0,
+	     "The shared FlexPPS provider accesses the output state via dev->data");
+#endif
 
 static void dwmac_ptp_wait_for_clear(mm_reg_t base, uint32_t reg, uint32_t mask)
 {
@@ -148,6 +162,17 @@ static int dwmac_ptp_adjust_rate(const struct device *dev, int64_t scaled_ppm)
 	mm_reg_t base = DEVICE_MMIO_GET(eth_dev);
 	uint32_t addend_val;
 
+#if defined(CONFIG_PTP_CLOCK_DWC_MAC_OUTPUT) && defined(CONFIG_ETH_DWMAC_FLEXPPS_REARM)
+	/* An idle rate carries into start. Enforce the guard's bounds from publication. */
+	const int64_t scaled_ppm_per_pct = 10000 * PTP_CLOCK_SCALED_PPM_ONE;
+
+	if (data->output.output_channel_count != 0U &&
+	    (scaled_ppm < (DWMAC_PTP_REARM_MIN_RATE_PCT - 100) * scaled_ppm_per_pct ||
+	     scaled_ppm > (DWMAC_PTP_REARM_MAX_RATE_PCT - 100) * scaled_ppm_per_pct)) {
+		return -EINVAL;
+	}
+#endif
+
 	if (ptp_clock_adjust_by_scaled_ppm(data->default_addend, scaled_ppm, &addend_val) != 0) {
 		return -EINVAL;
 	}
@@ -175,8 +200,6 @@ static int dwmac_ptp_init(const struct device *dev)
 	mm_reg_t base = DEVICE_MMIO_GET(eth_dev);
 	uint32_t ptp_clk_rate;
 	uint32_t ss_incr;
-	uint32_t addend_val;
-	uint64_t temp;
 	int ret;
 
 #if DWMAC_PTP_PINCTRL_ENABLED
@@ -189,7 +212,7 @@ static int dwmac_ptp_init(const struct device *dev)
 #endif /* DWMAC_PTP_PINCTRL_ENABLED */
 
 	ret = clock_control_get_rate(eth_cfg->clock, eth_cfg->ptp_clk, &ptp_clk_rate);
-	if (ret < 0) {
+	if (ret < 0 || ptp_clk_rate == 0U) {
 		return -EIO;
 	}
 
@@ -204,21 +227,33 @@ static int dwmac_ptp_init(const struct device *dev)
 		return -EINVAL;
 	}
 
+#ifdef CONFIG_PTP_CLOCK_DWC_MAC_OUTPUT
+	struct dwmac_priv *p = eth_dev->data;
+	const struct dwmac_flexpps_config output = {
+		.base = base,
+		.phc_lock = &p->spinlock,
+		.feature2 = p->feature2,
+		.reference_hz = ptp_clk_rate,
+		.resolution_ns = dwmac_flexpps_increment(ss_incr),
+		.min_rate_pct = DWMAC_PTP_REARM_MIN_RATE_PCT,
+		.max_rate_pct = DWMAC_PTP_REARM_MAX_RATE_PCT,
+		.has_mcgren = eth_cfg->pps_has_mcgren,
+	};
+	bool flexpps_prepared = dwmac_flexpps_prepare(dev, &output);
+
+	if (flexpps_prepared) {
+		ss_incr = output.resolution_ns;
+	}
+#endif
+
 	sys_write32(ss_incr << DWMAC_PTP_SSINC_SHIFT, base + DWMAC_PTP_SSINC_REG);
 
 	sys_write32(sys_read32(base + DWMAC_PTP_CTRL_REG) | DWMAC_PTP_CTRL_ENABLE,
 		    base + DWMAC_PTP_CTRL_REG);
 
-	/* accumulator overflows per second, then the addend producing that rate */
-	temp = DWMAC_PTP_SUBSEC_PER_SEC / ss_incr;
-
-	temp = (uint64_t)(temp << 32);
-
-	addend_val = temp / ptp_clk_rate;
-
-	data->default_addend = addend_val;
-
-	sys_write32(addend_val, base + DWMAC_PTP_ADDEND_REG);
+	data->default_addend =
+		dwmac_ptp_nominal_addend(DWMAC_PTP_SUBSEC_PER_SEC, ss_incr, ptp_clk_rate);
+	sys_write32(data->default_addend, base + DWMAC_PTP_ADDEND_REG);
 	sys_write32(sys_read32(base + DWMAC_PTP_CTRL_REG) | DWMAC_PTP_CTRL_ADDEND_UPDATE,
 		    base + DWMAC_PTP_CTRL_REG);
 	dwmac_ptp_wait_for_clear(base, DWMAC_PTP_CTRL_REG, DWMAC_PTP_CTRL_ADDEND_UPDATE);
@@ -268,6 +303,14 @@ static int dwmac_ptp_init(const struct device *dev)
 
 	sys_write32(ctrl, base + DWMAC_PTP_CTRL_REG);
 
+#ifdef CONFIG_PTP_CLOCK_DWC_MAC_OUTPUT
+	if (flexpps_prepared) {
+		/* Even on timeout, never overwrite a pending command with a fixed selector. */
+		dwmac_flexpps_init(dev);
+		return 0;
+	}
+#endif
+
 	/*
 	 * From DWC ether_1000 v3.70 on, and in the QoS core, PPSCTRL selects
 	 * bit (30 - PPSCTRL) of the sub-second field as the PPS output. In
@@ -291,6 +334,9 @@ static DEVICE_API(ptp_clock, dwmac_ptp_api) = {
 	.get = dwmac_ptp_get,
 	.adjust = dwmac_ptp_adjust,
 	.adjust_rate = dwmac_ptp_adjust_rate,
+#ifdef CONFIG_PTP_CLOCK_DWC_MAC_OUTPUT
+	.output = &dwmac_flexpps_provider,
+#endif
 };
 
 const struct device *dwmac_get_ptp_clock(const struct device *dev, struct net_if *iface __unused)

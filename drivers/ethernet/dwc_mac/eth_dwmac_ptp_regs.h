@@ -34,6 +34,15 @@
 #define DWMAC_PTP_PPSCR_MCGREN0     BIT(7)
 #define DWMAC_PTP_PPSTTNR_TRGTBUSY0 BIT(31)
 
+/* Each accumulator overflow advances the PHC by one sub-second increment. */
+static inline uint32_t dwmac_ptp_nominal_addend(uint32_t subsec_per_sec, uint32_t ss_incr,
+						uint32_t reference_hz)
+{
+	uint64_t ticks_per_sec = subsec_per_sec / ss_incr;
+
+	return (ticks_per_sec << 32) / reference_hz;
+}
+
 /* The caller excludes PHC updates; the counter itself can still roll over. */
 static inline void dwmac_ptp_read_digital_locked(mm_reg_t base, struct net_ptp_time *tm)
 {

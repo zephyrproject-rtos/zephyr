@@ -350,9 +350,17 @@ int dwmac_platform_init(const struct device *dev)
 
 #define ETH_STM32_PCLKEN_SUBSYS(n, idx) ((clock_control_subsys_t)(eth##n##_pclken + (idx)))
 
+/* Some STM32 headers use TIMESEL's position in the MCGREN0 mask. */
+#if defined(CONFIG_PTP_CLOCK_DWC_MAC_OUTPUT) && defined(ETH_MACPPSCR_MCGREN0_Pos)
+#define ETH_STM32_DWMAC_PPS_CONFIG .pps_has_mcgren = true,
+#else
+#define ETH_STM32_DWMAC_PPS_CONFIG
+#endif
+
 #define ETH_STM32_DWMAC_PTP_CONFIG(n)                                                              \
 	.ptp_clock = DEVICE_DT_GET_OR_NULL(DT_INST_CHILD(n, ptp_clock)),                           \
-	.ptp_clk = ETH_STM32_PCLKEN_SUBSYS(n, ETH_STM32_PTP_CLK_IDX(n)),
+	.ptp_clk = ETH_STM32_PCLKEN_SUBSYS(n, ETH_STM32_PTP_CLK_IDX(n)),                           \
+	ETH_STM32_DWMAC_PPS_CONFIG
 
 #define ETH_STM32_DWMAC_CONFIG(n)                                                                  \
 	{                                                                                          \
