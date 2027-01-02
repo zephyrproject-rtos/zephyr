@@ -216,6 +216,10 @@ static int unicast_client_send_start(struct bt_bap_ep *ep)
 }
 
 static bool unicast_client_ep_idle_state(struct bt_bap_ep *ep);
+static void unicast_client_ep_notify_app(struct bt_bap_stream *stream, bool state_changed,
+					 enum bt_bap_ep_state new_state,
+					 enum bt_bap_ep_state old_state, enum bt_audio_dir dir,
+					 uint8_t reason);
 
 static struct bt_bap_stream *audio_stream_by_ep_id(const struct bt_conn *conn, uint8_t id)
 {
@@ -419,12 +423,19 @@ static void unicast_client_ep_iso_disconnected(struct bt_bap_ep *ep, uint8_t rea
 		stream_ops->disconnected(stream, reason);
 	}
 
-	/* If we were in the idle state when we started the ISO disconnection
-	 * then we need to call unicast_client_ep_idle_state again when
-	 * the ISO has finalized the disconnection
+	/* If unicast_client_ep_idle_state() started or waited for the CIS
+	 * disconnection when the endpoint entered the Idle state, it neither
+	 * reset the stream nor notified the upper layer. Now that the CIS is
+	 * disconnected, call it again to reset the stream, and then notify the
+	 * upper layer that the stream is released.
 	 */
 	if (ep->state == BT_BAP_EP_STATE_IDLE) {
-		(void)unicast_client_ep_idle_state(ep);
+		const bool stream_reset = unicast_client_ep_idle_state(ep);
+
+		if (stream_reset) {
+			unicast_client_ep_notify_app(stream, true, BT_BAP_EP_STATE_IDLE,
+						     BT_BAP_EP_STATE_IDLE, ep->dir, reason);
+		}
 	}
 }
 
