@@ -111,7 +111,7 @@ static size_t copy_to_pending_readers(struct k_pipe *pipe, bool *need_resched,
 	 * thread timeout/cancellation event.
 	 */
 	do {
-		LOCK_SCHED_SPINLOCK {
+		LOCK_SCHED_SPINLOCK_NESTED {
 			reader = _priq_wait_best(&pipe->data.waitq);
 			if (reader == NULL) {
 				K_SPINLOCK_BREAK;

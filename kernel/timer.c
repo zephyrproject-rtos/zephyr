@@ -180,7 +180,7 @@ void z_timer_expiration_handler(struct _timeout *t)
 		return;
 	}
 
-	LOCK_SCHED_SPINLOCK {
+	LOCK_SCHED_SPINLOCK_NESTED {
 		thread = z_waitq_head_locked(&timer->wait_q);
 
 		if (thread != NULL) {

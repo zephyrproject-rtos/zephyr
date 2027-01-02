@@ -297,7 +297,7 @@ void k_p4wq_submit(struct k_p4wq *queue, struct k_p4wq_work *item)
 	 */
 	struct k_thread *th = NULL;
 
-	LOCK_SCHED_SPINLOCK {
+	LOCK_SCHED_SPINLOCK_NESTED {
 		th = z_unpend_first_thread_locked(&queue->waitq);
 		if (th != NULL) {
 			set_prio(th, item);
