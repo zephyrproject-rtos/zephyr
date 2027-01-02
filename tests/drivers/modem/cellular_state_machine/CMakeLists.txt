@@ -17,9 +17,13 @@ target_include_directories(app PRIVATE
 )
 
 # On-demand connect rejects modems with a network script, so it runs on its own devicetree
-if(CONFIG_MODEM_CELLULAR_ON_DEMAND_CONNECT)
+if(CONFIG_MODEM_CELLULAR_ON_DEMAND_CONNECT AND CONFIG_MODEM_CELLULAR_HANGUP_KEEP_SESSION)
   target_sources(app PRIVATE
     src/on_demand.c
+  )
+elseif(CONFIG_MODEM_CELLULAR_ON_DEMAND_CONNECT)
+  target_sources(app PRIVATE
+    src/end_session.c
   )
 else()
   target_sources(app PRIVATE

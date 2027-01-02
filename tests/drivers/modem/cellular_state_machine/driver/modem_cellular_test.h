@@ -25,6 +25,10 @@ extern "C" {
 #define MODEM_CELLULAR_TEST_MULTI_INIT_2_CMD "AT+ZEPHYRTEST=MULTI_INIT_2"
 #define MODEM_CELLULAR_TEST_MULTI_INIT_3_CMD "AT+ZEPHYRTEST=MULTI_INIT_3"
 
+/* Sent by instances with the vendor-session-scripts property */
+#define MODEM_CELLULAR_TEST_DETACH_CMD "AT+ZEPHYRTEST=DETACH"
+#define MODEM_CELLULAR_TEST_ATTACH_CMD "AT+ZEPHYRTEST=ATTACH"
+
 /*
  * Optional serving cell report in answer to MODEM_CELLULAR_TEST_PERIODIC_CMD, all fields decimal:
  * +ZEPHYRTESTSC: <mcc>,<mnc>,<gci>,<tac>,<earfcn>,<band>,<phys_cell_id>,<rsrp>,<rsrq>

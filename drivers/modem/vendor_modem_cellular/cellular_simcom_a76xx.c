@@ -10,6 +10,9 @@
 
 MODEM_CELLULAR_COMMON_CHAT_MATCHES();
 
+/* Detach and attach verified on an A7663E: the network ends the PDN connection on AT+CGATT=0 */
+MODEM_CELLULAR_COMMON_PACKET_DOMAIN_CHAT_SCRIPTS();
+
 MODEM_CHAT_MATCHES_DEFINE(simcom_a76xx_unsol, MODEM_CELLULAR_COMMON_UNSOL_MATCHES);
 
 MODEM_CHAT_SCRIPT_CMDS_DEFINE(
@@ -69,6 +72,8 @@ static const struct modem_cellular_vendor_config_common simcom_a76xx_vendor = {
 		.dial = &simcom_a76xx_dial_chat_script,
 		.periodic = &simcom_a76xx_periodic_chat_script,
 		.shutdown = &simcom_a76xx_shutdown_chat_script,
+		.detach = &cgatt_detach_chat_script,
+		.attach = &cgatt_attach_chat_script,
 	},
 	.unsol_matches = {
 		.matches = simcom_a76xx_unsol,
