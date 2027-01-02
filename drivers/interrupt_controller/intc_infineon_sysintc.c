@@ -1,4 +1,6 @@
 /*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Infineon Technologies AG,
+ * SPDX-FileCopyrightText: or an affiliate of Infineon Technologies AG. All rights reserved.
  * SPDX-FileCopyrightText: Copyright (c) 2026 Linumiz
  *
  * SPDX-License-Identifier: Apache-2.0
@@ -10,22 +12,135 @@
 #include <zephyr/irq.h>
 #include <zephyr/irq_multilevel.h>
 #include <zephyr/sw_isr_table.h>
-#include <cy_device.h>
-#include <cy_sysint.h>
 
 #include "sw_isr_common.h"
 
 #define DT_DRV_COMPAT infineon_sysintc
 
+#define IFX_CPUSS_BASE DT_INST_REG_ADDR(0)
+
+/* Block offsets from CPUSS base */
+#define IFX_CPUSS_IDENTITY_OFFSET             0x0000U
+#define IFX_CPUSS_CM7_0_INT_STATUS_OFFSET     0x0100U
+#define IFX_CPUSS_CM7_1_INT_STATUS_OFFSET     0x0500U
+#define IFX_CPUSS_CM0P_INT_STATUS_OFFSET      0x1100U
+#define IFX_CPUSS_CM0P_SYSTEM_INT_CTL_OFFSET  0x8000U
+#define IFX_CPUSS_CM7_0_SYSTEM_INT_CTL_OFFSET 0xA000U
+#define IFX_CPUSS_CM7_1_SYSTEM_INT_CTL_OFFSET 0xC000U
+
+/* Absolute addresses */
+#define IFX_CPUSS_IDENTITY         ((mm_reg_t)(IFX_CPUSS_BASE + IFX_CPUSS_IDENTITY_OFFSET))
+#define IFX_CPUSS_CM7_0_INT_STATUS ((mm_reg_t)(IFX_CPUSS_BASE + IFX_CPUSS_CM7_0_INT_STATUS_OFFSET))
+#define IFX_CPUSS_CM7_1_INT_STATUS ((mm_reg_t)(IFX_CPUSS_BASE + IFX_CPUSS_CM7_1_INT_STATUS_OFFSET))
+#define IFX_CPUSS_CM0P_INT_STATUS  ((mm_reg_t)(IFX_CPUSS_BASE + IFX_CPUSS_CM0P_INT_STATUS_OFFSET))
+#define IFX_CPUSS_CM0P_SYSTEM_INT_CTL_BASE                                                         \
+	((mm_reg_t)(IFX_CPUSS_BASE + IFX_CPUSS_CM0P_SYSTEM_INT_CTL_OFFSET))
+#define IFX_CPUSS_CM7_0_SYSTEM_INT_CTL_BASE                                                        \
+	((mm_reg_t)(IFX_CPUSS_BASE + IFX_CPUSS_CM7_0_SYSTEM_INT_CTL_OFFSET))
+#define IFX_CPUSS_CM7_1_SYSTEM_INT_CTL_BASE                                                        \
+	((mm_reg_t)(IFX_CPUSS_BASE + IFX_CPUSS_CM7_1_SYSTEM_INT_CTL_OFFSET))
+
+/* INTx_STATUS fields */
+#define IFX_SYSINT_STATUS_LINE_MSK  0x7U
+#define IFX_SYSINT_STATUS_IDX_Pos   0U
+#define IFX_SYSINT_STATUS_IDX_Msk   0x000003FFU
+#define IFX_SYSINT_STATUS_VALID_Pos 31U
+#define IFX_SYSINT_STATUS_VALID_Msk BIT(IFX_SYSINT_STATUS_VALID_Pos)
+
+/* SYSTEM_INT_CTL fields */
+#define IFX_SYSINT_CTL_CPU_INT_IDX_Pos   0U
+#define IFX_SYSINT_CTL_CPU_INT_IDX_Msk   0x0000000FU
+#define IFX_SYSINT_CTL_CPU_INT_VALID_Pos 31U
+#define IFX_SYSINT_CTL_CPU_INT_VALID_Msk BIT(IFX_SYSINT_CTL_CPU_INT_VALID_Pos)
+#define IFX_SYSINT_MAX                   CONFIG_MAX_IRQ_PER_AGGREGATOR
+#define IFX_CPUSS_IDENTITY_MS_Pos        8U
+#define IFX_CPUSS_IDENTITY_MS_Msk        GENMASK(11, 8)
+
+/* Master IDs */
+#define IFX_MS_ID_CM0P  0U
+#define IFX_MS_ID_CM7_0 14U
+#define IFX_MS_ID_CM7_1 13U
+
+static inline uint32_t ifx_cpuss_master_id(void)
+{
+	return (sys_read32(IFX_CPUSS_IDENTITY) & IFX_CPUSS_IDENTITY_MS_Msk) >>
+	       IFX_CPUSS_IDENTITY_MS_Pos;
+}
+
+static inline mm_reg_t ifx_sysint_ctl_base(void)
+{
+	switch (ifx_cpuss_master_id()) {
+	case IFX_MS_ID_CM0P:
+		return IFX_CPUSS_CM0P_SYSTEM_INT_CTL_BASE;
+	case IFX_MS_ID_CM7_0:
+		return IFX_CPUSS_CM7_0_SYSTEM_INT_CTL_BASE;
+	case IFX_MS_ID_CM7_1:
+		return IFX_CPUSS_CM7_1_SYSTEM_INT_CTL_BASE;
+	default:
+		__ASSERT(false, "unknown CPUSS master id");
+	}
+}
+
+static inline mm_reg_t ifx_int_status_base(void)
+{
+	switch (ifx_cpuss_master_id()) {
+	case IFX_MS_ID_CM0P:
+		return IFX_CPUSS_CM0P_INT_STATUS;
+	case IFX_MS_ID_CM7_0:
+		return IFX_CPUSS_CM7_0_INT_STATUS;
+	case IFX_MS_ID_CM7_1:
+		return IFX_CPUSS_CM7_1_INT_STATUS;
+	default:
+		__ASSERT(false, "unknown CPUSS master id");
+	}
+}
+
+static inline uint32_t ifx_sysint_get_active(uint32_t nvic_line)
+{
+	uint32_t line = nvic_line & IFX_SYSINT_STATUS_LINE_MSK;
+	uint32_t status = sys_read32(ifx_int_status_base() + line * sizeof(uint32_t));
+
+	if ((status & IFX_SYSINT_STATUS_VALID_Msk) == 0U) {
+		return -ENODEV;
+	}
+
+	return status & IFX_SYSINT_STATUS_IDX_Msk;
+}
+
+static inline void ifx_sysint_set_source(uint32_t nvic_line, uint32_t sys_int)
+{
+	/* Each aggregator's ISR table slice holds MAX_IRQ_PER_AGGREGATOR entries */
+	__ASSERT_NO_MSG(sys_int < IFX_SYSINT_MAX);
+	__ASSERT_NO_MSG(nvic_line <= IFX_SYSINT_CTL_CPU_INT_IDX_Msk);
+
+	uint32_t val =
+		((nvic_line << IFX_SYSINT_CTL_CPU_INT_IDX_Pos) & IFX_SYSINT_CTL_CPU_INT_IDX_Msk) |
+		IFX_SYSINT_CTL_CPU_INT_VALID_Msk;
+
+	sys_write32(val, ifx_sysint_ctl_base() + sys_int * sizeof(uint32_t));
+}
+
+static inline void ifx_sysint_disable(uint32_t sys_int)
+{
+	sys_clear_bits(ifx_sysint_ctl_base() + sys_int * sizeof(uint32_t),
+		       IFX_SYSINT_CTL_CPU_INT_VALID_Msk);
+}
+
+static inline bool ifx_sysint_is_enabled(uint32_t sys_int)
+{
+	return (sys_read32(ifx_sysint_ctl_base() + sys_int * sizeof(uint32_t)) &
+		IFX_SYSINT_CTL_CPU_INT_VALID_Msk) != 0U;
+}
+
 static void sysintc_mux_isr(void)
 {
-	cy_en_intr_t sys_int;
+	uint32_t sys_int;
 	unsigned int zephyr_irq;
 	uint32_t table_idx;
 	uint32_t active_cpu_int = __get_IPSR() - 16;
 
-	sys_int = Cy_SysInt_GetInterruptActive((IRQn_Type)active_cpu_int);
-	if (sys_int == CY_CPUSS_NOT_CONNECTED_IRQN) {
+	sys_int = ifx_sysint_get_active(active_cpu_int);
+	if (sys_int < 0) {
 		return;
 	}
 
@@ -57,7 +172,7 @@ void z_soc_irq_enable(unsigned int irq)
 	parent = irq_parent_level_2(irq);
 	sys_int = irq_from_level_2(irq);
 
-	Cy_SysInt_SetInterruptSource(parent, sys_int);
+	ifx_sysint_set_source(parent, sys_int);
 	arm_irq_enable(parent);
 }
 
@@ -68,7 +183,7 @@ void z_soc_irq_disable(unsigned int irq)
 		return;
 	}
 
-	Cy_SysInt_DisableSystemInt(irq_from_level_2(irq));
+	ifx_sysint_disable(irq_from_level_2(irq));
 }
 
 int z_soc_irq_is_enabled(unsigned int irq)
@@ -81,18 +196,7 @@ int z_soc_irq_is_enabled(unsigned int irq)
 
 	sys_int = irq_from_level_2(irq);
 
-#if defined(CONFIG_CPU_CORTEX_M0PLUS)
-	return (CPUSS_CM0_SYSTEM_INT_CTL[sys_int] &
-		CPUSS_CM0_SYSTEM_INT_CTL_CPU_INT_VALID_Msk) != 0;
-#else
-	if (CY_IS_CM7_CORE_0 != 0) {
-		return (CPUSS_CM7_0_SYSTEM_INT_CTL[sys_int] &
-			CPUSS_CM7_0_SYSTEM_INT_CTL_CPU_INT_VALID_Msk) != 0;
-	} else {
-		return (CPUSS_CM7_1_SYSTEM_INT_CTL[sys_int] &
-			CPUSS_CM7_1_SYSTEM_INT_CTL_CPU_INT_VALID_Msk) != 0;
-	}
-#endif
+	return ifx_sysint_is_enabled(sys_int);
 }
 
 void z_soc_irq_priority_set(unsigned int irq, unsigned int prio, unsigned int flags)
