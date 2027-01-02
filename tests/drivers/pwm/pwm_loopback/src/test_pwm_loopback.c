@@ -7,6 +7,7 @@
 #include <zephyr/kernel.h>
 #include <zephyr/drivers/pwm.h>
 #include <zephyr/ztest.h>
+#include <string.h>
 
 #include "test_pwm_loopback.h"
 
@@ -157,6 +158,182 @@ ZTEST_USER(pwm_loopback, test_pulse_and_period_capture)
 		     TEST_PWM_UNIT_USEC,
 		     PWM_CAPTURE_TYPE_BOTH | PWM_POLARITY_NORMAL);
 }
+
+#if defined(CONFIG_PWM_CAPTURE_WITH_DMA)
+#define CAPTURE_MULTIPLE_COUNT 32U
+#define CAPTURE_MULTIPLE_SAMPLES_PER_HALF (CAPTURE_MULTIPLE_COUNT / 2U)
+
+static uint32_t capture_multiple_period_buffer[CAPTURE_MULTIPLE_COUNT] __aligned(32);
+static uint32_t capture_multiple_pulse_buffer[CAPTURE_MULTIPLE_COUNT] __aligned(32);
+
+struct pwm_capture_multiple_test_result {
+	uint32_t periods[2][CAPTURE_MULTIPLE_SAMPLES_PER_HALF];
+	uint32_t pulses[2][CAPTURE_MULTIPLE_SAMPLES_PER_HALF];
+	size_t halves_copied;
+	pwm_flags_t flags;
+	int status;
+	struct k_sem done;
+};
+
+static struct pwm_capture_multiple_test_result capture_multiple_result;
+
+static void capture_multiple_callback(const struct device *dev, uint32_t channel,
+				   const uint32_t *period_cycles, const uint32_t *pulse_cycles,
+				   size_t count, int status, void *user_data)
+{
+	struct pwm_capture_multiple_test_result *result = user_data;
+	size_t offset = result->halves_copied * CAPTURE_MULTIPLE_SAMPLES_PER_HALF;
+
+	ARG_UNUSED(dev);
+	ARG_UNUSED(channel);
+
+	/* Continuous capture can deliver more callbacks after the test has both halves. */
+	if (result->halves_copied >= ARRAY_SIZE(result->periods)) {
+		return;
+	}
+
+	/* Expect the first half of each buffer, then the second. */
+	if (status == 0) {
+		if (count != CAPTURE_MULTIPLE_SAMPLES_PER_HALF) {
+
+			result->status = -EIO;
+			k_sem_give(&result->done);
+			return;
+		} else if (period_cycles != &capture_multiple_period_buffer[offset] ||
+			   pulse_cycles != &capture_multiple_pulse_buffer[offset]) {
+
+			result->status = -EIO;
+			k_sem_give(&result->done);
+			return;
+		}
+	}
+
+	/* Copy only the requested measurements before DMA reuses this half. */
+	if ((result->flags & PWM_CAPTURE_TYPE_PERIOD) != 0U) {
+		memcpy(result->periods[result->halves_copied], period_cycles,
+		       count * sizeof(*period_cycles));
+	}
+	if ((result->flags & PWM_CAPTURE_TYPE_PULSE) != 0U) {
+		memcpy(result->pulses[result->halves_copied], pulse_cycles,
+		       count * sizeof(*pulse_cycles));
+	}
+
+	/* Wake the test once both halves have been copied and are ready to check. */
+	result->halves_copied++;
+	if (result->halves_copied == ARRAY_SIZE(result->periods)) {
+		k_sem_give(&result->done);
+	}
+}
+
+static void test_capture_multiple(pwm_flags_t type)
+{
+	struct test_pwm in;
+	struct test_pwm out;
+	struct pwm_capture_multiple config = {
+		.flags = type | PWM_CAPTURE_MODE_CONTINUOUS,
+		.period_buf = capture_multiple_period_buffer,
+		.pulse_buf = capture_multiple_pulse_buffer,
+		.count = CAPTURE_MULTIPLE_COUNT,
+		.callback = capture_multiple_callback,
+		.user_data = &capture_multiple_result,
+	};
+	uint64_t nsec;
+	int err;
+
+	get_test_pwms(&out, &in);
+	config.channel = in.pwm;
+	config.flags |= in.flags;
+
+	TC_PRINT("capture multi samples: type=%s, period=%u ns, pulse=%u ns, buffer=%u samples\n",
+		 type == PWM_CAPTURE_TYPE_PERIOD ? "period" :
+		 type == PWM_CAPTURE_TYPE_PULSE ? "pulse" : "period and pulse",
+		 CONFIG_TEST_PWM_PERIOD_NSEC, CONFIG_TEST_PWM_PULSE_NSEC,
+		 CAPTURE_MULTIPLE_COUNT);
+
+	memset(&capture_multiple_result, 0, sizeof(capture_multiple_result));
+	capture_multiple_result.flags = type;
+	k_sem_init(&capture_multiple_result.done, 0, 1);
+
+	err = pwm_set(out.dev, out.pwm, CONFIG_TEST_PWM_PERIOD_NSEC,
+		      CONFIG_TEST_PWM_PULSE_NSEC, out.flags);
+	zassert_equal(err, 0, "failed to set PWM output (%d)", err);
+
+	err = pwm_configure_capture_multiple(in.dev, &config);
+	zassert_equal(err, 0, "failed to configure capture of multiple samples (%d)", err);
+
+	err = pwm_enable_capture(in.dev, in.pwm);
+	zassert_equal(err, 0, "failed to enable capture of multiple samples (%d)", err);
+
+	err = k_sem_take(&capture_multiple_result.done, K_SECONDS(5));
+	int stop_err = pwm_disable_capture(in.dev, in.pwm);
+
+	TC_PRINT("capture multiple samples: halves copied=%zu, samples per half=%u, status=%d\n",
+		 capture_multiple_result.halves_copied, CAPTURE_MULTIPLE_SAMPLES_PER_HALF,
+		 capture_multiple_result.status);
+	zassert_equal(stop_err, 0, "failed to disable capture (%d)", stop_err);
+	zassert_equal(err, 0, "capture of multiple samples timed out (%d)", err);
+	zassert_equal(capture_multiple_result.status, 0,
+		      "capture callback failed for type 0x%x after %zu buffer halves (%d)",
+		      type, capture_multiple_result.halves_copied, capture_multiple_result.status);
+	zassert_equal(capture_multiple_result.halves_copied, 2U, "expected both buffer halves");
+
+	for (size_t sample = 0; sample < CAPTURE_MULTIPLE_SAMPLES_PER_HALF; sample++) {
+		if ((type & PWM_CAPTURE_TYPE_PERIOD) != 0U) {
+			err = pwm_cycles_to_nsec(in.dev, in.pwm,
+						 capture_multiple_result.periods[1][sample], &nsec);
+			zassert_equal(err, 0, "period conversion failed (%d)", err);
+			zassert_within(nsec, CONFIG_TEST_PWM_PERIOD_NSEC,
+				       CONFIG_TEST_PWM_PERIOD_NSEC / 100U,
+				       "unexpected period in sample %zu", sample);
+		}
+		if ((type & PWM_CAPTURE_TYPE_PULSE) != 0U) {
+			err = pwm_cycles_to_nsec(in.dev, in.pwm,
+						 capture_multiple_result.pulses[1][sample], &nsec);
+			zassert_equal(err, 0, "pulse conversion failed (%d)", err);
+			zassert_within(nsec, CONFIG_TEST_PWM_PULSE_NSEC,
+				       CONFIG_TEST_PWM_PULSE_NSEC / 100U,
+				       "unexpected pulse in sample %zu", sample);
+		}
+	}
+}
+
+ZTEST(pwm_loopback, test_capture_multiple)
+{
+	test_capture_multiple(PWM_CAPTURE_TYPE_PERIOD);
+	test_capture_multiple(PWM_CAPTURE_TYPE_PULSE);
+	test_capture_multiple(PWM_CAPTURE_TYPE_BOTH);
+}
+
+ZTEST(pwm_loopback, test_capture_multiple_invalid_config)
+{
+	struct test_pwm in;
+	struct test_pwm out;
+	struct pwm_capture_multiple config = {
+		.flags = PWM_CAPTURE_TYPE_BOTH | PWM_CAPTURE_MODE_CONTINUOUS,
+		.period_buf = capture_multiple_period_buffer,
+		.pulse_buf = capture_multiple_pulse_buffer,
+		.count = CAPTURE_MULTIPLE_COUNT,
+		.callback = capture_multiple_callback,
+		.user_data = &capture_multiple_result,
+	};
+
+	get_test_pwms(&out, &in);
+	config.channel = in.pwm;
+
+	/* A configuration must be supplied. */
+	zassert_equal(pwm_configure_capture_multiple(in.dev, NULL), -EINVAL);
+
+	/* A callback is required to report captured samples. */
+	config.callback = NULL;
+	zassert_equal(pwm_configure_capture_multiple(in.dev, &config), -EINVAL);
+	config.callback = capture_multiple_callback;
+
+	/* Capturing both period and pulse requires a pulse buffer. */
+	config.pulse_buf = NULL;
+	zassert_equal(pwm_configure_capture_multiple(in.dev, &config), -EINVAL);
+	config.pulse_buf = capture_multiple_pulse_buffer;
+}
+#endif
 
 ZTEST_USER(pwm_loopback, test_period_shrink_while_running)
 {
