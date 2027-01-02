@@ -2144,6 +2144,7 @@ void coap_replies_clear(struct coap_reply *replies, size_t len)
 int coap_resource_notify(struct coap_resource *resource)
 {
 	struct coap_observer *o;
+	struct coap_observer *next;
 
 	if (!resource->notify) {
 		return -ENOENT;
@@ -2155,7 +2156,8 @@ int coap_resource_notify(struct coap_resource *resource)
 
 	coap_observer_increment_age(resource);
 
-	SYS_SLIST_FOR_EACH_CONTAINER(&resource->observers, o, list) {
+	/* The callback may remove the observer it was called for. */
+	SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&resource->observers, o, next, list) {
 		resource->notify(resource, o);
 	}
 

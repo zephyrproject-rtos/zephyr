@@ -330,7 +330,7 @@ static void obs_update(struct k_work *work)
 	ARG_UNUSED(work);
 
 	obs_counter++;
-	(void)coap_resource_notify(&obs_resource);
+	(void)coap_service_notify(&conformance_server, &obs_resource);
 
 	k_work_reschedule(&obs_work, OBS_INTERVAL);
 }
