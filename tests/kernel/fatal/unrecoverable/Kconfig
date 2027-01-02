@@ -17,3 +17,11 @@ config APP_FATAL_SPURIOUS_IRQ
 	help
 	  Call the spurious interrupt handler from a thread instead of raising
 	  a kernel panic.
+
+config APP_FATAL_STACK_CHK_IN_ISR
+	bool "Raise a stack check failure in an interrupt handler"
+	depends on STACK_CANARIES && !APP_FATAL_IN_ISR && !APP_FATAL_SPURIOUS_IRQ
+	help
+	  Trigger a compiler stack canary failure from a timer expiry function,
+	  which runs in interrupt context, instead of a kernel panic from a
+	  thread.

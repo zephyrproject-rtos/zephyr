@@ -46,3 +46,20 @@ tests:
     integration_platforms:
       - qemu_cortex_m3
       - qemu_riscv32
+  kernel.fatal.unrecoverable.isr_stack_chk:
+    # Errors in interrupt context are only identified reliably on Cortex-M.
+    filter: CONFIG_ARCH_HAS_NESTED_EXCEPTION_DETECTION and CONFIG_CPU_CORTEX_M
+    extra_configs:
+      - CONFIG_TEST_RANDOM_GENERATOR=y
+      - CONFIG_APP_FATAL_STACK_CHK_IN_ISR=y
+      - CONFIG_STACK_SENTINEL=y
+      - CONFIG_STACK_CANARIES=y
+    harness_config:
+      type: multi_line
+      ordered: true
+      regex:
+        - "Fault during interrupt handling"
+        - "Handler returns for reason 2"
+        - "Unrecoverable error, halting system"
+    integration_platforms:
+      - qemu_cortex_m3

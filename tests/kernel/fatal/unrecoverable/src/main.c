@@ -8,6 +8,10 @@
 #include <zephyr/sw_isr_table.h>
 #include <zephyr/sys/printk.h>
 
+#ifdef CONFIG_APP_FATAL_STACK_CHK_IN_ISR
+extern FUNC_NORETURN void __stack_chk_fail(void);
+#endif
+
 /* Returns for every error, which leaves the decision to the kernel. */
 void k_sys_fatal_error_handler(unsigned int reason, const struct arch_esf *esf)
 {
@@ -33,11 +37,15 @@ static void fatal_in_thread(void *p1, void *p2, void *p3)
 K_THREAD_DEFINE(fatal_thread, 1024, fatal_in_thread, NULL, NULL, NULL, K_PRIO_PREEMPT(0), 0,
 		SYS_FOREVER_MS);
 
-static void oops_in_isr(struct k_timer *timer)
+static void fatal_in_isr(struct k_timer *timer)
 {
 	ARG_UNUSED(timer);
 
+#ifdef CONFIG_APP_FATAL_STACK_CHK_IN_ISR
+	__stack_chk_fail();
+#else
 	k_oops();
+#endif
 }
 
 /**
@@ -55,10 +63,11 @@ static void oops_in_isr(struct k_timer *timer)
  */
 int main(void)
 {
-	if (IS_ENABLED(CONFIG_APP_FATAL_IN_ISR)) {
+	if (IS_ENABLED(CONFIG_APP_FATAL_IN_ISR) ||
+		IS_ENABLED(CONFIG_APP_FATAL_STACK_CHK_IN_ISR)) {
 		static struct k_timer timer;
 
-		k_timer_init(&timer, oops_in_isr, NULL);
+		k_timer_init(&timer, fatal_in_isr, NULL);
 		k_timer_start(&timer, K_MSEC(1), K_NO_WAIT);
 	} else {
 		k_thread_start(fatal_thread);
