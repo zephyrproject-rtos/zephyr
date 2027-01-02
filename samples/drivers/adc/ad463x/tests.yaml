@@ -1,0 +1,13 @@
+sample:
+  name: AD463x ADC
+  description: >-
+    Read the AD4630-20 through the ADC API and as a block capture from the
+    AXI offload data path
+tests:
+  sample.drivers.adc.ad463x:
+    platform_allow: zedboard
+    integration_platforms:
+      - zedboard
+    tags:
+      - adc
+    build_only: true
