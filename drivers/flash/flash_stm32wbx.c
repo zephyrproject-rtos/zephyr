@@ -421,6 +421,12 @@ int flash_stm32_check_status(const struct device *dev)
 	}
 
 	if (error) {
+		LOG_DBG("Status: 0x%08x, ECCR: 0x%08x", regs->SR, regs->ECCR);
+		/* Clear the errors or otherwise every later operation fails until reset */
+		regs->SR = error & FLASH_FLAG_SR_ERRORS;
+		if ((error & FLASH_FLAG_ECCC) != 0U) {
+			regs->ECCR = (regs->ECCR & FLASH_ECCR_ECCCIE) | FLASH_ECCR_ECCC;
+		}
 		return -EIO;
 	}
 
