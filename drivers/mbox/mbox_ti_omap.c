@@ -67,10 +67,8 @@ static void omap_mailbox_isr(const struct device *dev)
 	const struct omap_mailbox_config *cfg = DEV_CFG(dev);
 	struct omap_mailbox_data *data = DEV_DATA(dev);
 
-	uint32_t irq_enabled = regs->irq_regs[cfg->usr_id].enable_set;
 	uint32_t flags = regs->irq_regs[cfg->usr_id].status_clear;
-
-	regs->irq_regs[cfg->usr_id].enable_set = 0;
+	uint32_t handled_flags = 0U;
 
 	for (int i_channel = 0; i_channel < MAILBOX_MAX_CHANNELS; i_channel++) {
 		if (!data->channel_enable[i_channel]) {
@@ -84,6 +82,8 @@ static void omap_mailbox_isr(const struct device *dev)
 				.size = MAILBOX_MBOX_SIZE,
 			};
 
+			handled_flags |= MAILBOX_IRQ_NEWMSG(i_channel);
+
 			if (data->cb[i_channel]) {
 				data->cb[i_channel](dev, i_channel, data->user_data[i_channel],
 						    &msg);
@@ -91,8 +91,9 @@ static void omap_mailbox_isr(const struct device *dev)
 		}
 	}
 
-	regs->irq_regs[cfg->usr_id].status_clear = flags;
-	regs->irq_regs[cfg->usr_id].enable_set = irq_enabled;
+	if (handled_flags != 0U) {
+		regs->irq_regs[cfg->usr_id].status_clear = handled_flags;
+	}
 }
 
 static int omap_mailbox_send(const struct device *dev, uint32_t channel, const struct mbox_msg *msg)
@@ -169,20 +170,19 @@ static int omap_mailbox_set_enabled(const struct device *dev, uint32_t channel, 
 	struct omap_mailbox_data *data = DEV_DATA(dev);
 	volatile struct omap_mailbox_regs *regs;
 	k_spinlock_key_t key;
-	uint32_t irqstatus;
 	uint32_t stale = 0;
 
 	if (channel >= MAILBOX_MAX_CHANNELS) {
 		return -EINVAL;
 	}
 
+	key = k_spin_lock(&data->lock);
 	if (enable && data->channel_enable[channel]) {
+		k_spin_unlock(&data->lock, key);
 		return -EALREADY;
 	}
 
-	key = k_spin_lock(&data->lock);
 	regs = DEV_REG_BASE(dev);
-	irqstatus = regs->irq_regs[cfg->usr_id].enable_set;
 
 	if (enable && !data->channel_drained[channel]) {
 		/*
@@ -200,19 +200,24 @@ static int omap_mailbox_set_enabled(const struct device *dev, uint32_t channel, 
 		data->channel_drained[channel] = true;
 	}
 
-	if (enable) {
-		irqstatus |= MAILBOX_IRQ_NEWMSG(channel);
-	} else {
-		irqstatus &= ~MAILBOX_IRQ_NEWMSG(channel);
-	}
-
-	regs->irq_regs[cfg->usr_id].enable_set = irqstatus;
 	data->channel_enable[channel] = enable;
 
 	if (enable) {
+		regs->irq_regs[cfg->usr_id].enable_set = MAILBOX_IRQ_NEWMSG(channel);
 		irq_enable(cfg->irq);
 	} else {
-		irq_disable(cfg->irq);
+		bool any_enabled = false;
+
+		regs->irq_regs[cfg->usr_id].enable_clear = MAILBOX_IRQ_NEWMSG(channel);
+		for (int i = 0; i < MAILBOX_MAX_CHANNELS; i++) {
+			if (data->channel_enable[i]) {
+				any_enabled = true;
+				break;
+			}
+		}
+		if (!any_enabled) {
+			irq_disable(cfg->irq);
+		}
 	}
 
 	k_spin_unlock(&data->lock, key);
