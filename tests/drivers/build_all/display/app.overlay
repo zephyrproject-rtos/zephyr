@@ -9,6 +9,17 @@
  * Names in this file should be chosen in a way that won't conflict
  * with real-world devicetree nodes, to allow these tests to run on
  * (and be extended to test) real hardware.
+ *
+ * test_gpio pins are assigned so that the drivers could run on this wiring:
+ * - a node's GPIOs are distinct from each other and from those of the bus
+ *   or host it sits on, such as chip selects and MIPI DBI D/C and reset;
+ * - unrelated nodes may share pins, as they never interact.
+ *
+ * test_gpio pin assignments:
+ * - 0 to 9: test_spi chip selects, so its children's GPIOs start at pin 10;
+ * - MIPI DBI hosts: 10 to 13 and 16 to 28, with the panels' busy and wait
+ *   inputs on pin 14 and the hx8353e backlight on pin 15;
+ * - other nodes: from pin 0 upward.
  */
 
 #include <zephyr/dt-bindings/led/led.h>
