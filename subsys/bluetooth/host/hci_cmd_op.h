@@ -274,8 +274,8 @@ int bt_hci_cmd_send_async(struct bt_hci_cmd_op_fut *req, const struct bt_hci_cmd
  *  waiting only for the future would block the thread that sends the command.
  *
  *  A controller that has stopped responding is handled as in
- *  bt_hci_cmd_send_sync(), with an assertion. bt_hci_cmd_op_status() still
- *  returns the status that the controller responded with.
+ *  bt_hci_cmd_send_sync(). bt_hci_cmd_op_status() still returns the status
+ *  that the controller responded with.
  *
  *  @param op Operation that bt_hci_cmd_send_async() has accepted.
  *
