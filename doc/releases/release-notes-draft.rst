@@ -689,6 +689,11 @@ Other notable changes
     selects the platforms, including with ``--all``. Unlike ``platform_allow``, it does not exclude
     the scenario from a platform requested on the command line. See :ref:`test_config_args`.
 
+* Watchdog
+
+  * The AM62L RTI watchdog runs from its 32768 Hz clock parent, so a timeout can reach 1024 s,
+    in steps of 250 ms.
+
 * West
 
   * ``west spdx`` honors the ``SOURCE_DATE_EPOCH`` environment variable, so that the same build
