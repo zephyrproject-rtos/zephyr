@@ -112,6 +112,8 @@ enum _virtio_net_hdr_gso_types {
 #define VIRTQ_RX(n) ((n - 1) * 2)
 #define VIRTQ_TX(n) (VIRTQ_RX(n) + 1)
 
+#define VIRTIO_NET_RXQ_SIZE NHPOT(CONFIG_ETH_VIRTIO_NET_RX_BUFFERS)
+
 struct virtnet_config {
 	const struct device *vdev;
 	struct net_eth_mac_config mcfg;
@@ -391,8 +393,14 @@ static void virtnet_if_init(struct net_if *iface)
 #endif
 
 	struct virtq *vq = &data->vqs[VIRTQ_RX(1)];
+	uint16_t rx_bufs = MIN(vq->num, CONFIG_ETH_VIRTIO_NET_RX_BUFFERS);
 
-	for (int i = 0; i < CONFIG_ETH_VIRTIO_NET_RX_BUFFERS; i++) {
+	if (rx_bufs < CONFIG_ETH_VIRTIO_NET_RX_BUFFERS) {
+		LOG_WRN("RX virtqueue fits %u of %u configured buffers", (uint32_t)rx_bufs,
+			(uint32_t)CONFIG_ETH_VIRTIO_NET_RX_BUFFERS);
+	}
+
+	for (uint16_t i = 0U; i < rx_bufs; i++) {
 		data->rx_cb_data[i].data = data;
 		data->rx_cb_data[i].buf_no = i;
 
@@ -413,6 +421,11 @@ static int virtnet_dev_init(const struct device *dev)
 	struct virtnet_data *data = dev->data;
 	int ret;
 
+	if (!device_is_ready(config->vdev)) {
+		LOG_ERR_DEVICE_NOT_READY(config->vdev);
+		return -ENODEV;
+	}
+
 	k_sem_init(&data->tx_sem, 1, 1);
 
 	(void)net_eth_mac_load(&config->mcfg, data->mac);
@@ -426,23 +439,26 @@ static int virtnet_dev_init(const struct device *dev)
 	virtnet_negotiate_gso(config->vdev, data);
 #endif
 
-	if (virtio_commit_feature_bits(config->vdev)) {
-		LOG_ERR("could not commit feature bits");
+	ret = virtio_commit_feature_bits(config->vdev);
+	if (ret != 0) {
+		LOG_ERR("could not commit feature bits: %d", ret);
+		return ret;
 	}
+
 	LOG_DBG("MAC address is %02x:%02x:%02x:%02x:%02x:%02x", data->mac[0], data->mac[1],
 		data->mac[2], data->mac[3], data->mac[4], data->mac[5]);
 
 	ret = virtio_init_virtqueues(config->vdev, data->vqs, 2);
 	if (ret != 0) {
-		LOG_ERR("could not initialize virtqueues");
+		LOG_ERR("could not initialize virtqueues: %d", ret);
 		return ret;
 	}
-	/* every receive buffer and the transmit buffer take a descriptor */
-	if ((data->vqs[VIRTQ_RX(1)].num < CONFIG_ETH_VIRTIO_NET_RX_BUFFERS) ||
-	    (data->vqs[VIRTQ_TX(1)].num < 1U)) {
-		LOG_ERR("virtqueues are too small");
+
+	if (data->vqs[VIRTQ_RX(1)].num == 0U || data->vqs[VIRTQ_TX(1)].num == 0U) {
+		LOG_ERR("RX or TX virtqueue is unavailable");
 		return -ENOTSUP;
 	}
+
 	virtio_finalize_init(config->vdev);
 
 	return 0;
@@ -455,13 +471,13 @@ static DEVICE_API(ethernet, virtnet_api) = {
 };
 
 #define VIRTIO_NET_DEFINE(inst)                                                                    \
-	VIRTQ_STORAGE_DEFINE(virtnet_rxq_##inst, CONFIG_ETH_VIRTIO_NET_RX_BUFFERS);                \
+	VIRTQ_STORAGE_DEFINE(virtnet_rxq_##inst, VIRTIO_NET_RXQ_SIZE);                             \
 	VIRTQ_STORAGE_DEFINE(virtnet_txq_##inst, 1);                                               \
 	static struct virtnet_data virtnet_data_##inst = {                                         \
 		.dev = DEVICE_DT_INST_GET(inst),                                                   \
 		.vqs = {                                                                           \
 			[VIRTQ_RX(1)] = VIRTQ_INITIALIZER(virtnet_rxq_##inst,                      \
-							  CONFIG_ETH_VIRTIO_NET_RX_BUFFERS),       \
+							  VIRTIO_NET_RXQ_SIZE),                    \
 			[VIRTQ_TX(1)] = VIRTQ_INITIALIZER(virtnet_txq_##inst, 1),                  \
 		},                                                                                 \
 	};                                                                                         \
