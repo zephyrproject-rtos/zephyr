@@ -17,6 +17,9 @@
  * owns the final transport and, where applicable, the external codec.
  */
 
+/* Local I2S clock rate when capture and playback share the codec. */
+#define SAMPLE_BT_AUDIO_SHARED_PCM_RATE_HZ 48000U
+
 /* Worst-case decoded block: 48 kHz, 10 ms, stereo, 16-bit = 480 * 2 * 2 = 1920 B. */
 #define SAMPLE_BT_AUDIO_PCM_SINK_MAX_SAMPLES (48U * 10U) /* 48 kHz * 10 ms, per channel */
 #define SAMPLE_BT_AUDIO_PCM_SINK_MAX_CHAN    2U
@@ -44,6 +47,8 @@ int sample_bt_audio_pcm_sink_init(void);
  *
  * Reprograms the hardware only when the stream parameters changed since the
  * last successful call, so it is cheap to invoke on every stream start.
+ * The bidirectional I2S backend returns -EBUSY for changes to the shared
+ * PCM format. The LC3 rate can change independently through resampling.
  *
  * @return 0 on success, negative errno otherwise.
  */
