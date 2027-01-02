@@ -23,11 +23,21 @@ LOG_MODULE_REGISTER(ieee802154_cc13xx_cc26xx);
 
 #include <driverlib/rf_ieee_mailbox.h>
 #include <driverlib/rfc.h>
+#if defined(CONFIG_CC13X2_CC26X2_HF_CLOCK_HPOSC)
+#include <driverlib/osc.h>
+#include <ti/drivers/temperature/TemperatureCC26X2.h>
+#endif
 #include <inc/hw_ccfg.h>
 #include <inc/hw_fcfg1.h>
 #include <rf_patches/rf_patch_cpe_multi_protocol.h>
 
 #include <ti/drivers/rf/RF.h>
+
+#if defined(CONFIG_CC13X2_CC26X2_HF_CLOCK_HPOSC)
+const TemperatureCC26X2_Config TemperatureCC26X2_config = {
+	.intPriority = (~0),
+};
+#endif
 
 #include "ieee802154_cc13xx_cc26xx.h"
 
@@ -41,6 +51,10 @@ static uint32_t overrides[] = {
 	0x00F388D3,
 	/* Rx: Set LNA bias current offset to +15 to saturate trim to max (default: 0) */
 	0x000F8883,
+#if defined(CONFIG_CC13X2_CC26X2_HF_CLOCK_HPOSC)
+	/* HPOSC frequency offset override for CC2652RB BAW resonator */
+	HPOSC_OVERRIDE(0),
+#endif
 	0xFFFFFFFF
 };
 
@@ -714,6 +728,12 @@ static int ieee802154_cc13xx_cc26xx_init(const struct device *dev)
 	/* Initialize driver data */
 	ieee802154_cc13xx_cc26xx_data_init(dev);
 
+#if defined(CONFIG_CC13X2_CC26X2_HF_CLOCK_HPOSC)
+	/* Initialize HPOSC factory calibration and temperature compensation */
+	OSC_HPOSCInitializeFrequencyOffsetParameters();
+	RF_enableHPOSCTemperatureCompensation();
+#endif
+
 	/* Setup radio */
 	RF_Params_init(&rf_params);
 	rf_params.pErrCb = client_error_callback;
@@ -896,7 +916,8 @@ static struct ieee802154_cc13xx_cc26xx_data ieee802154_cc13xx_cc26xx_data = {
 
 	.cmd_radio_setup = {
 #if defined(CONFIG_SOC_CC1352R) || defined(CONFIG_SOC_CC2652R) || \
-	defined(CONFIG_SOC_CC1352R7) || defined(CONFIG_SOC_CC2652R7)
+	defined(CONFIG_SOC_CC2652RB) || defined(CONFIG_SOC_CC1352R7) || \
+	defined(CONFIG_SOC_CC2652R7)
 		.commandNo = CMD_RADIO_SETUP,
 #elif defined(CONFIG_SOC_CC1352P) || defined(CONFIG_SOC_CC2652P) || \
 	defined(CONFIG_SOC_CC1352P7) || defined(CONFIG_SOC_CC2652P7)

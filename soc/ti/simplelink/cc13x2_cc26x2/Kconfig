@@ -20,6 +20,12 @@ config SOC_SERIES_CC13X2_CC26X2
 menu "Customer Configuration (CCFG)"
 depends on SOC_SERIES_CC13X2_CC26X2
 
+config CC13X2_CC26X2_HF_CLOCK_HPOSC
+	bool
+	help
+	  Use the integrated BAW resonator (HPOSC) instead of an external
+	  48 MHz crystal as the high-frequency clock source.
+
 config CC13X2_CC26X2_BOOST_MODE
 	bool "Radio boost mode (VDDR_HH)"
 	help

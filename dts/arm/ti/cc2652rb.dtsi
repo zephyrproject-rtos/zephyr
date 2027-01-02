@@ -1,0 +1,7 @@
+/*
+ * Copyright (c) 2027 Sascha Ehlers
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <ti/cc2652r.dtsi>

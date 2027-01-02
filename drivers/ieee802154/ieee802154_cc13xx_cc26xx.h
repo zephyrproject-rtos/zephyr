@@ -88,7 +88,8 @@ struct ieee802154_cc13xx_cc26xx_data {
 	volatile rfc_CMD_IEEE_ED_SCAN_t cmd_ieee_ed_scan;
 	energy_scan_done_cb_t ed_scan_done_cb;
 #if defined(CONFIG_SOC_CC1352R) || defined(CONFIG_SOC_CC2652R) || \
-	defined(CONFIG_SOC_CC1352R7) || defined(CONFIG_SOC_CC2652R7)
+	defined(CONFIG_SOC_CC2652RB) || defined(CONFIG_SOC_CC1352R7) || \
+	defined(CONFIG_SOC_CC2652R7)
 	volatile rfc_CMD_RADIO_SETUP_t cmd_radio_setup;
 #elif defined(CONFIG_SOC_CC1352P) || defined(CONFIG_SOC_CC2652P) || \
 	defined(CONFIG_SOC_CC1352P7) || defined(CONFIG_SOC_CC2652P7)
