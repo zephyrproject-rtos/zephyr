@@ -8,7 +8,7 @@ project(rockchip_pinctrl_test)
 
 target_sources(app PRIVATE
   src/main.c
-  "${ZEPHYR_BASE}/drivers/pinctrl/pinctrl_rockchip.c"
+  "${ZEPHYR_BASE}/drivers/pinctrl/pinctrl_rockchip_rk3588.c"
 )
 
 zephyr_include_directories("${ZEPHYR_BASE}/soc/rockchip/rk35/rk3588")

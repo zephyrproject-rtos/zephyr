@@ -28,5 +28,11 @@
 
 &uart2 {
 	current-speed = <1500000>;
+	pinctrl-0 = <&uart2m0_xfer>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+&pinctrl {
 	status = "okay";
 };
