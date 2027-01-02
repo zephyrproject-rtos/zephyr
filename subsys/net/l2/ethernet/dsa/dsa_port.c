@@ -35,9 +35,9 @@ int dsa_port_initialize(const struct device *dev)
 			LOG_ERR("DSA: Conduit iface NOT found!");
 		}
 
-		/* Set up tag protocol on the cpu port */
+		/* The tag protocol of the switch is the one of its cpu port */
 		eth_ctx->dsa_port = DSA_CPU_PORT;
-		dsa_tag_setup(dev);
+		dsa_switch_ctx->tag = cfg->tag;
 
 		/* Provide DSA information to the conduit port */
 		eth_ctx_conduit = net_if_l2_data(dsa_switch_ctx->iface_conduit);

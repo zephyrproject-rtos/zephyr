@@ -33,5 +33,5 @@ properties:
   dsa-tag-protocol:
     type: int
     description:
-      Tag protocol the switch using. The <zephyr/dt-bindings/ethernet/dsa_tag_proto.h>
-      which provides macros should be included to use.
+      Tag protocol of the CPU port, for a switch whose driver lets the devicetree
+      choose it. The values are in <zephyr/dt-bindings/ethernet/dsa_tag_proto.h>.
