@@ -25,12 +25,12 @@ GTEXT(__soc_restore_context)
  * Exception number is returned via register a0.
  */
 SECTION_FUNC(exception.other, __soc_handle_irq)
-	addi sp, sp, -4
+	addi sp, sp, -16
 	sw  ra, 0x00(sp)
 	la t1, max32_rv32_intc_get_next_source
 	jalr ra, t1, 0
 	lw  ra, 0x00(sp)
-	addi sp, sp, 4
+	addi sp, sp, 16
 	ret
 
 #ifdef CONFIG_RISCV_SOC_CONTEXT_SAVE
