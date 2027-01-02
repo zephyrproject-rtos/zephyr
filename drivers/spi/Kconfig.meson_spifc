@@ -1,0 +1,12 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+config SPI_MESON_SPIFC
+	bool "Amlogic Meson SPI flash controller driver"
+	default y
+	depends on DT_HAS_AMLOGIC_MESON_GXBB_SPIFC_ENABLED
+	depends on CLOCK_CONTROL
+	select PINCTRL
+	help
+	  Enable the Amlogic Meson SPI flash controller driver. Supports
+	  synchronous, 8-bit, single-line SPI in mode 0 with native chip select.
