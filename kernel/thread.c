@@ -1142,6 +1142,9 @@ void z_init_thread_base(struct _thread_base *thread_base, int priority,
 	/* k_q_node is initialized upon first insertion in a list */
 	thread_base->pended_on = NULL;
 	thread_base->user_options = (uint16_t)options;
+#ifdef CONFIG_THREAD_DETACH
+	thread_base->detached = (options & K_DETACHED) != 0U;
+#endif /* CONFIG_THREAD_DETACH */
 	thread_base->thread_state = (uint8_t)initial_state;
 
 	thread_base->prio = priority;
@@ -1838,11 +1841,18 @@ void z_impl_k_thread_abort(k_tid_t thread)
 int z_impl_k_thread_join(struct k_thread *thread, k_timeout_t timeout)
 {
 	k_spinlock_key_t key = z_sched_spinlock_lock();
+	bool detached = false;
 	int ret;
 
 	SYS_PORT_TRACING_OBJ_FUNC_ENTER(k_thread, join, thread, timeout);
 
-	if (z_is_thread_dead(thread) && !z_is_thread_halting(thread)) {
+#ifdef CONFIG_THREAD_DETACH
+	detached = k_thread_is_detached(thread);
+#endif
+
+	if (detached) {
+		ret = -EINVAL;
+	} else if (z_is_thread_dead(thread) && !z_is_thread_halting(thread)) {
 		z_sched_switch_spin(thread);
 		ret = 0;
 	} else if (K_TIMEOUT_EQ(timeout, K_NO_WAIT)) {
@@ -1949,3 +1959,61 @@ static inline void z_vrfy_k_yield(void)
 }
 #include <zephyr/syscalls/k_yield_mrsh.c>
 #endif /* CONFIG_USERSPACE */
+
+
+#ifdef CONFIG_THREAD_DETACH
+int z_impl_k_thread_detach(struct k_thread *th)
+{
+	int ret = 0;
+
+	if (th == NULL) {
+		return -EINVAL;
+	}
+
+	K_SPINLOCK(&_sched_spinlock) {
+		if (th->base.detached) {
+			ret = -EINVAL;
+			K_SPINLOCK_BREAK;
+		}
+
+		th->base.detached = true;
+	}
+
+	return ret;
+}
+
+#ifdef CONFIG_USERSPACE
+int z_vrfy_k_thread_detach(struct k_thread *th)
+{
+	if (thread_obj_validate(th)) {
+#ifdef CONFIG_SYS_THREAD
+		return sys_thread_destroy(th);
+#else
+		return -EINVAL;
+#endif
+	}
+
+	return z_impl_k_thread_detach(th);
+}
+#include <zephyr/syscalls/k_thread_detach_mrsh.c>
+#endif /* CONFIG_USERSPACE */
+
+bool z_impl_k_thread_is_detached(struct k_thread *thread)
+{
+	if (thread == NULL) {
+		return false;
+	}
+
+	return thread->base.detached;
+}
+
+#ifdef CONFIG_USERSPACE
+bool z_vrfy_k_thread_is_detached(struct k_thread *thread)
+{
+	K_OOPS(K_SYSCALL_OBJ(thread, K_OBJ_THREAD));
+	return z_impl_k_thread_is_detached(thread);
+}
+#include <zephyr/syscalls/k_thread_is_detached_mrsh.c>
+#endif /* CONFIG_USERSPACE */
+
+#endif /* CONFIG_THREAD_DETACH */

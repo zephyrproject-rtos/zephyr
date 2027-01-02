@@ -59,6 +59,11 @@ struct _thread_base {
 	/* user facing 'thread options'; values defined in include/zephyr/kernel.h */
 	uint16_t user_options;
 
+#ifdef CONFIG_THREAD_DETACH
+	/* written under the scheduler lock: user_options is its own thread's to change */
+	bool detached;
+#endif /* CONFIG_THREAD_DETACH */
+
 	/*
 	 * scheduler lock count and thread priority
 	 *
