@@ -1,0 +1,15 @@
+# Copyright (c) 2027 STMicroelectronics
+#
+# SPDX-License-Identifier: Apache-2.0
+
+tests:
+  drivers.sensor.lps2xdf.multiple_instances:
+    harness: ztest
+    tags:
+      - drivers
+      - sensor
+      - rtio
+    platform_allow:
+      - native_sim
+    integration_platforms:
+      - native_sim

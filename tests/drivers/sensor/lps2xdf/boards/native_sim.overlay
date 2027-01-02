@@ -1,0 +1,45 @@
+/*
+ * Copyright (c) 2027 STMicroelectronics
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/gpio/gpio.h>
+#include <zephyr/dt-bindings/i2c/i2c.h>
+
+&i2c0 {
+	status = "okay";
+
+	lps22df_a: pressure@5c {
+		compatible = "st,lps22df";
+		reg = <0x5c>;
+		drdy-gpios = <&gpio0 0 GPIO_ACTIVE_HIGH>;
+	};
+
+	lps22df_b: pressure@5d {
+		compatible = "st,lps22df";
+		reg = <0x5d>;
+		drdy-gpios = <&gpio0 1 GPIO_ACTIVE_HIGH>;
+	};
+};
+
+/ {
+	test_i2c: i2c@200 {
+		compatible = "zephyr,i2c-emul-controller";
+		reg = <0x100 4>;
+		clock-frequency = <I2C_BITRATE_STANDARD>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		status = "okay";
+
+		ilps22qs_test: pressure@5c {
+			compatible = "st,ilps22qs";
+			reg = <0x5c>;
+		};
+
+		lps22df_no_irq: pressure@5d {
+			compatible = "st,lps22df";
+			reg = <0x5d>;
+		};
+	};
+};

@@ -42,6 +42,12 @@ int lps2xdf_trigger_set(const struct device *dev,
 	const struct lps2xdf_config *const cfg = dev->config;
 	const struct lps2xdf_chip_api *chip_api = cfg->chip_api;
 
+#ifdef CONFIG_LPS2XDF_STREAM
+	if (atomic_get(&((struct lps2xdf_data *)dev->data)->async.stream.active)) {
+		return -EBUSY;
+	}
+#endif
+
 	return chip_api->trigger_set(dev, trig, handler);
 }
 
@@ -68,6 +74,13 @@ static void lps2xdf_gpio_callback(const struct device *dev,
 	if (ret < 0) {
 		LOG_ERR("%s: Not able to configure pin_int", dev->name);
 	}
+
+#ifdef CONFIG_LPS2XDF_STREAM
+	if (atomic_get(&lps2xdf->async.stream.active)) {
+		lps2xdf_stream_irq(lps2xdf->dev);
+		return;
+	}
+#endif
 
 	lps2xdf_intr_callback(lps2xdf);
 }

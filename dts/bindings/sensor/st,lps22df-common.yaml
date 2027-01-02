@@ -9,6 +9,15 @@ description: |
 include: sensor-device.yaml
 
 properties:
+  fifo-watermark:
+    type: int
+    default: 32
+    min: 1
+    max: 127
+    description: |
+      Initial FIFO watermark threshold in pressure samples.
+      Each FIFO entry contains three pressure bytes, without temperature.
+
   drdy-gpios:
     type: phandle-array
     description: |
