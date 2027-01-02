@@ -1,0 +1,33 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 RAKwireless Technology Limited
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * The RAK12017 uses the switched 3V3_S supply on the WisBlock IO slot.
+ * OUT (pin 32, IO4) goes low when reflected IR exceeds the threshold.
+ * AIN1 (pin 22) carries the analog signal from the phototransistor.
+ */
+
+#include <zephyr/dt-bindings/adc/wisblock-adc.h>
+#include <zephyr/dt-bindings/gpio/gpio.h>
+#include <zephyr/dt-bindings/gpio/wisblock-io-slot.h>
+
+&wisblock_3v3_s {
+	status = "okay";
+};
+
+/ {
+	aliases {
+		prox-sensor0 = &rak12017;
+	};
+
+	rak12017: reflective-optical-sensor {
+		compatible = "reflective-optical-sensor";
+		power-domains = <&wisblock_3v3_s>;
+		io-channels = <&wisblock_adc WISBLOCK_ADC_AIN1>;
+		pullup-ohm = <10000>;
+		pullup-uv = <3300000>;
+		int-gpios = <&wisblock_io WISBLOCK_IO_IO4 GPIO_ACTIVE_LOW>;
+		/* Allow five RC time constants for R8 (10 kOhm) and C3 (100 nF). */
+		power-on-sample-delay-us = <5000>;
+	};
+};

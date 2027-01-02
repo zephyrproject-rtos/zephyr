@@ -1,0 +1,30 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config SENSOR_REFLECTIVE_OPTICAL
+	bool "Reflective optical sensor driver"
+	default y
+	depends on DT_HAS_REFLECTIVE_OPTICAL_SENSOR_ENABLED
+	select ADC
+	select GPIO if $(dt_compat_any_has_prop,$(DT_COMPAT_REFLECTIVE_OPTICAL_SENSOR),int-gpios)
+	select GPIO if $(dt_compat_any_has_prop,$(DT_COMPAT_REFLECTIVE_OPTICAL_SENSOR),emitter-gpios)
+	help
+	  Measure the collector current of a reflective optical sensor and
+	  read its optional digital proximity output.
+
+config SENSOR_REFLECTIVE_OPTICAL_TRIGGER
+	bool "Reflective optical sensor near/far trigger"
+	default y
+	depends on SENSOR_REFLECTIVE_OPTICAL && MULTITHREADING
+	depends on $(dt_compat_any_has_prop,$(DT_COMPAT_REFLECTIVE_OPTICAL_SENSOR),int-gpios)
+	help
+	  Report both edges on a dedicated workqueue shared by the driver
+	  instances. This allows handlers to sample ADCs that use the system
+	  workqueue to complete conversions.
+
+config SENSOR_REFLECTIVE_OPTICAL_THREAD_STACK_SIZE
+	int "Trigger thread stack size"
+	depends on SENSOR_REFLECTIVE_OPTICAL_TRIGGER
+	default 1024
+	help
+	  Stack size in bytes for the thread that runs near/far handlers.
