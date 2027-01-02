@@ -6706,6 +6706,10 @@ void bt_finalize_init(int err)
 		 * ready, never in between.
 		 */
 		atomic_set_bit(bt_dev.flags, BT_DEV_READY);
+
+		if (IS_ENABLED(CONFIG_BT_CONN)) {
+			bt_gatt_ready();
+		}
 	}
 
 	atomic_clear_bit(bt_dev.flags, BT_DEV_ENABLING);
@@ -7026,6 +7030,11 @@ int bt_disable(void)
 			LOG_ERR("Failed to reset BLE controller");
 			if (was_ready) {
 				atomic_set_bit(bt_dev.flags, BT_DEV_READY);
+
+				if (IS_ENABLED(CONFIG_BT_CONN)) {
+					bt_gatt_ready();
+				}
+
 				/* Resume sending the data that was held back */
 				bt_tx_irq_raise();
 			}
@@ -7034,6 +7043,10 @@ int bt_disable(void)
 		}
 
 		hci_reset_complete();
+	}
+
+	if (IS_ENABLED(CONFIG_BT_CONN)) {
+		bt_gatt_disable();
 	}
 
 	/* Tear down the connections only after the controller has been reset:

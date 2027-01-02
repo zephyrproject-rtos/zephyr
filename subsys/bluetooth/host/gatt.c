@@ -433,10 +433,26 @@ struct gatt_sc_cfg {
 static struct gatt_sc_cfg sc_cfg[SC_CFG_MAX];
 BUILD_ASSERT(sizeof(struct sc_data) == sizeof(sc_cfg[0].data));
 
+/* Saved entry that the restored Service Changed indication waiting for
+ * completion on each connection clears when it is confirmed. A range added
+ * to the entry meanwhile takes this away, so that the range is kept.
+ */
+static struct gatt_sc_cfg *sc_restore_target[CONFIG_BT_MAX_CONN];
+
+static void sc_restore_invalidate(const struct gatt_sc_cfg *cfg)
+{
+	for (size_t i = 0; i < ARRAY_SIZE(sc_restore_target); i++) {
+		if (sc_restore_target[i] == cfg) {
+			sc_restore_target[i] = NULL;
+		}
+	}
+}
+
 enum {
 	SC_RANGE_CHANGED,    /* SC range changed */
 	SC_INDICATE_PENDING, /* SC indicate pending */
 	SC_LOAD,	     /* SC has been loaded from settings */
+	SC_WAIT_SETTINGS,    /* Waiting for the bonds to be loaded from settings */
 
 	DB_HASH_LOAD,        /* Database hash loaded from settings. */
 	DB_HASH_LOAD_PROC,   /* DB hash loaded from settings has been processed. */
@@ -500,20 +516,37 @@ static struct gatt_sc_cfg *find_sc_cfg(uint8_t id, const bt_addr_le_t *addr)
 
 static void sc_store(struct gatt_sc_cfg *cfg)
 {
+	/* The entry can change while the settings are written */
+	const struct gatt_sc_cfg stored = *cfg;
 	int err;
 
-	err = bt_settings_store_sc(cfg->id, &cfg->peer, &cfg->data, sizeof(cfg->data));
+	err = bt_settings_store_sc(stored.id, &stored.peer, &stored.data, sizeof(stored.data));
 	if (err) {
 		LOG_ERR("failed to store SC (err %d)", err);
 		return;
 	}
 
-	LOG_DBG("stored SC for %s (0x%04x-0x%04x)", bt_addr_le_str(&cfg->peer), cfg->data.start,
-		cfg->data.end);
+	/* bt_unpair() can clear the peer (bt_gatt_clear_sc()) and delete its
+	 * settings while they are being stored: delete them again so that they
+	 * do not outlive the bond.
+	 */
+	if (find_sc_cfg(stored.id, &stored.peer) == NULL) {
+		err = bt_settings_delete_sc(stored.id, &stored.peer);
+		if (err) {
+			LOG_ERR("failed to delete SC (err %d)", err);
+		}
+
+		LOG_DBG("SC for %s cleared while being stored", bt_addr_le_str(&stored.peer));
+		return;
+	}
+
+	LOG_DBG("stored SC for %s (0x%04x-0x%04x)", bt_addr_le_str(&stored.peer), stored.data.start,
+		stored.data.end);
 }
 
 static void clear_sc_cfg(struct gatt_sc_cfg *cfg)
 {
+	sc_restore_invalidate(cfg);
 	memset(cfg, 0, sizeof(*cfg));
 }
 
@@ -521,24 +554,29 @@ static int bt_gatt_clear_sc(uint8_t id, const bt_addr_le_t *addr)
 {
 
 	struct gatt_sc_cfg *cfg;
+	bt_addr_le_t peer;
 
 	cfg = find_sc_cfg(id, (bt_addr_le_t *)addr);
 	if (!cfg) {
 		return 0;
 	}
 
+	/* Clear the entry before deleting its setting, so that a store of the
+	 * entry that completes meanwhile deletes it again (see sc_store())
+	 */
+	bt_addr_le_copy(&peer, &cfg->peer);
+	clear_sc_cfg(cfg);
+
 	if (IS_ENABLED(CONFIG_BT_SETTINGS)) {
 		int err;
 
-		err = bt_settings_delete_sc(cfg->id, &cfg->peer);
+		err = bt_settings_delete_sc(id, &peer);
 		if (err) {
 			LOG_ERR("failed to delete SC (err %d)", err);
 		} else {
-			LOG_DBG("deleted SC for %s", bt_addr_le_str(&cfg->peer));
+			LOG_DBG("deleted SC for %s", bt_addr_le_str(&peer));
 		}
 	}
-
-	clear_sc_cfg(cfg);
 
 	return 0;
 }
@@ -568,7 +606,8 @@ static void sc_reset(struct gatt_sc_cfg *cfg)
 
 	memset(&cfg->data, 0, sizeof(cfg->data));
 
-	if (IS_ENABLED(CONFIG_BT_SETTINGS)) {
+	/* A range can also be kept for a peer that is not bonded */
+	if (IS_ENABLED(CONFIG_BT_SETTINGS) && gatt_bond_exists(cfg->id, &cfg->peer)) {
 		sc_store(cfg);
 	}
 }
@@ -598,24 +637,20 @@ static bool update_range(uint16_t *start, uint16_t *end, uint16_t new_start,
 	return true;
 }
 
-static void sc_save(uint8_t id, const bt_addr_le_t *peer, uint16_t start, uint16_t end)
+static void sc_cfg_update(struct gatt_sc_cfg *cfg, uint16_t start, uint16_t end)
 {
-	struct gatt_sc_cfg *cfg;
 	bool modified = false;
 
-	LOG_DBG("peer %s start 0x%04x end 0x%04x", bt_addr_le_str(peer), start, end);
+	LOG_DBG("peer %s start 0x%04x end 0x%04x", bt_addr_le_str(&cfg->peer), start, end);
 
-	cfg = find_sc_cfg(id, peer);
-	if (!cfg) {
-		/* Find and initialize a free sc_cfg entry */
-		cfg = find_sc_cfg(BT_ID_DEFAULT, BT_ADDR_LE_ANY);
-		if (!cfg) {
-			LOG_ERR("unable to save SC: no cfg left");
+	if (start == 0U && end == 0U) {
+		/* The peer subscribed: keep the range saved for it, if any */
+		if (cfg->data.start != 0U || cfg->data.end != 0U) {
 			return;
 		}
-
-		cfg->id = id;
-		bt_addr_le_copy(&cfg->peer, peer);
+	} else {
+		/* A new change, which a restore already sent does not cover */
+		sc_restore_invalidate(cfg);
 	}
 
 	/* Check if there is any change stored */
@@ -631,6 +666,45 @@ static void sc_save(uint8_t id, const bt_addr_le_t *peer, uint16_t start, uint16
 done:
 	if (IS_ENABLED(CONFIG_BT_SETTINGS) && modified && gatt_bond_exists(cfg->id, &cfg->peer)) {
 		sc_store(cfg);
+	}
+}
+
+static void sc_save(uint8_t id, const bt_addr_le_t *peer, uint16_t start, uint16_t end)
+{
+	struct gatt_sc_cfg *cfg;
+
+	cfg = find_sc_cfg(id, peer);
+	if (!cfg) {
+		/* Find and initialize a free sc_cfg entry */
+		cfg = find_sc_cfg(BT_ID_DEFAULT, BT_ADDR_LE_ANY);
+		if (!cfg) {
+			LOG_ERR("unable to save SC: no cfg left");
+			return;
+		}
+
+		cfg->id = id;
+		bt_addr_le_copy(&cfg->peer, peer);
+	}
+
+	sc_cfg_update(cfg, start, end);
+}
+
+/* Keep a range the peer has not confirmed, for the next connection. Only an
+ * existing entry is updated: the peer may have unsubscribed or been unpaired
+ * since the indication was sent.
+ */
+static void sc_keep(uint8_t id, const bt_addr_le_t *peer, uint16_t start, uint16_t end)
+{
+	struct gatt_sc_cfg *cfg;
+
+	/* The peer may have been unpaired meanwhile: do not take a free entry */
+	if (bt_addr_le_eq(peer, BT_ADDR_LE_ANY)) {
+		return;
+	}
+
+	cfg = find_sc_cfg(id, peer);
+	if (cfg != NULL) {
+		sc_cfg_update(cfg, start, end);
 	}
 }
 
@@ -1444,7 +1518,7 @@ static int gatt_store_ccc(uint8_t id, const bt_addr_le_t *addr)
 #endif /* CONFIG_BT_SETTINGS */
 
 
-#if defined(CONFIG_BT_SETTINGS) && defined(CONFIG_BT_SMP)
+#if defined(CONFIG_BT_SMP)
 /** Struct used to store both the id and the random address of a device when replacing
  * random addresses in the ccc attribute's cfg array with the device's id address after
  * pairing complete.
@@ -1488,10 +1562,13 @@ static void bt_gatt_identity_resolved(struct bt_conn *conn, const bt_addr_le_t *
 	};
 	bool is_bonded = gatt_conn_bonded(conn);
 
+	/* Also without CONFIG_BT_SETTINGS, so that the configurations are found
+	 * for the peer later
+	 */
 	bt_gatt_foreach_attr(0x0001, 0xffff, convert_to_id_on_match, &user_data);
 
 	/* Store the ccc */
-	if (is_bonded) {
+	if (IS_ENABLED(CONFIG_BT_SETTINGS) && is_bonded) {
 		gatt_store_ccc(conn->id, gatt_conn_dst(conn));
 	}
 
@@ -1500,7 +1577,7 @@ static void bt_gatt_identity_resolved(struct bt_conn *conn, const bt_addr_le_t *
 
 	if (cfg) {
 		bt_addr_le_copy(&cfg->peer, id_addr);
-		if (is_bonded) {
+		if (IS_ENABLED(CONFIG_BT_SETTINGS) && is_bonded) {
 			bt_gatt_store_cf(conn->id, gatt_conn_dst(conn));
 		}
 	}
@@ -1516,8 +1593,16 @@ static void bt_gatt_identity_resolved(struct bt_conn *conn, const bt_addr_le_t *
 
 			if ((sc_id != NULL) && (sc_id != sc)) {
 				if (sc->data.start != 0U || sc->data.end != 0U) {
-					(void)update_range(&sc_id->data.start, &sc_id->data.end,
-							   sc->data.start, sc->data.end);
+					sc_restore_invalidate(sc_id);
+
+					/* An empty range is (0, 0): do not merge with it */
+					if (sc_id->data.start == 0U && sc_id->data.end == 0U) {
+						sc_id->data = sc->data;
+					} else {
+						(void)update_range(&sc_id->data.start,
+								   &sc_id->data.end,
+								   sc->data.start, sc->data.end);
+					}
 				}
 				clear_sc_cfg(sc);
 				sc = sc_id;
@@ -1525,13 +1610,15 @@ static void bt_gatt_identity_resolved(struct bt_conn *conn, const bt_addr_le_t *
 				bt_addr_le_copy(&sc->peer, id_addr);
 			}
 
-			if (is_bonded) {
+			if (IS_ENABLED(CONFIG_BT_SETTINGS) && is_bonded) {
 				sc_store(sc);
 			}
 		}
 	}
 }
+#endif /* CONFIG_BT_SMP */
 
+#if defined(CONFIG_BT_SETTINGS) && defined(CONFIG_BT_SMP)
 static void bt_gatt_pairing_complete(struct bt_conn *conn, bool bonded)
 {
 	/* Pairings over BR/EDR are reported too. Without the ATT bearer GATT
@@ -1723,6 +1810,25 @@ static inline void sc_work_submit(k_timeout_t timeout)
 }
 
 #if defined(CONFIG_BT_GATT_SERVICE_CHANGED)
+/* Whether the range waiting to be indicated can be sent now */
+static bool sc_can_send(void)
+{
+	return !atomic_test_bit(gatt_sc.flags, SC_INDICATE_PENDING) &&
+	       !atomic_test_bit(gatt_sc.flags, SC_WAIT_SETTINGS) && bt_is_ready();
+}
+
+/* Add a range to the one waiting to be indicated */
+static void sc_range_add(uint16_t start, uint16_t end)
+{
+	if (!atomic_test_and_set_bit(gatt_sc.flags, SC_RANGE_CHANGED)) {
+		gatt_sc.start = start;
+		gatt_sc.end = end;
+		return;
+	}
+
+	(void)update_range(&gatt_sc.start, &gatt_sc.end, start, end);
+}
+
 static void sc_indicate_rsp(struct bt_conn *conn,
 			    struct bt_gatt_indicate_params *params, uint8_t err)
 {
@@ -1732,10 +1838,19 @@ static void sc_indicate_rsp(struct bt_conn *conn,
 
 	LOG_DBG("err 0x%02x", err);
 
+	if (err != BT_ATT_ERR_SUCCESS) {
+		/* The range is not kept with the shared parameters, and another
+		 * indication may have been sent since. Ask the peer to discover
+		 * everything again at its next connection.
+		 */
+		sc_keep(conn->id, gatt_conn_dst(conn), BT_ATT_FIRST_ATTRIBUTE_HANDLE,
+			BT_ATT_LAST_ATTRIBUTE_HANDLE);
+	}
+
 	atomic_clear_bit(gatt_sc.flags, SC_INDICATE_PENDING);
 
 	/* Check if there is new change in the meantime */
-	if (atomic_test_bit(gatt_sc.flags, SC_RANGE_CHANGED)) {
+	if (atomic_test_bit(gatt_sc.flags, SC_RANGE_CHANGED) && sc_can_send()) {
 		/* Reschedule without any delay since it is waiting already */
 		sc_work_submit(K_NO_WAIT);
 	}
@@ -1748,7 +1863,7 @@ static void sc_indicate_rsp(struct bt_conn *conn,
 	 * The client receives and confirms a Handle Value Indication
 	 * for the Service Changed characteristic
 	 */
-	if (bt_att_fixed_chan_only(conn)) {
+	if (err == BT_ATT_ERR_SUCCESS && bt_att_fixed_chan_only(conn)) {
 		cfg = find_cf_cfg(conn);
 		if (cfg && CF_ROBUST_CACHING(cfg)) {
 			set_change_aware(cfg, true);
@@ -1762,12 +1877,25 @@ static void sc_process(struct k_work *work)
 	struct k_work_delayable *dwork = k_work_delayable_from_work(work);
 	struct gatt_sc *sc = CONTAINER_OF(dwork, struct gatt_sc, work);
 	uint16_t sc_range[2];
+	uint16_t start;
+	uint16_t end;
+	int err;
 
-	__ASSERT(!atomic_test_bit(sc->flags, SC_INDICATE_PENDING),
-		 "Indicate already pending");
+	/* Nothing can be sent while the host is not ready, and while the
+	 * Bluetooth settings are loaded again after bt_disable() the bonded
+	 * peers are not known, so the range could not be saved for them.
+	 * Keep it until bt_gatt_ready() or sc_commit(). Rescheduling does
+	 * not take back work that is already queued, so this can also run
+	 * while an indication is pending, or with no range.
+	 */
+	if (!sc_can_send() || !atomic_test_bit(sc->flags, SC_RANGE_CHANGED)) {
+		return;
+	}
 
 	LOG_DBG("start 0x%04x end 0x%04x", sc->start, sc->end);
 
+	start = sc->start;
+	end = sc->end;
 	sc_range[0] = sys_cpu_to_le16(sc->start);
 	sc_range[1] = sys_cpu_to_le16(sc->end);
 
@@ -1783,14 +1911,54 @@ static void sc_process(struct k_work *work)
 	sc->params.chan_opt = BT_ATT_CHAN_OPT_NONE;
 #endif /* CONFIG_BT_EATT */
 
-	if (bt_gatt_indicate(NULL, &sc->params)) {
-		/* No connections to indicate */
-		return;
-	}
-
+	/* Saving the range for a peer that the indication cannot be sent to can
+	 * block. A change made meanwhile must wait for this indication, not run
+	 * this work again, so mark it pending before sending.
+	 */
 	atomic_set_bit(sc->flags, SC_INDICATE_PENDING);
+
+	err = bt_gatt_indicate(NULL, &sc->params);
+	if (err) {
+		/* No connections to indicate */
+		atomic_clear_bit(sc->flags, SC_INDICATE_PENDING);
+
+		/* Bluetooth was disabled meanwhile: keep the range. The peers
+		 * that it was saved for get the same range again, which does
+		 * not change what they have.
+		 */
+		if (err == -EAGAIN || atomic_test_bit(sc->flags, SC_WAIT_SETTINGS) ||
+		    !bt_is_ready()) {
+			sc_range_add(start, end);
+		}
+
+		if (atomic_test_bit(sc->flags, SC_RANGE_CHANGED) && sc_can_send()) {
+			sc_work_submit(SC_TIMEOUT);
+		}
+	}
 }
 #endif /* defined(CONFIG_BT_GATT_SERVICE_CHANGED) */
+
+void bt_gatt_ready(void)
+{
+#if defined(CONFIG_BT_GATT_SERVICE_CHANGED)
+	/* Send a range that was kept while the host was not ready */
+	if (atomic_test_bit(gatt_flags, GATT_INITIALIZED) &&
+	    atomic_test_bit(gatt_sc.flags, SC_RANGE_CHANGED) && sc_can_send()) {
+		sc_work_submit(K_NO_WAIT);
+	}
+#endif /* CONFIG_BT_GATT_SERVICE_CHANGED */
+}
+
+void bt_gatt_disable(void)
+{
+#if defined(CONFIG_BT_GATT_SERVICE_CHANGED) && defined(CONFIG_BT_SETTINGS)
+	/* The keys of the bonded peers are reset, and they are known again
+	 * only once the Bluetooth settings are loaded. Until then a change
+	 * cannot be saved for them, so wait for it as at the first start.
+	 */
+	atomic_set_bit(gatt_sc.flags, SC_WAIT_SETTINGS);
+#endif /* CONFIG_BT_GATT_SERVICE_CHANGED && CONFIG_BT_SETTINGS */
+}
 
 static void clear_ccc_cfg(struct bt_gatt_ccc_cfg *cfg)
 {
@@ -1923,7 +2091,7 @@ static void gatt_store_ccc_cf(uint8_t id, const bt_addr_le_t *peer_addr)
 	}
 }
 
-#if defined(CONFIG_BT_SETTINGS) && defined(CONFIG_BT_SMP)
+#if defined(CONFIG_BT_SMP)
 BT_CONN_CB_DEFINE(gatt_conn_cb) = {
 	/* Also update the address of CCC or CF writes that happened before the
 	 * identity resolution. Note that to increase security in the future, we
@@ -1932,7 +2100,7 @@ BT_CONN_CB_DEFINE(gatt_conn_cb) = {
 	 */
 	.identity_resolved = bt_gatt_identity_resolved,
 };
-#endif /* CONFIG_BT_SETTINGS && CONFIG_BT_SMP */
+#endif /* CONFIG_BT_SMP */
 
 static void bt_gatt_service_init(void)
 {
@@ -1974,7 +2142,7 @@ void bt_gatt_init(void)
 		/* Make sure to not send SC indications until SC
 		 * settings are loaded
 		 */
-		atomic_set_bit(gatt_sc.flags, SC_INDICATE_PENDING);
+		atomic_set_bit(gatt_sc.flags, SC_WAIT_SETTINGS);
 	}
 #endif /* defined(CONFIG_BT_GATT_SERVICE_CHANGED) */
 
@@ -2036,8 +2204,8 @@ static void sc_indicate(uint16_t start, uint16_t end)
 	}
 
 submit:
-	if (atomic_test_bit(gatt_sc.flags, SC_INDICATE_PENDING)) {
-		LOG_DBG("indicate pending, waiting until complete...");
+	if (!sc_can_send()) {
+		LOG_DBG("indicate pending or not ready, waiting...");
 		return;
 	}
 
@@ -3501,12 +3669,23 @@ static int gatt_indicate(struct bt_conn *conn, uint16_t handle,
 	return err;
 }
 
+/* Keep the range of a Service Changed indication that could not be sent to a
+ * subscribed peer, for its next connection
+ */
+static void notify_sc_keep(const struct notify_data *data, uint8_t id, const bt_addr_le_t *peer)
+{
+	const struct sc_data *sc = data->ind_params->data;
+
+	sc_keep(id, peer, sys_le16_to_cpu(sc->start), sys_le16_to_cpu(sc->end));
+}
+
 static uint8_t notify_cb(const struct bt_gatt_attr *attr, uint16_t handle,
 			 void *user_data)
 {
 	struct notify_data *data = user_data;
 	struct bt_gatt_ccc_managed_user_data *ccc;
 	bool attempted = false;
+	bool sc;
 	size_t i;
 
 	if (!is_host_managed_ccc(attr)) {
@@ -3514,6 +3693,8 @@ static uint8_t notify_cb(const struct bt_gatt_attr *attr, uint16_t handle,
 	}
 
 	ccc = attr->user_data;
+	sc = IS_ENABLED(CONFIG_BT_GATT_SERVICE_CHANGED) && ccc == &sc_ccc &&
+	     data->type == BT_GATT_CCC_INDICATE;
 
 	/* Save Service Changed data if peer is not connected */
 	if (IS_ENABLED(CONFIG_BT_GATT_SERVICE_CHANGED) && ccc == &sc_ccc) {
@@ -3527,12 +3708,11 @@ static uint8_t notify_cb(const struct bt_gatt_attr *attr, uint16_t handle,
 
 			conn = gatt_conn_lookup_connected(cfg->id, &cfg->peer);
 			if (!conn) {
-				struct sc_data *sc;
+				struct sc_data *sc_range;
 
-				sc = (struct sc_data *)data->ind_params->data;
-				sc_save(cfg->id, &cfg->peer,
-					sys_le16_to_cpu(sc->start),
-					sys_le16_to_cpu(sc->end));
+				sc_range = (struct sc_data *)data->ind_params->data;
+				sc_cfg_update(cfg, sys_le16_to_cpu(sc_range->start),
+					      sys_le16_to_cpu(sc_range->end));
 				continue;
 			}
 
@@ -3544,6 +3724,8 @@ static uint8_t notify_cb(const struct bt_gatt_attr *attr, uint16_t handle,
 	for (i = 0; i < ARRAY_SIZE(ccc->cfg); i++) {
 		struct bt_gatt_ccc_cfg *cfg = &ccc->cfg[i];
 		struct bt_conn *conn;
+		bt_addr_le_t peer;
+		uint8_t id;
 		int err;
 
 		/* The consolidated value may be for a different peer, and the
@@ -3554,13 +3736,22 @@ static uint8_t notify_cb(const struct bt_gatt_attr *attr, uint16_t handle,
 			continue;
 		}
 
-		conn = gatt_conn_lookup(cfg->id, &cfg->peer);
-		if (!conn) {
-			continue;
+		/* Sending can block, and the peer can be unpaired meanwhile */
+		id = cfg->id;
+		bt_addr_le_copy(&peer, &cfg->peer);
+
+		conn = gatt_conn_lookup(id, &peer);
+		if (conn != NULL && conn->state != BT_CONN_CONNECTED) {
+			bt_conn_unref(conn);
+			conn = NULL;
 		}
 
-		if (conn->state != BT_CONN_CONNECTED) {
-			bt_conn_unref(conn);
+		if (conn == NULL) {
+			if (sc) {
+				/* Disconnected since the check above */
+				notify_sc_keep(data, id, &peer);
+			}
+
 			continue;
 		}
 
@@ -3588,6 +3779,8 @@ static uint8_t notify_cb(const struct bt_gatt_attr *attr, uint16_t handle,
 			err = gatt_indicate(conn, data->handle, data->ind_params);
 			if (err == 0) {
 				data->ind_params->_ref++;
+			} else if (sc) {
+				notify_sc_keep(data, id, &peer);
 			}
 		} else if ((data->type == BT_GATT_CCC_NOTIFY) &&
 			   (cfg->value & BT_GATT_CCC_NOTIFY)) {
@@ -4132,14 +4325,22 @@ int bt_gatt_deferred_error_rsp(uint32_t id, int err)
 }
 #endif /* CONFIG_BT_GATT_DEFERRED_RSP */
 
+/* Connections with a restored Service Changed indication waiting for completion */
+static ATOMIC_DEFINE(sc_restore_pending, CONFIG_BT_MAX_CONN);
+
 static void sc_restore_rsp(struct bt_conn *conn,
 			   struct bt_gatt_indicate_params *params, uint8_t err)
 {
+	uint8_t index = bt_conn_index(conn);
+	struct gatt_sc_cfg *target = sc_restore_target[index];
 #if defined(CONFIG_BT_GATT_CACHING)
 	struct gatt_cf_cfg *cfg;
 #endif
 
 	LOG_DBG("err 0x%02x", err);
+
+	sc_restore_target[index] = NULL;
+	atomic_clear_bit(sc_restore_pending, index);
 
 #if defined(CONFIG_BT_GATT_CACHING)
 	/* BLUETOOTH CORE SPECIFICATION Version 5.3 | Vol 3, Part G page 1476:
@@ -4150,7 +4351,7 @@ static void sc_restore_rsp(struct bt_conn *conn,
 	 * for the Service Changed characteristic
 	 */
 
-	if (bt_att_fixed_chan_only(conn)) {
+	if (err == BT_ATT_ERR_SUCCESS && bt_att_fixed_chan_only(conn)) {
 		cfg = find_cf_cfg(conn);
 		if (cfg && CF_ROBUST_CACHING(cfg)) {
 			set_change_aware(cfg, true);
@@ -4158,12 +4359,12 @@ static void sc_restore_rsp(struct bt_conn *conn,
 	}
 #endif /* CONFIG_BT_GATT_CACHING */
 
-	if (!err && IS_ENABLED(CONFIG_BT_GATT_SERVICE_CHANGED)) {
-		struct gatt_sc_cfg *gsc_cfg = find_sc_cfg(conn->id, gatt_conn_dst(conn));
-
-		if (gsc_cfg) {
-			sc_reset(gsc_cfg);
-		}
+	/* Clear the saved range only if nothing was added to it since it was
+	 * sent, otherwise keep it for the next connection.
+	 */
+	if (!err && IS_ENABLED(CONFIG_BT_GATT_SERVICE_CHANGED) && target != NULL &&
+	    target == find_sc_cfg(conn->id, gatt_conn_dst(conn))) {
+		sc_reset(target);
 	}
 }
 
@@ -4190,8 +4391,18 @@ static void sc_restore(struct bt_conn *conn)
 
 	index = bt_conn_index(conn);
 
+	/* This is called again when the link is encrypted and when an EATT
+	 * bearer connects. The saved range is cleared when the indication
+	 * already sent is confirmed, so do not send it again meanwhile.
+	 */
+	if (atomic_test_and_set_bit(sc_restore_pending, index)) {
+		LOG_DBG("SC restore already pending");
+		return;
+	}
+
 	sc_range[index][0] = sys_cpu_to_le16(cfg->data.start);
 	sc_range[index][1] = sys_cpu_to_le16(cfg->data.end);
+	sc_restore_target[index] = cfg;
 
 	sc_restore_params[index].attr = &_1_gatt_svc.attrs[2];
 	sc_restore_params[index].func = sc_restore_rsp;
@@ -4199,6 +4410,8 @@ static void sc_restore(struct bt_conn *conn)
 	sc_restore_params[index].len = sizeof(sc_range[index]);
 
 	if (bt_gatt_indicate(conn, &sc_restore_params[index])) {
+		sc_restore_target[index] = NULL;
+		atomic_clear_bit(sc_restore_pending, index);
 		LOG_ERR("SC restore indication failed");
 	}
 }
@@ -7732,9 +7945,13 @@ static int sc_set(const char *name, size_t len_rd, settings_read_cb read_cb,
 static int sc_commit(void)
 {
 	atomic_set_bit(gatt_sc.flags, SC_LOAD);
-	atomic_clear_bit(gatt_sc.flags, SC_INDICATE_PENDING);
 
-	if (atomic_test_bit(gatt_sc.flags, SC_RANGE_CHANGED)) {
+	/* The bonds are loaded only once the host is ready, see bt_enable() */
+	if (bt_is_ready()) {
+		atomic_clear_bit(gatt_sc.flags, SC_WAIT_SETTINGS);
+	}
+
+	if (atomic_test_bit(gatt_sc.flags, SC_RANGE_CHANGED) && sc_can_send()) {
 		/* Schedule SC indication since the range has changed */
 		sc_work_submit(SC_TIMEOUT);
 	}
