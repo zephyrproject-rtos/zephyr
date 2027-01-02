@@ -18,14 +18,25 @@ static int max30210_thread_cb(const struct device *dev)
 {
 	const struct max30210_config *config = dev->config;
 	struct max30210_data *data = dev->data;
-	int ret;
+	int ret, status_ret;
 	uint8_t status;
 
 	/*Clear the Status*/
-	ret = max30210_reg_read(dev, STATUS, &status, 1);
-	if (ret < 0) {
-		LOG_ERR("Failed to read STATUS register: %d\n", ret);
+	status_ret = max30210_reg_read(dev, STATUS, &status, 1);
+	if (status_ret < 0) {
+		LOG_ERR("Failed to read STATUS register: %d\n", status_ret);
+#ifdef CONFIG_SENSOR_MAX30210_STREAM
+		status = (uint8_t)atomic_set(&data->pending_status, 0);
+		if (status == 0) {
+			return -EFAULT;
+		}
+#else
 		return -EFAULT;
+#endif
+	} else {
+#ifdef CONFIG_SENSOR_MAX30210_STREAM
+		status |= (uint8_t)atomic_set(&data->pending_status, 0);
+#endif
 	}
 
 	if (data->temp_hi_handler && (status & TEMP_HI_MASK)) {
@@ -43,19 +54,46 @@ static int max30210_thread_cb(const struct device *dev)
 	if (data->temp_rdy_handler && (status & TEMP_RDY_MASK)) {
 		data->temp_rdy_handler(dev, data->temp_rdy_trigger);
 	}
+#ifdef CONFIG_SENSOR_MAX30210_STREAM
+	if (data->stream_sqe && (status & FIFO_FULL_MASK)) {
+		max30210_stream_process(dev, status);
+	}
+#endif
 	if (data->a_fifo_full_handler && (status & FIFO_FULL_MASK)) {
 		data->a_fifo_full_handler(dev, data->a_fifo_full_trigger);
 	}
 
-	ret = gpio_pin_interrupt_configure_dt(&config->interrupt_gpio, GPIO_INT_EDGE_FALLING);
+	ret = gpio_pin_interrupt_configure_dt(&config->interrupt_gpio, GPIO_INT_EDGE_TO_ACTIVE);
 	if (ret < 0) {
 		LOG_ERR("Failed to reconfigure GPIO interrupt: %d\n", ret);
 		return -EFAULT;
 	}
-	return 0;
+	return status_ret < 0 ? -EFAULT : 0;
 }
 
 #endif /* CONFIG_MAX30210_TRIGGER_OWN_THREAD || CONFIG_MAX30210_TRIGGER_GLOBAL_THREAD */
+
+#ifdef CONFIG_SENSOR_MAX30210_STREAM
+void max30210_defer_status(const struct device *dev, uint8_t status)
+{
+	struct max30210_data *data = dev->data;
+
+	if (status == 0) {
+		return;
+	}
+
+	atomic_or(&data->pending_status, status);
+#if defined(CONFIG_MAX30210_TRIGGER_OWN_THREAD)
+	k_sem_give(&data->gpio_sem);
+#elif defined(CONFIG_MAX30210_TRIGGER_GLOBAL_THREAD)
+	int ret = k_work_submit(&data->work);
+
+	if (ret < 0) {
+		LOG_ERR("Failed to submit deferred status work: %d", ret);
+	}
+#endif
+}
+#endif
 
 /**
  * @brief MAX30210 GPIO interrupt callback
@@ -252,7 +290,7 @@ int max30210_trigger_set(const struct device *dev, const struct sensor_trigger *
 		LOG_ERR("Failed to read STATUS register: %d\n", ret);
 		return ret;
 	}
-	ret = gpio_pin_interrupt_configure_dt(&config->interrupt_gpio, GPIO_INT_EDGE_FALLING);
+	ret = gpio_pin_interrupt_configure_dt(&config->interrupt_gpio, GPIO_INT_EDGE_TO_ACTIVE);
 	if (ret < 0) {
 		LOG_ERR("Failed to configure GPIO interrupt: %d\n", ret);
 		return ret;
@@ -292,7 +330,7 @@ int max30210_init_interrupt(const struct device *dev)
 		return ret;
 	}
 
-	ret = gpio_pin_interrupt_configure_dt(&config->interrupt_gpio, GPIO_INT_EDGE_FALLING);
+	ret = gpio_pin_interrupt_configure_dt(&config->interrupt_gpio, GPIO_INT_EDGE_TO_ACTIVE);
 	if (ret < 0) {
 		LOG_ERR("Failed to configure GPIO interrupt: %d\n", ret);
 		return ret;

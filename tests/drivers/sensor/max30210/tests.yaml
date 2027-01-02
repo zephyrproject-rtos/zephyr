@@ -1,0 +1,15 @@
+tests:
+  drivers.sensor.max30210.decoder:
+    tags:
+      - drivers
+      - sensor
+    integration_platforms:
+      - qemu_cortex_m3
+  drivers.sensor.max30210.status_own_thread:
+    extra_args:
+      - MAX30210_TEST_OWN_THREAD=1
+    tags:
+      - drivers
+      - sensor
+    integration_platforms:
+      - qemu_cortex_m3
