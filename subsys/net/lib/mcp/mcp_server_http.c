@@ -716,6 +716,7 @@ static int mcp_endpoint_post_handler(struct http_client_ctx *client,
 		LOG_DBG("Serialized response: %s", response_ctx->body);
 		break;
 	case MCP_METHOD_NOTIF_INITIALIZED:
+	case MCP_METHOD_NOTIF_CANCELLED:
 		response_ctx->status = HTTP_202_ACCEPTED;
 		break;
 	default:
