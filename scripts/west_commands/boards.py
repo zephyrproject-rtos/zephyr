@@ -18,6 +18,17 @@ import list_boards
 import zephyr_module
 
 
+def get_board_roots(manifest):
+    """Return the board, SoC and architecture roots for this workspace."""
+    roots = {key: [ZEPHYR_BASE] for key in ('arch_root', 'board_root', 'soc_root')}
+    for module in zephyr_module.parse_modules(ZEPHYR_BASE, manifest):
+        settings = module.meta.get('build', {}).get('settings', {})
+        for key, paths in roots.items():
+            if (root := settings.get(key)) is not None:
+                paths.append(Path(module.project) / root)
+    return roots
+
+
 class Boards(WestCommand):
 
     def __init__(self):
@@ -77,18 +88,7 @@ class Boards(WestCommand):
         else:
             name_re = None
 
-        module_settings = {
-            'arch_root': [ZEPHYR_BASE],
-            'board_root': [ZEPHYR_BASE],
-            'soc_root': [ZEPHYR_BASE],
-        }
-
-        for module in zephyr_module.parse_modules(ZEPHYR_BASE, self.manifest):
-            for key in module_settings:
-                root = module.meta.get('build', {}).get('settings', {}).get(key)
-                if root is not None:
-                    module_settings[key].append(Path(module.project) / root)
-
+        module_settings = get_board_roots(self.manifest)
         args.arch_roots += module_settings['arch_root']
         args.board_roots += module_settings['board_root']
         args.soc_roots += module_settings['soc_root']

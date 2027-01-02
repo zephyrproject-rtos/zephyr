@@ -303,7 +303,31 @@ def _soc_series_and_family(systems):
     }
 
 
-def _generate_platforms(board_roots, soc_roots, arch_roots):
+def platform_for_board(target, board_roots, soc_roots, arch_roots):
+    """Look up a west board target without loading unrelated platform files."""
+    board_name = target.partition('/')[0].partition('@')[0]
+    platforms = list(_generate_platforms(board_roots, soc_roots, arch_roots, board_name))
+
+    # west build permits omitting the SoC on single-SoC boards.
+    if '//' in target:
+        socs = {platform.soc for platform in platforms}
+        if len(socs) != 1:
+            return None
+        target = target.replace('//', f'/{socs.pop()}/', 1)
+
+    for platform in platforms:
+        if target in platform.aliases:
+            return platform
+
+    if parsed := split_board_revision(target):
+        base, revision = parsed
+        for platform in platforms:
+            if platform.revision_format == 'custom' and base in platform.aliases:
+                return platform.with_revision(revision)
+    return None
+
+
+def _generate_platforms(board_roots, soc_roots, arch_roots, board_name=None):
     alias2target = {}
     target2board = {}
     target2soc = {}
@@ -312,7 +336,7 @@ def _generate_platforms(board_roots, soc_roots, arch_roots):
     legacy_files = []
 
     lb_args = Namespace(board_roots=board_roots, soc_roots=soc_roots, arch_roots=arch_roots,
-                        board=None, board_dir=None)
+                        board=board_name, board_dir=None)
     systems = list_hardware.find_v2_systems(lb_args)
     soc2seriesfamily = _soc_series_and_family(systems)
 

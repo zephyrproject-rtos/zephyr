@@ -10,6 +10,7 @@ import shlex
 import struct
 import sys
 import sysconfig
+from functools import cache
 
 import yaml
 from west.commands import Verbosity
@@ -25,7 +26,7 @@ from build_helpers import (
     load_domains,
 )
 from zcmake import DEFAULT_CMAKE_GENERATOR, CMakeCache, run_build, run_cmake
-from zephyr_ext_common import Forceable
+from zephyr_ext_common import ZEPHYR_BASE, ZEPHYR_SCRIPTS, Forceable
 
 _ARG_SEPARATOR = '--'
 
@@ -330,22 +331,41 @@ class Build(Forceable):
         except IndexError:
             pass
 
-    def _parse_extra_entry(self, arg, board):
-        equals = arg.find('=')
-        colon = arg.rfind(':', 0, equals)
-        if colon != -1:
-            elem = arg.split(':')
-            if elem[0] != 'platform':
-                # conditional configs other than platform
-                # (xxx:yyy:CONFIG_FOO=bar) are not supported by 'west build'
-                self.wrn(f'"west build" does not support conditional config "{arg}". Add '
-                         f'"-D{arg[colon+1:]}" to the supplied CMake arguments if desired.')
-                return None
-            elif elem[1] not in board:
-                return None
-            return elem[2]
-        else:
+    def _test_platform(self, board):
+        # Only load Twister's platform metadata for conditional test options.
+        from boards import get_board_roots
+
+        os.environ.setdefault('ZEPHYR_BASE', str(ZEPHYR_BASE))
+        twister_path = str(ZEPHYR_SCRIPTS / 'pylib' / 'twister')
+        if twister_path not in sys.path:
+            sys.path.insert(0, twister_path)
+        from twisterlib.platform import platform_for_board
+
+        roots = get_board_roots(self.manifest)
+        return platform_for_board(board, roots['board_root'], roots['soc_root'], roots['arch_root'])
+
+    def _parse_extra_entry(self, arg, board, get_platform):
+        # A value can itself contain colons, e.g. a URL or a Windows path.
+        parts = arg.split(':', 2)
+        if len(parts) != 3 or '=' in parts[0] or '=' in parts[1]:
             return arg
+        scope, selector, value = parts
+        if scope == 'platform':
+            # Keep matching the supplied target even for boards without Twister metadata.
+            if board and selector in board:
+                return value
+            platform = get_platform()
+            if platform and (selector in platform.name or selector in platform.aliases):
+                return value
+            return None
+
+        platform = get_platform()
+        if scope in ('arch', 'simulation') and platform is not None:
+            return value if getattr(platform, scope) == selector else None
+
+        self.wrn(f'Cannot resolve conditional config "{arg}" for board "{board}". '
+                 f'Add "-D{value}" to the supplied CMake arguments if desired.')
+        return None
 
     def _resolve_test_item(self, board):
         """Resolve --test-item: derive source_dir from the test path and
@@ -365,6 +385,10 @@ class Build(Forceable):
             self.die("test item path does not exist")
 
     def _parse_test_item(self, test_item, board):
+        @cache
+        def get_platform():
+            return self._test_platform(board) if board else None
+
         found_test_metadata = False
         # keep sample.yaml and testcase.yaml until we completely switch to tests.yaml
         for yp in ['tests.yaml', 'sample.yaml', 'testcase.yaml']:
@@ -410,33 +434,20 @@ class Build(Forceable):
                     else:
                         arg_list = extra
 
-                    if data == 'extra_configs':
+                    if data in ('extra_args', 'extra_configs'):
                         args = []
-                        for arg in arg_list:
-                            entry = self._parse_extra_entry(arg, board)
-                            if entry is not None:
-                                args.append("-D{}".format(entry.replace('"', '\"')))
-                    elif data == 'extra_args':
-                        # Retain quotes around config options
-                        config_options = [
-                            arg for arg in arg_list
-                            if arg.startswith(("CONFIG_", "SB_CONFIG_"))
-                        ]
-                        non_config_option_candidates = [
-                            arg for arg in arg_list
-                            if not arg.startswith(("CONFIG_", "SB_CONFIG_"))
-                        ]
-                        args = ["-D{}".format(a.replace('"', '\"')) for a in config_options]
-
                         non_config_options = []
-                        for arg in non_config_option_candidates:
-                            entry = self._parse_extra_entry(arg, board)
-                            if entry is not None:
-                                non_config_options.append(entry)
-
-                        args.extend([
-                            "-D{}".format(arg.replace('"', '')) for arg in non_config_options
-                        ])
+                        for arg in arg_list:
+                            entry = self._parse_extra_entry(arg, board, get_platform)
+                            if entry is None:
+                                continue
+                            # Retain quotes around config options after removing the selector.
+                            is_config = entry.startswith(('CONFIG_', 'SB_CONFIG_'))
+                            if data == 'extra_configs' or is_config:
+                                args.append(f'-D{entry}')
+                            else:
+                                non_config_options.append('-D' + entry.replace('"', ''))
+                        args.extend(non_config_options)
                     elif data == 'extra_conf_files':
                         extra_conf_files.extend(arg_list)
                         continue
