@@ -34,6 +34,8 @@ LOG_MODULE_REGISTER(ipm_ti_k3_rproc, CONFIG_IPM_LOG_LEVEL);
 
 /* From TI's omap_remoteproc.h, which its K3 remoteproc drivers share. */
 #define RP_MBOX_CRASH        0xFFFFFF02U
+#define RP_MBOX_ECHO_REQUEST 0xFFFFFF03U
+#define RP_MBOX_ECHO_REPLY   0xFFFFFF04U
 #define RP_MBOX_SHUTDOWN     0xFFFFFF14U
 #define RP_MBOX_SHUTDOWN_ACK 0xFFFFFF15U
 
@@ -64,19 +66,37 @@ static void ipm_ti_k3_rproc_callback(const struct device *parent, void *user_dat
 {
 	const struct device *dev = user_data;
 	struct ipm_ti_k3_rproc_data *data = dev->data;
+	uint32_t resp;
 
-	if (msg != NULL && *(volatile uint32_t *)msg == RP_MBOX_SHUTDOWN) {
-		uint32_t ack = RP_MBOX_SHUTDOWN_ACK;
+	if (msg != NULL) {
+		switch (*(volatile uint32_t *)msg) {
+		case RP_MBOX_SHUTDOWN:
+			resp = RP_MBOX_SHUTDOWN_ACK;
 
-		if (ipm_send(parent, 0, id, &ack, sizeof(ack)) == 0) {
+			if (ipm_send(parent, 0, id, &resp, sizeof(resp)) == 0) {
+				/*
+				 * The host tears down the vrings and resets this core
+				 * once it has the ACK, so nothing more may run.
+				 */
+				halt_for_host_reset();
+			}
+			LOG_ERR("could not acknowledge the host's shutdown request");
+			return;
+		case RP_MBOX_ECHO_REQUEST:
+			resp = RP_MBOX_ECHO_REPLY;
+
+			if (ipm_send(parent, 0, id, &resp, sizeof(resp)) != 0) {
+				LOG_WRN("could not reply to host's echo request");
+			}
 			/*
-			 * The host tears down the vrings and resets this core
-			 * once it has the ACK, so nothing more may run.
+			 * Echo requests are in-band signals not meant for the
+			 * user application so return here instead of continuing
+			 * and forwarding the message
 			 */
-			halt_for_host_reset();
+			return;
+		default:
+			break;
 		}
-		LOG_ERR("could not acknowledge the host's shutdown request");
-		return;
 	}
 
 	if (data->callback != NULL) {
