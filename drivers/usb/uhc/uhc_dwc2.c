@@ -1651,6 +1651,13 @@ static void port_start_periodic(const struct device *dev)
 			continue;
 		}
 
+		if (next_frame != ch->data->scheduled_frame &&
+		    periodic_frame_overrun((next_frame - 1U) & PERIODIC_FRAME_MASK,
+					   ch->data->scheduled_frame)) {
+			/* The frame was missed, poll in the next one */
+			ch->data->scheduled_frame = next_frame;
+		}
+
 		if (next_frame == ch->data->scheduled_frame) {
 			LOG_DBG("TODO: Channel%d schedule periodic to frame=%u",
 				ch->index,
