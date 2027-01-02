@@ -289,7 +289,6 @@ class Build(Forceable):
 
         self._sanity_check()
         self._update_cache()
-        self.domains = load_domains(self.build_dir)
 
         self._run_build(args.target, args.domain)
 
