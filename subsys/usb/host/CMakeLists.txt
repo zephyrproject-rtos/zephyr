@@ -10,8 +10,11 @@ zephyr_library_sources(
   usbh_core.c
   usbh_api.c
   usbh_device.c
+  usbh_device_lifecycle.c
+  usbh_xfer_lifetime.c
+  usbh_xfer.c
   usbh_desc.c
-  usbh_class.c
+  usbh_hcd.c
 )
 
 if(CONFIG_USBH_SHELL OR CONFIG_USBH_HUB_CLASS)
@@ -21,6 +24,19 @@ endif()
 zephyr_library_sources_ifdef(
   CONFIG_USBH_SHELL
   usbh_shell.c
+)
+
+zephyr_library_sources_ifdef(
+  CONFIG_USBH_MSC
+  usbh_msc.c
+)
+
+zephyr_library_sources_ifdef(
+  CONFIG_USBH_MSC_CLASS
+  usbh_msc_bot_iface.c
+  usbh_msc_bot.c
+  usbh_msc_scsi.c
+  msc/usb_msc_lun.c
 )
 
 zephyr_library_sources_ifdef(

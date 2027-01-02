@@ -1,0 +1,43 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/delete-node/ &zephyr_udc0;
+
+/ {
+	zephyr_uhc0: uhc_vrt0 {
+		compatible = "zephyr,uhc-virtual";
+
+		zephyr_udc0: udc_vrt0 {
+			compatible = "zephyr,udc-virtual";
+			num-bidir-endpoints = <8>;
+			maximum-speed = "high-speed";
+		};
+	};
+
+	uhc_mock_full: uhc_mock0 {
+		compatible = "zephyr,uhc-api-mock";
+		mock-profile = <0>;
+	};
+
+	uhc_mock_bus: uhc_mock1 {
+		compatible = "zephyr,uhc-api-mock";
+		mock-profile = <1>;
+	};
+
+	uhc_mock_reset_only: uhc_mock2 {
+		compatible = "zephyr,uhc-api-mock";
+		mock-profile = <2>;
+	};
+
+	uhc_mock_prepare_only: uhc_mock3 {
+		compatible = "zephyr,uhc-api-mock";
+		mock-profile = <3>;
+	};
+
+	uhc_mock_no_bus: uhc_mock4 {
+		compatible = "zephyr,uhc-api-mock";
+		mock-profile = <4>;
+	};
+};
