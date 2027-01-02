@@ -100,35 +100,66 @@ config XTENSA_FATAL_BREADCRUMB
 config XTENSA_CP_SHARING
 	bool
 	help
-	  Selected when the kernel preserves the registers of the coprocessor
-	  XTENSA_CP_SHARING_ID across context switches, allowing multiple
-	  threads to use that coprocessor.
+	  Selected when the kernel preserves the registers of the coprocessors
+	  selected by XTENSA_CP<n>_SHARING across context switches, allowing
+	  multiple threads to use them.
 
-config XTENSA_CP_SHARING_ID
-	int
-	depends on XTENSA_CP_SHARING
-	range 1 7
-	default 1 if XTENSA_HIFI_SHARING
-	help
-	  Number of the coprocessor whose registers are preserved, as used by
-	  the XCHAL_CP<n> definitions of the core configuration.
+cp = 1
+rsource "Kconfig.template.cp_sharing"
+cp = 2
+rsource "Kconfig.template.cp_sharing"
+cp = 3
+rsource "Kconfig.template.cp_sharing"
+cp = 4
+rsource "Kconfig.template.cp_sharing"
+cp = 5
+rsource "Kconfig.template.cp_sharing"
+cp = 6
+rsource "Kconfig.template.cp_sharing"
+cp = 7
+rsource "Kconfig.template.cp_sharing"
 
 config XTENSA_EAGER_CP_SHARING
 	bool
-	select XTENSA_CP_SHARING
+	depends on XTENSA_CP_SHARING
 	help
-	  Selected to save and restore the registers of the shared coprocessor
+	  Selected to save and restore the registers of the shared coprocessors
 	  on every context switch and interrupt.
 
 config XTENSA_LAZY_CP_SHARING
 	bool
+	depends on XTENSA_CP_SHARING
 	depends on (SCHED_IPI_SUPPORTED && ARCH_HAS_DIRECTED_IPIS) || (MP_MAX_NUM_CPUS = 1)
-	select XTENSA_CP_SHARING
 	select ARCH_IPI_LAZY_COPROCESSORS_SAVE
 	help
-	  Selected to keep the shared coprocessor disabled for all threads but
+	  Selected to keep each shared coprocessor disabled for all threads but
 	  its current owner, and to save and restore its registers only when
 	  another thread uses it.
+
+choice XTENSA_CP_SHARING_MODEL
+	prompt "Coprocessor sharing model"
+	depends on XTENSA_CP_SHARING && !XTENSA_HIFI_SHARING
+	default XTENSA_CP_SHARING_MODEL_EAGER
+
+config XTENSA_CP_SHARING_MODEL_EAGER
+	bool "Eager coprocessor sharing"
+	select XTENSA_EAGER_CP_SHARING
+	help
+	  Save and restore the registers of the shared coprocessors on every
+	  context switch and interrupt. Every interrupt and context switch frame
+	  grows by the size of their save areas.
+
+config XTENSA_CP_SHARING_MODEL_LAZY
+	bool "Lazy coprocessor sharing"
+	depends on (SCHED_IPI_SUPPORTED && ARCH_HAS_DIRECTED_IPIS) || (MP_MAX_NUM_CPUS = 1)
+	select XTENSA_LAZY_CP_SHARING
+	help
+	  Keep each shared coprocessor disabled for all threads but the last
+	  one that used it, and save and restore its registers only when
+	  another thread executes one of its instructions. Every thread
+	  structure grows by the size of their save areas.
+
+endchoice
 
 menu "Xtensa HiFi Options"
 
@@ -180,6 +211,7 @@ config XTENSA_HIFI5
 config XTENSA_HIFI_SHARING
 	bool "HiFi register sharing"
 	depends on XTENSA_HIFI
+	select XTENSA_CP1_SHARING
 	help
 	  This option enables preservation of the hardware HiFi registers
 	  across context switches to allow multiple threads to perform

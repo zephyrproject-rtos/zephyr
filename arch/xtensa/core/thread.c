@@ -17,13 +17,13 @@
 LOG_MODULE_DECLARE(os, CONFIG_KERNEL_LOG_LEVEL);
 
 #ifdef CONFIG_XTENSA_CP_SHARING
-BUILD_ASSERT((XCHAL_CP_MASK & BIT(XTENSA_CP_ID)) != 0,
-	     "CONFIG_XTENSA_CP_SHARING_ID is not a coprocessor of this core");
+BUILD_ASSERT(XTENSA_CP_MASK != 0, "No coprocessor is selected for sharing");
+BUILD_ASSERT((XCHAL_CP_MASK & XTENSA_CP_MASK) == XTENSA_CP_MASK,
+	     "A shared coprocessor is not a coprocessor of this core");
 #endif
 
 #ifdef CONFIG_XTENSA_HIFI_SHARING
-BUILD_ASSERT(XTENSA_CP_ID == XCHAL_CP_ID_AUDIOENGINELX,
-	     "CONFIG_XTENSA_CP_SHARING_ID is not the HiFi coprocessor");
+BUILD_ASSERT(XCHAL_CP_ID_AUDIOENGINELX == 1, "The HiFi coprocessor is not coprocessor 1");
 #endif
 
 #ifdef CONFIG_USERSPACE
@@ -174,7 +174,27 @@ void arch_new_thread(struct k_thread *thread, k_thread_stack_t *stack,
 #endif
 
 #ifdef CONFIG_XTENSA_LAZY_CP_SHARING
-	memset(thread->arch.cp_regs, 0, sizeof(thread->arch.cp_regs));
+#ifdef CONFIG_XTENSA_CP1_SHARING
+	memset(thread->arch.cp1_regs, 0, sizeof(thread->arch.cp1_regs));
+#endif
+#ifdef CONFIG_XTENSA_CP2_SHARING
+	memset(thread->arch.cp2_regs, 0, sizeof(thread->arch.cp2_regs));
+#endif
+#ifdef CONFIG_XTENSA_CP3_SHARING
+	memset(thread->arch.cp3_regs, 0, sizeof(thread->arch.cp3_regs));
+#endif
+#ifdef CONFIG_XTENSA_CP4_SHARING
+	memset(thread->arch.cp4_regs, 0, sizeof(thread->arch.cp4_regs));
+#endif
+#ifdef CONFIG_XTENSA_CP5_SHARING
+	memset(thread->arch.cp5_regs, 0, sizeof(thread->arch.cp5_regs));
+#endif
+#ifdef CONFIG_XTENSA_CP6_SHARING
+	memset(thread->arch.cp6_regs, 0, sizeof(thread->arch.cp6_regs));
+#endif
+#ifdef CONFIG_XTENSA_CP7_SHARING
+	memset(thread->arch.cp7_regs, 0, sizeof(thread->arch.cp7_regs));
+#endif
 #endif /* CONFIG_XTENSA_LAZY_CP_SHARING */
 
 #ifdef CONFIG_KERNEL_COHERENCE
@@ -225,23 +245,21 @@ int arch_float_enable(struct k_thread *thread, unsigned int options)
 /**
  * @brief Drop shared coprocessor ownership of a thread.
  *
- * Clears the shared coprocessor owner of the thread's CPU if it is @p thread.
+ * Clears each shared coprocessor owner that is @p thread, on every CPU: the
+ * thread can still own a coprocessor on a CPU it has since left.
  *
- * @param thread Thread giving up the shared coprocessor.
+ * @param thread Thread giving up the shared coprocessors.
  */
 void xtensa_cp_disown(struct k_thread *thread)
 {
-	unsigned int cpu_id = 0;
-	struct k_thread *owner;
+	for (unsigned int i = 0U; i < CONFIG_MP_MAX_NUM_CPUS; i++) {
+		for (unsigned int cp = 1U; cp <= XTENSA_CP_MAX; cp++) {
+			if ((XTENSA_CP_MASK & BIT(cp)) == 0U) {
+				continue;
+			}
 
-#if CONFIG_MP_MAX_NUM_CPUS > 1
-	cpu_id = thread->base.cpu;
-#endif
-
-	owner = atomic_ptr_get(&_kernel.cpus[cpu_id].arch.cp_owner);
-
-	if (owner == thread) {
-		atomic_ptr_set(&_kernel.cpus[cpu_id].arch.cp_owner, NULL);
+			(void)atomic_ptr_cas(&_kernel.cpus[i].arch.cp_owner[cp - 1U], thread, NULL);
+		}
 	}
 }
 #endif
@@ -260,12 +278,12 @@ int arch_coprocessors_disable(struct k_thread *thread)
 
 	/*
 	 * This routine is only called when aborting a thread and we
-	 * deliberately do not disable the coprocessor here.
+	 * deliberately do not disable the coprocessors here.
 	 * 1. Such disabling can only be done for the current CPU, and we do
 	 *    not have control over which CPU the thread is running on.
 	 * 2. If the thread (being deleted) is a currently executing thread,
 	 *    there will be a context switch to another thread and that CPU
-	 *    will automatically disable the coprocessor upon the switch.
+	 *    will automatically disable the coprocessors upon the switch.
 	 */
 	enotsup = false;
 #endif
