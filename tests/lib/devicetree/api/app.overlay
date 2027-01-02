@@ -17,6 +17,7 @@
 
 	chosen {
 		ztest,gpio = &test_nodelabel;
+		ztest,spi-device = &test_spi_dev_no_cs;
 	};
 
 	zephyr,user {
