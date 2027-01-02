@@ -13,6 +13,7 @@ contribute a page for their tool.
 
    clion.rst
    coccinelle.rst
+   iar_embedded_workbench_ide.rst
    ide_for_zephyr_vscode_ext.rst
    kapa_ai.rst
    stm32cubeide.rst
