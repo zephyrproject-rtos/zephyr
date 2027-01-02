@@ -16,6 +16,8 @@
 		zephyr,console = &uart0;
 		zephyr,shell-uart = &uart0;
 		zephyr,sram = &mem0;
+		/* Scratch RAM for net tftp get_ddr/put_ddr and flash mem_read/mem_write */
+		zephyr,staging-ram = &low_ddr;
 	};
 
 	aliases {
