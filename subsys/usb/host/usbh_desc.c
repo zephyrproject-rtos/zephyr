@@ -4,14 +4,60 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <errno.h>
+#include <stddef.h>
+
 #include <zephyr/drivers/usb/uhc.h>
 #include <zephyr/usb/usb_ch9.h>
+#include <zephyr/sys/byteorder.h>
 #include <zephyr/logging/log.h>
 
 #include "usbh_class.h"
 #include "usbh_desc.h"
 
 LOG_MODULE_REGISTER(usbh_desc, CONFIG_USBH_LOG_LEVEL);
+
+int usbh_desc_cfg_bounds(const struct usb_cfg_descriptor *cfg, size_t available_len,
+			 const void **desc_end)
+{
+	const uint8_t *base;
+	uint16_t total;
+	size_t total_sz;
+
+	if (cfg == NULL || desc_end == NULL) {
+		return -EINVAL;
+	}
+
+	if (available_len < sizeof(*cfg)) {
+		return -EINVAL;
+	}
+
+	if (cfg->bLength < sizeof(*cfg) || cfg->bLength > available_len) {
+		return -EINVAL;
+	}
+
+	if (cfg->bDescriptorType != USB_DESC_CONFIGURATION) {
+		return -EINVAL;
+	}
+
+	total = sys_le16_to_cpu(cfg->wTotalLength);
+	if (total < sizeof(*cfg) || total < cfg->bLength) {
+		return -EINVAL;
+	}
+
+	total_sz = total;
+	if (total_sz > available_len) {
+		return -EMSGSIZE;
+	}
+
+	/*
+	 * Caller must ensure @p cfg points at the start of a buffer of at least
+	 * @p available_len bytes.
+	 */
+	base = (const uint8_t *)cfg;
+	*desc_end = base + total_sz;
+	return 0;
+}
 
 bool usbh_desc_is_valid(const void *const desc,
 			const size_t size, const uint8_t type)
@@ -59,33 +105,72 @@ bool usbh_desc_is_valid_endpoint(const void *const desc)
 				  USB_DESC_ENDPOINT);
 }
 
-const void *usbh_desc_get_next(const void *const desc)
+bool usbh_desc_header_in_bounds(const void *desc, const void *desc_end)
 {
-	const struct usb_desc_header *const head = desc;
+	const struct usb_desc_header *head = desc;
+	const uint8_t *d = desc;
+	const uint8_t *end = desc_end;
+	ptrdiff_t remaining;
+
+	if (desc == NULL || desc_end == NULL || d >= end) {
+		return false;
+	}
+
+	remaining = end - d;
+	if (remaining < (ptrdiff_t)sizeof(*head)) {
+		return false;
+	}
+
+	if (head->bLength == 0U) {
+		return false;
+	}
+
+	if (head->bLength < sizeof(*head)) {
+		return false;
+	}
+
+	if (head->bLength > (size_t)remaining) {
+		return false;
+	}
+
+	return true;
+}
+
+const void *usbh_desc_get_next(const void *desc, const void *desc_end)
+{
+	const struct usb_desc_header *head = desc;
 	const void *next;
 
-	if (!usbh_desc_is_valid(desc, sizeof(const struct usb_desc_header), 0)) {
+	if (!usbh_desc_header_in_bounds(desc, desc_end)) {
+		return NULL;
+	}
+
+	if (!usbh_desc_is_valid(desc, sizeof(struct usb_desc_header), 0)) {
 		return NULL;
 	}
 
 	next = (const uint8_t *)desc + head->bLength;
 
-	if (!usbh_desc_is_valid(next, sizeof(const struct usb_desc_header), 0)) {
+	if (!usbh_desc_header_in_bounds(next, desc_end)) {
+		return NULL;
+	}
+
+	if (!usbh_desc_is_valid(next, sizeof(struct usb_desc_header), 0)) {
 		return NULL;
 	}
 
 	return next;
 }
 
-const void *usbh_desc_get_next_alt_setting(const void *const desc)
+const void *usbh_desc_get_next_alt_setting(const void *desc, const void *desc_end)
 {
 	const struct usb_desc_header *head = desc;
 
 	/* Skip the current interface descriptor */
-	head = usbh_desc_get_next(desc);
+	head = usbh_desc_get_next(desc, desc_end);
 
 	/* Seek to the next alternate setting for this interface */
-	for (; head != NULL; head = usbh_desc_get_next(head)) {
+	for (; head != NULL; head = usbh_desc_get_next(head, desc_end)) {
 		struct usb_if_descriptor *if_d = (void *)head;
 
 		if (head->bDescriptorType != USB_DESC_INTERFACE) {
@@ -174,7 +259,7 @@ int usbh_desc_fill_filter(const struct usb_desc_header *const desc,
 	return -EINVAL;
 }
 
-const void *usbh_desc_get_next_function(const void *const desc)
+const void *usbh_desc_get_next_function(const void *desc, const void *desc_end)
 {
 	const struct usb_desc_header *head = desc;
 	const struct usb_association_descriptor *const ass_d = desc;
@@ -188,7 +273,7 @@ const void *usbh_desc_get_next_function(const void *const desc)
 
 	while (true) {
 		/* If already on an Interface Association or Interface, this will skip it */
-		head = usbh_desc_get_next(head);
+		head = usbh_desc_get_next(head, desc_end);
 		if (head == NULL) {
 			break;
 		}
