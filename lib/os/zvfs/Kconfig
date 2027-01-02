@@ -77,6 +77,7 @@ if ZVFS_POLL
 
 config ZVFS_POLL_MAX
 	int "Max number of supported zvfs_poll() entries"
+	default 8 if WIFI_NM_WPA_SUPPLICANT_NAN_MGMT_IFACE && WIFI_NM_WPA_SUPPLICANT_NAN_DATA_IFACE
 	default 8 if NRF70_ENABLE_DUAL_VIF
 	default 6 if WIFI_NM_WPA_SUPPLICANT
 	default 4 if SHELL_BACKEND_TELNET

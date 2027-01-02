@@ -35,6 +35,14 @@ static K_KERNEL_STACK_DEFINE(iface_wq_stack, CONFIG_WIFI_NM_WPA_SUPPLICANT_WQ_ST
 #define IFACE_NOTIFY_TIMEOUT_MS 1000
 #define IFACE_NOTIFY_RETRY_MS 10
 
+/* NAN management (NMI) and NAN data path (NDI) interfaces are both added by
+ * bypassing the ctrl_iface "interface_add" command (see nan_add_handler()),
+ * so either Kconfig enables the shared nan_fifo/nan_sock channel.
+ */
+#define NAN_IFACE_SUPPORT_ENABLED                                                                \
+	(IS_ENABLED(CONFIG_WIFI_NM_WPA_SUPPLICANT_NAN_MGMT_IFACE) ||                              \
+	 IS_ENABLED(CONFIG_WIFI_NM_WPA_SUPPLICANT_NAN_DATA_IFACE))
+
 #include "supp_main.h"
 #include "supp_api.h"
 #include "supp_events.h"
@@ -480,6 +488,8 @@ static int add_interface(struct supplicant_context *ctx, struct net_if *iface)
 	struct wpa_supplicant *wpa_s;
 	char ifname[IFNAMSIZ + 1] = { 0 };
 	int ret, retry = 0, count = IFACE_NOTIFY_TIMEOUT_MS / IFACE_NOTIFY_RETRY_MS;
+	uint32_t caps;
+	bool nan_mgmt_role, nan_data_role;
 
 	ret = net_if_get_name(iface, ifname, sizeof(ifname) - 1);
 	if (ret < 0) {
@@ -494,8 +504,13 @@ static int add_interface(struct supplicant_context *ctx, struct net_if *iface)
 
 	LOG_DBG("Adding interface %s [%d] (%p)", ifname, net_if_get_by_iface(iface), iface);
 
-	if (IS_ENABLED(CONFIG_WIFI_NM_WPA_SUPPLICANT_NAN_MGMT_IFACE) &&
-	    IS_BIT_SET(get_iface_caps(iface), WIFI_TYPE_NAN)) {
+	caps = get_iface_caps(iface);
+	nan_mgmt_role = IS_ENABLED(CONFIG_WIFI_NM_WPA_SUPPLICANT_NAN_MGMT_IFACE) &&
+			IS_BIT_SET(caps, WIFI_TYPE_NAN);
+	nan_data_role = IS_ENABLED(CONFIG_WIFI_NM_WPA_SUPPLICANT_NAN_DATA_IFACE) &&
+			IS_BIT_SET(caps, WIFI_TYPE_NAN_DATA);
+
+	if (nan_mgmt_role || nan_data_role) {
 		ret = zephyr_nan_add_iface(ctx, iface);
 	} else {
 		ret = zephyr_wpa_cli_global_cmd_v("interface_add %s %s %s %s",
@@ -564,7 +579,7 @@ static int del_interface(struct supplicant_context *ctx, struct net_if *iface)
 	struct wpa_supplicant *wpa_s;
 	union wpa_event_data *event = NULL;
 	struct iface_notify_done *done;
-	bool nan_mgmt;
+	bool nan_iface;
 	int ret;
 	char ifname[IFNAMSIZ + 1] = { 0 };
 
@@ -590,7 +605,8 @@ static int del_interface(struct supplicant_context *ctx, struct net_if *iface)
 		goto free;
 	}
 
-	nan_mgmt = IS_ENABLED(CONFIG_WIFI_NM_WPA_SUPPLICANT_NAN_MGMT_IFACE) && wpa_s->nan_mgmt;
+	nan_iface = (IS_ENABLED(CONFIG_WIFI_NM_WPA_SUPPLICANT_NAN_MGMT_IFACE) && wpa_s->nan_mgmt) ||
+		    (IS_ENABLED(CONFIG_WIFI_NM_WPA_SUPPLICANT_NAN_DATA_IFACE) && wpa_s->nan_data);
 
 	k_mutex_lock(&wpa_supplicant_mutex, K_FOREVER);
 #if defined(CONFIG_WIFI_MGMT_PMKSA_IMPORT) && defined(CONFIG_WIFI_NM_WPA_SUPPLICANT_PMKSA_CACHE)
@@ -654,11 +670,11 @@ static int del_interface(struct supplicant_context *ctx, struct net_if *iface)
 		goto out;
 	}
 
-	/* For a NAN management interface, hostap already removed and freed
-	 * wpa_s as part of handling EVENT_INTERFACE_REMOVED above, so there
-	 * is no interface left for interface_remove to act on.
+	/* For a NAN management or NAN data path interface, hostap already
+	 * removed and freed wpa_s as part of handling EVENT_INTERFACE_REMOVED
+	 * above, so there is no interface left for interface_remove to act on.
 	 */
-	if (!nan_mgmt) {
+	if (!nan_iface) {
 		ret = zephyr_wpa_cli_global_cmd_v("interface_remove %s", ifname);
 		if (ret) {
 			LOG_ERR("Failed to remove interface %s", ifname);
@@ -948,8 +964,9 @@ static int register_supplicant_event_socket(struct supplicant_context *ctx)
  * only ever touched from the hostap_handler thread (inside eloop, driven by
  * wpa_supplicant_run()). add_interface() itself runs on whichever thread
  * raised the net_if admin-up event, so the request to add a NAN management
- * interface has to be marshaled onto the hostap_handler thread the same way
- * driver events are (event_socket_handler() above), instead of calling
+ * (NMI) or NAN data path (NDI) interface has to be marshaled onto the
+ * hostap_handler thread the same way driver events are
+ * (event_socket_handler() above), instead of calling
  * wpa_supplicant_add_iface() directly from add_interface().
  */
 static void nan_add_handler(int sock, void *eloop_ctx, void *user_data)
@@ -977,10 +994,17 @@ static void nan_add_handler(int sock, void *eloop_ctx, void *user_data)
 
 			if (net_if_get_name(iface, ifname, sizeof(ifname) - 1) >= 0 &&
 			    wpa_supplicant_get_iface(ctx->supplicant, ifname) == NULL) {
+				uint32_t caps = get_iface_caps(iface);
+
 				wpa_iface.ifname = ifname;
 				wpa_iface.driver = "zephyr";
 				wpa_iface.ctrl_interface = "zephyr";
-				wpa_iface.nan_mgmt = true;
+				wpa_iface.nan_mgmt =
+					IS_ENABLED(CONFIG_WIFI_NM_WPA_SUPPLICANT_NAN_MGMT_IFACE) &&
+					IS_BIT_SET(caps, WIFI_TYPE_NAN);
+				wpa_iface.nan_data =
+					IS_ENABLED(CONFIG_WIFI_NM_WPA_SUPPLICANT_NAN_DATA_IFACE) &&
+					IS_BIT_SET(caps, WIFI_TYPE_NAN_DATA);
 
 				if (wpa_supplicant_add_iface(ctx->supplicant,
 							     &wpa_iface, NULL) == NULL) {
@@ -1067,7 +1091,7 @@ static void handler(void)
 
 	register_supplicant_event_socket(ctx);
 
-	if (IS_ENABLED(CONFIG_WIFI_NM_WPA_SUPPLICANT_NAN_MGMT_IFACE)) {
+	if (NAN_IFACE_SUPPORT_ENABLED) {
 		register_nan_add_socket(ctx);
 	}
 
@@ -1084,7 +1108,7 @@ static void handler(void)
 
 	eloop_unregister_read_sock(ctx->sock);
 
-	if (IS_ENABLED(CONFIG_WIFI_NM_WPA_SUPPLICANT_NAN_MGMT_IFACE)) {
+	if (NAN_IFACE_SUPPORT_ENABLED) {
 		eloop_unregister_read_sock(ctx->nan_sock);
 	}
 
@@ -1097,7 +1121,7 @@ out:
 
 	close(ctx->sock);
 
-	if (IS_ENABLED(CONFIG_WIFI_NM_WPA_SUPPLICANT_NAN_MGMT_IFACE) && ctx->nan_sock >= 0) {
+	if (NAN_IFACE_SUPPORT_ENABLED && ctx->nan_sock >= 0) {
 		close(ctx->nan_sock);
 	}
 

@@ -3948,6 +3948,13 @@ struct net_if *net_if_get_wifi_sap(void);
 struct net_if *net_if_get_wifi_nan(void);
 
 /**
+ * @brief Get Wi-Fi NAN (Neighbor Awareness Networking) data path interface.
+ *
+ * @return Pointer to network interface, NULL if not found.
+ */
+struct net_if *net_if_get_wifi_nan_data(void);
+
+/**
  * @brief Get network interface name.
  *
  * @details If interface name support is not enabled, empty string is returned.

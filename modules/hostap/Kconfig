@@ -32,12 +32,16 @@ config ZVFS_OPEN_ADD_SIZE_WIFI_NM_WPA_SUPPLICANT
 
 config ZVFS_EVENTFD_ADD_SIZE_WIFI_NM_WPA_SUPPLICANT
 	int "Number of eventfds needed by hostap"
-	default 11 if WIFI_NM_WPA_SUPPLICANT_NAN_MGMT_IFACE
+	default 13 if WIFI_NM_WPA_SUPPLICANT_NAN_MGMT_IFACE && WIFI_NM_WPA_SUPPLICANT_NAN_DATA_IFACE
+	default 11 if WIFI_NM_WPA_SUPPLICANT_NAN_MGMT_IFACE || WIFI_NM_WPA_SUPPLICANT_NAN_DATA_IFACE
 	default 8
 	help
 	  The WPA supplicant and hostapd allocate several zvfs eventfds, e.g. for
 	  the supplicant event socket and the local/global control interface
-	  socket pairs.
+	  socket pairs. Each additional NAN-family wpa_supplicant interface
+	  (NMI, NDI) allocates its own local control interface eventfd pair, so
+	  a dedicated NMI net_if and a dedicated NDI net_if together need more
+	  than a single extra NAN interface does.
 
 config WIFI_NM_WPA_SUPPLICANT_GLOBAL_HEAP
 	bool "Use Zephyr kernel heap for Wi-Fi driver"
@@ -621,6 +625,18 @@ config WIFI_NM_WPA_SUPPLICANT_NAN_MGMT_IFACE
 	  instead of running the NAN Discovery Engine on the station
 	  interface. Requires a driver that exposes a separate net_if for NAN
 	  and registers it as WIFI_TYPE_NAN. If unsure, say N.
+
+config WIFI_NM_WPA_SUPPLICANT_NAN_DATA_IFACE
+	bool "Dedicated NAN data path interface"
+	depends on WIFI_NM_WPA_SUPPLICANT_NAN
+	help
+	  Add a driver-provided net_if for NAN data path (NDP) to
+	  wpa_supplicant with nan_data=true (hostap's wpa_interface::nan_data).
+	  Requires a driver that exposes a net_if for the NAN data interface
+	  (NDI) and registers it as WIFI_TYPE_NAN_DATA. A driver with a single
+	  vdev can report both WIFI_TYPE_NAN and WIFI_TYPE_NAN_DATA on the
+	  same net_if, in which case this option should be enabled alongside
+	  WIFI_NM_WPA_SUPPLICANT_NAN_MGMT_IFACE. If unsure, say N.
 
 config WIFI_NAN_MAX_SSI_LEN
 	int "Maximum length of NAN service specific info"

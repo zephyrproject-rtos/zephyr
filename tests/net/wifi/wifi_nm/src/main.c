@@ -187,5 +187,48 @@ ZTEST(net_wifi, test_wifi_nm_managed)
 	zassert_true(wifi_nm_op_called, "Scan callback not called");
 }
 
+ZTEST(net_wifi, test_wifi_nm_multiple_roles_per_iface)
+{
+	struct wifi_nm_instance *nm = wifi_nm_get_instance("test");
+	struct net_if *iface = net_if_get_first_wifi();
+	unsigned char expected_types = BIT(WIFI_TYPE_NAN) | BIT(WIFI_TYPE_NAN_DATA);
+	unsigned int iface_entries = 0;
+	int ret;
+
+	zassert_not_null(iface, "No Wi-Fi interface available for test");
+	ret = wifi_nm_register_mgd_type_iface(nm, WIFI_TYPE_MAX, iface);
+	zassert_equal(ret, -EINVAL, "Invalid interface type was accepted");
+	ret = wifi_nm_unregister_mgd_iface(nm, iface);
+	zassert_true(ret == 0 || ret == -ENOENT,
+		     "Failed to clear existing managed interface");
+
+	ret = wifi_nm_register_mgd_type_iface(nm, WIFI_TYPE_NAN, iface);
+	zassert_equal(ret, 0, "Failed to register NAN management role");
+	ret = wifi_nm_register_mgd_type_iface(nm, WIFI_TYPE_NAN_DATA, iface);
+	zassert_equal(ret, 0, "Failed to register NAN data role");
+	for (int i = 0; i < CONFIG_WIFI_NM_MAX_MANAGED_INTERFACES; i++) {
+		if (nm->mgd_ifaces[i].iface == iface) {
+			iface_entries++;
+		}
+	}
+	zassert_equal(iface_entries, 1,
+		      "Multiple roles created duplicate interface entries");
+	zassert_equal(wifi_nm_get_type_iface(iface), expected_types,
+		      "Interface role mask was not combined");
+	zassert_equal(net_if_get_wifi_nan(), iface,
+		      "NAN management lookup did not find interface");
+	zassert_equal(net_if_get_wifi_nan_data(), iface,
+		      "NAN data lookup did not find interface");
+
+	ret = wifi_nm_register_mgd_type_iface(nm, WIFI_TYPE_NAN, iface);
+	zassert_equal(ret, 0, "Repeated role registration failed");
+	zassert_equal(wifi_nm_get_type_iface(iface), expected_types,
+		      "Repeated role registration changed the role mask");
+
+	ret = wifi_nm_unregister_mgd_iface(nm, iface);
+	zassert_equal(ret, 0, "Failed to unregister managed interface");
+	zassert_equal(wifi_nm_get_type_iface(iface), 0,
+		      "Unregister did not clear all interface roles");
+}
 
 ZTEST_SUITE(net_wifi, NULL, NULL, NULL, NULL, NULL);

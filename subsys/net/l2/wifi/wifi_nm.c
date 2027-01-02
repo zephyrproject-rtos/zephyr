@@ -105,7 +105,13 @@ int wifi_nm_register_mgd_iface(struct wifi_nm_instance *nm, struct net_if *iface
 int wifi_nm_register_mgd_type_iface(struct wifi_nm_instance *nm,
 		enum wifi_nm_iface_type type, struct net_if *iface)
 {
+	int free_index = -1;
+
 	if (!nm || !iface) {
+		return -EINVAL;
+	}
+
+	if ((unsigned int)type >= (unsigned int)WIFI_TYPE_MAX) {
 		return -EINVAL;
 	}
 
@@ -114,6 +120,9 @@ int wifi_nm_register_mgd_type_iface(struct wifi_nm_instance *nm,
 	}
 
 	k_mutex_lock(&wifi_nm_lock, K_FOREVER);
+	/* Scan the whole table before falling back to a free slot, so a hole left
+	 * by a prior unregister doesn't cause this iface to be registered twice.
+	 */
 	for (int i = 0; i < CONFIG_WIFI_NM_MAX_MANAGED_INTERFACES; i++) {
 		if (nm->mgd_ifaces[i].iface == iface) {
 			/* A single interface can serve multiple roles (e.g. both
@@ -126,12 +135,16 @@ int wifi_nm_register_mgd_type_iface(struct wifi_nm_instance *nm,
 			return 0;
 		}
 
-		if (!nm->mgd_ifaces[i].iface) {
-			nm->mgd_ifaces[i].iface = iface;
-			nm->mgd_ifaces[i].type = BIT(type);
-			k_mutex_unlock(&wifi_nm_lock);
-			return 0;
+		if (nm->mgd_ifaces[i].iface == NULL && free_index < 0) {
+			free_index = i;
 		}
+	}
+
+	if (free_index >= 0) {
+		nm->mgd_ifaces[free_index].iface = iface;
+		nm->mgd_ifaces[free_index].type = BIT(type);
+		k_mutex_unlock(&wifi_nm_lock);
+		return 0;
 	}
 	k_mutex_unlock(&wifi_nm_lock);
 
