@@ -226,6 +226,10 @@ config BT_GATT_ENFORCE_CHANGE_UNAWARE
 	  a client until it becomes change-aware."
 	  In case the service cannot deal with sudden errors (-EAGAIN) then it
 	  shall not use this option.
+	  ATT drops a queued notification if the client is change-unaware when
+	  ATT is about to send it, even after bt_gatt_notify_cb() returned 0,
+	  and its callback does not run. A notification already passed to
+	  L2CAP is not affected.
 
 endif # BT_GATT_CACHING
 
