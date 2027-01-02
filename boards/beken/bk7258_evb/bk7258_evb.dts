@@ -1,0 +1,47 @@
+/*
+ * Copyright (c) 2026 Beken Corporation
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/dts-v1/;
+
+#include <beken/bk7258.dtsi>
+
+/ {
+	compatible = "beken,bk7258-evb";
+	model = "Beken BK7258 EVB";
+
+	chosen {
+		zephyr,console = &uart0;
+		zephyr,shell-uart = &uart0;
+		zephyr,sram = &sram0;
+		zephyr,flash = &flash0;
+		zephyr,code-partition = &slot0_partition;
+	};
+};
+
+&flash0 {
+	partitions {
+		ranges;
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		boot_partition: partition@0 {
+			compatible = "zephyr,mapped-partition";
+			reg = <0x0 0x150000>;
+			label = "first-stage";
+			read-only;
+		};
+
+		slot0_partition: partition@150000 {
+			compatible = "zephyr,mapped-partition";
+			reg = <0x150000 0x121000>;
+			label = "image-0";
+		};
+	};
+};
+
+&uart0 {
+	status = "okay";
+};

@@ -1,0 +1,12 @@
+# Copyright (c) 2026 Beken Corporation
+# SPDX-License-Identifier: Apache-2.0
+
+tests:
+  boards.beken.bk7258_evb.vendor_firmware:
+    build_only: true
+    tags:
+      - soc
+    platform_allow:
+      - bk7258_evb/bk7258
+    integration_platforms:
+      - bk7258_evb/bk7258
