@@ -118,6 +118,19 @@ config SCHED_CPU_MASK_DEFAULT_SINGLE_CPU
 	  workqueue, stay on CPU 0. The idle threads are not affected.
 	  SCHED_CPU_MASK_PIN_ONLY already defaults to CPU 0.
 
+config SCHED_CPU_MASK_DEFAULT_INHERIT
+	bool "Inherit parent thread CPU mask"
+	depends on SCHED_CPU_MASK
+	help
+	  When enabled, newly created threads inherit their parent's CPU mask.
+	  This prevents a thread from spawning children that are allowed to
+	  run on CPUs that it is not allowed to run on itself.
+
+	  A thread's mask can still be changed with k_thread_cpu_mask_enable().
+
+	  If CONFIG_SCHED_CPU_MASK_PIN_ONLY is enabled, children are pinned to
+	  the same CPU as their parent.
+
 config TRACE_SCHED_IPI
 	bool "Test IPI"
 	help
