@@ -1,0 +1,15 @@
+# Copyright (c) 2026 Chingbin Li <liqb365@163.com>
+# SPDX-License-Identifier: Apache-2.0
+
+if BOARD_NUCLEI_DDR200T
+
+config THREAD_LOCAL_STORAGE
+	default y
+
+config BUILD_OUTPUT_BIN
+	default n
+
+config HAS_COVERAGE_SUPPORT
+	default y
+
+endif

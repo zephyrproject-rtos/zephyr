@@ -1,0 +1,6 @@
+board:
+  name: nuclei_ddr200t
+  full_name: Nuclei DDR200T
+  vendor: nuclei
+  socs:
+    - name: e203

@@ -1,0 +1,23 @@
+# Copyright (c) 2026 Chingbin Li <liqb365@163.com>
+# SPDX-License-Identifier: Apache-2.0
+
+description: Nuclei E203 pin controller
+
+compatible: "nuclei,e203-pinctrl"
+
+include: base.yaml
+
+properties:
+  reg:
+    required: true
+
+child-binding:
+  description: |
+    Nuclei E203 pin configuration.
+
+  properties:
+    pinmux:
+      required: true
+      type: array
+      description: |
+        Nuclei E203 pin configuration (pin, IO function, bank).
