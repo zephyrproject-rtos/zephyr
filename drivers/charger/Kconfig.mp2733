@@ -1,0 +1,17 @@
+# Copyright 2026 Testo SE & Co. KGaA
+# SPDX-License-Identifier: Apache-2.0
+
+config CHARGER_MP2733
+	bool "MP2733 battery charger"
+	default y
+	depends on DT_HAS_MPS_MP2733_CHARGER_ENABLED
+	depends on DT_HAS_MPS_MP2733_ENABLED
+	select I2C
+	select MFD
+	help
+	  Enable the battery charger driver for the MPS MP2733 1-Cell,
+	  1.5A Buck Charger.
+
+	  This is a child of the "mps,mp2733" MFD device and implements
+	  the standard charger API. ADC measurements, USB type and safety
+	  timer status are available through the parent MFD's API.
