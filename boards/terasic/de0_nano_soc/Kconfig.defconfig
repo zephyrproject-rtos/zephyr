@@ -1,0 +1,18 @@
+# Copyright (c) 2026 Eric Girardeau
+# SPDX-License-Identifier: Apache-2.0
+
+if BOARD_DE0_NANO_SOC
+
+# Cortex-A9 global timer clock: mpu_periph_clk = mpu_clk (925 MHz) / 4
+config SYS_CLOCK_HW_CYCLES_PER_SEC
+	default 231250000
+
+if I2C_DW
+
+# l4_sp_clk (100 MHz, set by the bootloader), in MHz
+config I2C_DW_CLOCK_SPEED
+	default 100
+
+endif # I2C_DW
+
+endif # BOARD_DE0_NANO_SOC

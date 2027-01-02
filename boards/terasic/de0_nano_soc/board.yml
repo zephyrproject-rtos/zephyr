@@ -1,0 +1,6 @@
+board:
+  name: de0_nano_soc
+  full_name: DE0-Nano-SoC
+  vendor: terasic
+  socs:
+    - name: cyclonev

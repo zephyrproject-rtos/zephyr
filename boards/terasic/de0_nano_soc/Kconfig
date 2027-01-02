@@ -1,0 +1,5 @@
+# Copyright (c) 2026 Eric Girardeau
+# SPDX-License-Identifier: Apache-2.0
+
+config BOARD_DE0_NANO_SOC
+	select BOARD_EARLY_INIT_HOOK
