@@ -53,6 +53,10 @@ enum lora_lr_generation {
 struct lora_lr_hal_config {
 	enum lora_lr_generation generation;
 	struct spi_dt_spec spi;
+#ifdef CONFIG_LORA_LR20XX_NATIVE
+	/* Duplicate wake SPI for CS-based wake on LR20xx */
+	struct spi_dt_spec spi_wake;
+#endif
 	struct gpio_dt_spec reset;
 	struct gpio_dt_spec busy;
 	struct gpio_dt_spec irq;

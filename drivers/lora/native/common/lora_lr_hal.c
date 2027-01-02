@@ -21,7 +21,7 @@ LOG_MODULE_REGISTER(lora_lr_hal, CONFIG_LORA_LOG_LEVEL);
 #define LORA_LR_RESET_WAIT_MS		5
 /* Datasheet 4.4.1: CS low for at least 100 us to leave sleep */
 #define LR20XX_WAKEUP_CS_LOW_US		120
-#define LORA_LR_BUSY_DEFAULT_TIMEOUT_MS	1000
+#define LORA_LR_BUSY_DEFAULT_TIMEOUT_MS	1600
 /* Most commands release BUSY within a few tens of us */
 #define LORA_LR_BUSY_SPIN_US		200
 #define LORA_LR_SLEEP_WAIT_US		500
@@ -269,19 +269,40 @@ int lora_lr_wakeup(const struct device *dev)
 		.buffers = &tx_buf,
 		.count = 1,
 	};
+#ifdef CONFIG_LORA_LR20XX_NATIVE
+	const struct spi_dt_spec *spi = config->generation == LORA_GEN_4 ?
+		&config->spi_wake : &config->spi;
+#else
 	const struct spi_dt_spec *spi = &config->spi;
+#endif
 	int ret;
 
 	/*
+	 * On LR11xx:
 	 * Send a write-only GET_STATUS command. The NSS falling edge wakes
 	 * the chip from sleep. Use spi_write_dt() (TX-only) rather than
 	 * spi_transceive_dt() because we are not interested in the status yet.
+	 * On LR20xx:
+	 * CS stays asserted after this transfer because of SPI_HOLD_ON_CS.
 	 */
 	ret = spi_write_dt(spi, &tx_set);
 	if (ret < 0) {
+#ifdef CONFIG_LORA_LR20XX_NATIVE
+		if (config->generation == LORA_GEN_4) {
+			(void)spi_release_dt(spi);
+		}
+#endif
 		LOG_ERR("Wakeup SPI failed: %d", ret);
 		return ret;
 	}
+
+#ifdef CONFIG_LORA_LR20XX_NATIVE
+	if (config->generation == LORA_GEN_4) {
+		/* Waking LR20xx requires holding CS low */
+		k_busy_wait(LR20XX_WAKEUP_CS_LOW_US);
+		(void)spi_release_dt(spi);
+	}
+#endif
 
 	return lora_lr_wait_busy(dev, LORA_LR_BUSY_DEFAULT_TIMEOUT_MS);
 }
@@ -381,6 +402,63 @@ int lora_lr_read_status(const struct device *dev, uint8_t stats[2], uint32_t *ir
 {
 	return lora_lr_status_cmd(dev, LORA_LR_CMD_GET_STATUS, 0, stats, irq_status);
 }
+
+#ifdef CONFIG_LORA_LR20XX_NATIVE
+int lora_lr_write_fifo(const struct device *dev, const uint8_t *data, size_t len)
+{
+	__ASSERT_NO_MSG(len <= LR20XX_MAX_FIFO_SIZE);
+
+	uint8_t hdr[2] = { LORA_LR_OPCODE(LR20XX_CMD_WRITE_FIFO) };
+	int ret;
+
+	ret = lora_lr_wait_busy(dev, LORA_LR_BUSY_DEFAULT_TIMEOUT_MS);
+	if (ret < 0) {
+		return ret;
+	}
+
+	ret = spi_transfer(dev, hdr, sizeof(hdr), (uint8_t *)data, len, false, NULL);
+	if (ret < 0) {
+		LOG_ERR("SPI write buffer failed: %d", ret);
+		return ret;
+	}
+
+	return lora_lr_wait_busy(dev, LORA_LR_BUSY_DEFAULT_TIMEOUT_MS);
+}
+
+/* LR20xx data read is direct, no waiting for busy, so spi_transfer is inapropriate */
+int lora_lr_read_fifo(const struct device *dev, uint8_t *data, size_t len)
+{
+	__ASSERT_NO_MSG(len <= LR20XX_MAX_FIFO_SIZE);
+
+	const struct lora_lr_hal_config_parent *config_parent = dev->config;
+	const struct lora_lr_hal_config *config = &(config_parent->hal);
+	uint8_t dum_buf[2];
+	struct spi_buf tx_bufs[] = {
+		{ .buf = (uint8_t[]) { LORA_LR_OPCODE(LR20XX_CMD_READ_FIFO) }, .len = 2 },
+	};
+	struct spi_buf rx_bufs[] = {
+		/* Stat bytes */
+		{ .buf = dum_buf, .len = 2 },
+		{ .buf = data, .len = len },
+	};
+	struct spi_buf_set tx_set = { .buffers = tx_bufs, .count = 1 };
+	struct spi_buf_set rx_set = { .buffers = rx_bufs, .count = 2 };
+	int ret;
+
+	ret = lora_lr_wait_busy(dev, LORA_LR_BUSY_DEFAULT_TIMEOUT_MS);
+	if (ret < 0) {
+		return ret;
+	}
+
+	ret = spi_transceive_dt(&config->spi, &tx_set, &rx_set);
+	if (ret != 0) {
+		LOG_ERR("SPI read buffer failed: %d", ret);
+		return ret;
+	}
+
+	return 0;
+}
+#endif
 
 #ifdef CONFIG_LORA_LR11XX_NATIVE
 int lora_lr_write_buffer(const struct device *dev, const uint8_t *data, size_t len)
