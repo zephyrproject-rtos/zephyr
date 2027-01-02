@@ -111,8 +111,9 @@ struct cavs_win {
 #define CAVS_PWRCTL_TCPDSPPG(x) BIT(x)
 #define CAVS_PWRSTS_PDSPPGS(x)	BIT(x)
 
+#define SHIM_LDOCTL_HPSRAM_MASK       (3 << 0 | 3 << 16)
 #define SHIM_LDOCTL_HPSRAM_LDO_ON     (3 << 0 | 3 << 16)
-#define SHIM_LDOCTL_HPSRAM_LDO_BYPASS BIT(16)
+#define SHIM_LDOCTL_HPSRAM_LDO_BYPASS (BIT(0) | BIT(16))
 
 #define SHIM_LDOCTL_LPSRAM_LDO_ON     (3 << 2)
 #define SHIM_LDOCTL_LPSRAM_LDO_BYPASS BIT(2)

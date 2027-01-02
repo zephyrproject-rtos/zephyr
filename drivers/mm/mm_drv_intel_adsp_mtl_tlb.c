@@ -28,7 +28,17 @@
 #include <zephyr/cache.h>
 #include <kernel_arch_interface.h>
 
+#if defined(CONFIG_SOC_SERIES_INTEL_ADSP_CAVS)
+#include <adsp_shim.h>
+
+/* Microseconds the bank power gating status must be stable after a change */
+#define CAVS_HPSRAM_STABLE_US		10
+#endif
+
 #define SRAM_BANK_PAGE_NUM   (SRAM_BANK_SIZE / CONFIG_MM_DRV_PAGE_SIZE)
+
+/* Microseconds a bank power change may take before it is treated as failed */
+#define HPSRAM_PWR_TIMEOUT_US	1000
 
 static struct k_spinlock tlb_lock;
 extern struct k_spinlock sys_mm_drv_common_lock;
@@ -90,6 +100,20 @@ static uint32_t get_hpsram_bank_idx(uintptr_t pa)
 	uint32_t phys_offset = pa - L2_SRAM_BASE;
 
 	return (phys_offset / SRAM_BANK_SIZE);
+}
+
+/**
+ * Get the number of HPSRAM banks present in hardware.
+ *
+ * @return Number of HPSRAM banks.
+ */
+static uint32_t adsp_hpsram_get_bank_count(void)
+{
+#if defined(CONFIG_SOC_SERIES_INTEL_ADSP_ACE)
+	return ace_hpsram_get_bank_count();
+#else
+	return L2_SRAM_BANK_NUM;
+#endif
 }
 
 /**
@@ -194,8 +218,8 @@ static int tlb_mmu_unmap_page(uintptr_t va)
 static int sys_mm_drv_hpsram_pwr(uint32_t bank_idx, bool enable, bool non_blocking)
 {
 #if defined(CONFIG_SOC_SERIES_INTEL_ADSP_ACE)
-	if (bank_idx > ace_hpsram_get_bank_count()) {
-		return -1;
+	if (bank_idx >= ace_hpsram_get_bank_count()) {
+		return -EINVAL;
 	}
 
 	HPSRAM_REGS(bank_idx)->HSxPGCTL = !enable;
@@ -204,10 +228,66 @@ static int sys_mm_drv_hpsram_pwr(uint32_t bank_idx, bool enable, bool non_blocki
 		HPSRAM_REGS(bank_idx)->HSxRMCTL = IS_ENABLED(CONFIG_SRAM_RETENTION_MODE);
 	}
 
-	if (!non_blocking) {
-		while (HPSRAM_REGS(bank_idx)->HSxPGISTS == enable) {
-			k_busy_wait(1);
+	if (!non_blocking &&
+	    !WAIT_FOR(HPSRAM_REGS(bank_idx)->HSxPGISTS != enable, HPSRAM_PWR_TIMEOUT_US,
+		      k_busy_wait(1))) {
+		return -ETIMEDOUT;
+	}
+#elif defined(CONFIG_SOC_SERIES_INTEL_ADSP_CAVS)
+	/*
+	 * cAVS gates the banks through one bit per bank in segment registers
+	 * of EBB_SEG_SIZE banks, a set bit gates the bank. Power changes need
+	 * the HPSRAM LDO on, as in hp_sram_pm_banks().
+	 */
+	volatile struct cavs_hpsram_regs *regs;
+	uint32_t mask;
+	int stable = 0;
+
+	if (bank_idx >= adsp_hpsram_get_bank_count()) {
+		return -EINVAL;
+	}
+
+	/* The status has to be watched to know when the bank can be used */
+	if (non_blocking) {
+		return -ENOTSUP;
+	}
+
+	regs = HPSRAM_REGS(bank_idx / EBB_SEG_SIZE);
+	mask = BIT(bank_idx % EBB_SEG_SIZE);
+
+	CAVS_SHIM.ldoctl = (CAVS_SHIM.ldoctl & ~SHIM_LDOCTL_HPSRAM_MASK) |
+			   SHIM_LDOCTL_HPSRAM_LDO_ON;
+	k_busy_wait(1);
+
+	if (enable) {
+		regs->HSxPGCTL &= ~mask;
+		regs->HSxRMCTL &= ~mask;
+	} else {
+		regs->HSxPGCTL |= mask;
+		regs->HSxRMCTL |= mask;
+	}
+
+	/*
+	 * The status can show the new state before the bank has settled, and
+	 * a bank used too early after power up fails with a PIF error. Wait
+	 * until the status is stable.
+	 */
+	for (int waited = 0;
+	     stable < CAVS_HPSRAM_STABLE_US && waited < HPSRAM_PWR_TIMEOUT_US; waited++) {
+		if (!!(regs->HSxPGISTS & mask) == enable) {
+			stable = 0;
+		} else {
+			stable++;
 		}
+		k_busy_wait(1);
+	}
+
+	k_busy_wait(1);
+	CAVS_SHIM.ldoctl = (CAVS_SHIM.ldoctl & ~SHIM_LDOCTL_HPSRAM_MASK) |
+			   SHIM_LDOCTL_HPSRAM_LDO_BYPASS;
+
+	if (stable < CAVS_HPSRAM_STABLE_US) {
+		return -ETIMEDOUT;
 	}
 #endif
 	return 0;
@@ -296,24 +376,24 @@ int sys_mm_drv_map_page(void *virt, uintptr_t phys, uint32_t flags)
 
 	/* Do not replace an existing mapping, its physical page would leak */
 	if (tlb_entries[entry_idx] & TLB_ENABLE_BIT) {
-		k_spin_unlock(&tlb_lock, key);
-		if (UINT_TO_POINTER(phys) == NULL) {
-			sys_mem_blocks_free_contiguous(&L2_PHYS_SRAM_REGION,
-						       UINT_TO_POINTER(pa), 1);
-		}
 		ret = -EFAULT;
-		goto out;
+		goto free_unlock;
+	}
+
+	bank_idx = get_hpsram_bank_idx(pa);
+	if (sys_mm_drv_bank_page_mapped(&hpsram_bank[bank_idx]) == 1) {
+		ret = sys_mm_drv_hpsram_pwr(bank_idx, true, false);
+		if (ret != 0) {
+			/* Do not map a page of a bank that may not be powered */
+			(void)sys_mm_drv_bank_page_unmapped(&hpsram_bank[bank_idx]);
+			goto free_unlock;
+		}
 	}
 
 #ifdef CONFIG_SOC_INTEL_COMM_WIDGET
 	used_pages++;
 	sys_mm_drv_report_page_usage();
 #endif
-
-	bank_idx = get_hpsram_bank_idx(pa);
-	if (sys_mm_drv_bank_page_mapped(&hpsram_bank[bank_idx]) == 1) {
-		sys_mm_drv_hpsram_pwr(bank_idx, true, false);
-	}
 
 	/*
 	 * The address part of the TLB entry takes the lowest
@@ -353,6 +433,13 @@ int sys_mm_drv_map_page(void *virt, uintptr_t phys, uint32_t flags)
 	sys_cache_data_invd_range(virt, CONFIG_MM_DRV_PAGE_SIZE);
 
 	k_spin_unlock(&tlb_lock, key);
+	goto out;
+
+free_unlock:
+	k_spin_unlock(&tlb_lock, key);
+	if (UINT_TO_POINTER(phys) == NULL) {
+		sys_mem_blocks_free_contiguous(&L2_PHYS_SRAM_REGION, UINT_TO_POINTER(pa), 1);
+	}
 
 out:
 	return ret;
@@ -479,8 +566,12 @@ static int sys_mm_drv_unmap_page_wflush(void *virt, bool flush_data)
 		sys_mm_drv_report_page_usage();
 #endif
 
+		/*
+		 * The page is unmapped even if its bank fails to power off,
+		 * report the failure anyway.
+		 */
 		if (sys_mm_drv_bank_page_unmapped(&hpsram_bank[bank_idx]) == SRAM_BANK_PAGE_NUM) {
-			sys_mm_drv_hpsram_pwr(bank_idx, false, false);
+			ret = sys_mm_drv_hpsram_pwr(bank_idx, false, false);
 		}
 	}
 
@@ -687,6 +778,62 @@ int sys_mm_drv_remap_region(void *virt_old, size_t size,
 	return sys_mm_drv_simple_remap_region(va_old, size, va_new);
 }
 
+/*
+ * Copy a mapped region into the physical pages at phys_new, mapped at
+ * virt_new, and unmap the old region. The new pages are mapped writable
+ * for the copy and get the permissions of the old pages afterwards, so
+ * read-only regions can be moved too.
+ *
+ * Called with sys_mm_drv_common_lock held.
+ */
+static int move_region_copy(uint8_t *virt_old, size_t size, uint8_t *virt_new,
+			    uintptr_t phys_new)
+{
+	size_t offset;
+	uint32_t flags;
+	int ret;
+
+	for (offset = 0; offset < size; offset += CONFIG_MM_DRV_PAGE_SIZE) {
+		ret = sys_mm_drv_page_flag_get(virt_old + offset, &flags);
+		if (ret == 0) {
+			ret = sys_mm_drv_map_page(virt_new + offset, phys_new + offset,
+						  flags | SYS_MM_MEM_PERM_RW);
+		}
+
+		if (ret != 0) {
+			/* Undo the new mappings, the old region is untouched */
+			while (offset > 0) {
+				offset -= CONFIG_MM_DRV_PAGE_SIZE;
+				(void)sys_mm_drv_unmap_page(virt_new + offset);
+			}
+
+			return ret;
+		}
+	}
+
+	(void)memcpy(virt_new, virt_old, size);
+
+	/* Write the copy back while the new pages are still writable */
+	sys_cache_data_flush_range(virt_new, size);
+
+	for (offset = 0; offset < size; offset += CONFIG_MM_DRV_PAGE_SIZE) {
+		ret = sys_mm_drv_page_flag_get(virt_old + offset, &flags);
+		if (ret == 0 && (flags & SYS_MM_MEM_PERM_RW) == 0) {
+			ret = sys_mm_drv_update_page_flags(virt_new + offset, flags);
+		}
+
+		if (ret == 0) {
+			ret = sys_mm_drv_unmap_page(virt_old + offset);
+		}
+
+		if (ret != 0) {
+			return ret;
+		}
+	}
+
+	return 0;
+}
+
 int sys_mm_drv_move_region(void *virt_old, size_t size, void *virt_new,
 			   uintptr_t phys_new)
 {
@@ -711,9 +858,9 @@ int sys_mm_drv_move_region(void *virt_old, size_t size, void *virt_new,
 	}
 
 	/*
-	 * The function's behavior has been updated to accept
-	 * phys_new == NULL and get the physical addresses from
-	 * the actual TLB instead of from the caller.
+	 * With phys_new the data is copied to the new physical pages, as
+	 * documented. With phys_new == NULL the old physical pages are
+	 * remapped to virt_new instead, keeping their data.
 	 */
 	if (phys_new != POINTER_TO_UINT(NULL) &&
 	    !sys_mm_drv_is_addr_aligned(phys_new)) {
@@ -726,6 +873,11 @@ int sys_mm_drv_move_region(void *virt_old, size_t size, void *virt_new,
 	if (!sys_mm_drv_is_virt_region_mapped(virt_old, size) ||
 	    !sys_mm_drv_is_virt_region_unmapped(virt_new, size)) {
 		ret = -EINVAL;
+		goto unlock_out;
+	}
+
+	if (phys_new != POINTER_TO_UINT(NULL)) {
+		ret = move_region_copy(virt_old, size, virt_new, phys_new);
 		goto unlock_out;
 	}
 
@@ -781,9 +933,10 @@ out:
 	 * make sure the backing physical pages have the new data. The
 	 * old pages were flushed when they were unmapped, and cache
 	 * operations on them now fault where the MMU no longer maps
-	 * them. On errors the new pages may not be mapped either.
+	 * them. On errors the new pages may not be mapped either. A copy
+	 * flushes its new pages itself, before they can become read-only.
 	 */
-	if (ret == 0) {
+	if (ret == 0 && phys_new == POINTER_TO_UINT(NULL)) {
 		sys_cache_data_flush_range(virt_new, size);
 	}
 
@@ -822,7 +975,7 @@ static int sys_mm_drv_mm_init(const struct device *dev)
 	 * in runtime.
 	 */
 
-	uint32_t avalible_memory_size = ace_hpsram_get_bank_count() * SRAM_BANK_SIZE;
+	uint32_t avalible_memory_size = adsp_hpsram_get_bank_count() * SRAM_BANK_SIZE;
 
 	L2_PHYS_SRAM_REGION.info.num_blocks = avalible_memory_size / CONFIG_MM_DRV_PAGE_SIZE;
 
@@ -894,6 +1047,11 @@ static int sys_mm_drv_mm_init(const struct device *dev)
 	return 0;
 }
 
+#if defined(CONFIG_SOC_SERIES_INTEL_ADSP_ACE)
+/*
+ * L2 context save and restore for the ACE IMR D3 flow. cAVS does not keep the
+ * L2 context over D3, so it has no use for them.
+ */
 static void adsp_mm_save_context(void *storage_buffer)
 {
 	uint16_t entry;
@@ -1037,12 +1195,16 @@ static const struct intel_adsp_tlb_api adsp_tlb_api_func = {
 	.save_context = adsp_mm_save_context,
 	.get_storage_size = adsp_mm_get_storage_size
 };
+#define ADSP_TLB_API	(&adsp_tlb_api_func)
+#else
+#define ADSP_TLB_API	NULL
+#endif /* CONFIG_SOC_SERIES_INTEL_ADSP_ACE */
 
-DEVICE_DT_DEFINE(DT_INST(0, intel_adsp_mtl_tlb),
+DEVICE_DT_DEFINE(DT_DRV_INST(0),
 		sys_mm_drv_mm_init,
 		NULL,
 		NULL,
 		NULL,
 		POST_KERNEL,
 		0,
-		&adsp_tlb_api_func);
+		ADSP_TLB_API);
