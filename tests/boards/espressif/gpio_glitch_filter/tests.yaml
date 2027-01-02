@@ -1,0 +1,17 @@
+# Copyright (c) 2026 Espressif Systems (Shanghai) Co., Ltd.
+# SPDX-License-Identifier: Apache-2.0
+
+common:
+  integration_platforms:
+    - esp32_devkitc/esp32/procpu
+    - esp32s3_devkitc/esp32s3/procpu
+tests:
+  boards.esp32.gpio_glitch_filter:
+    tags:
+      - drivers
+      - gpio
+    platform_allow:
+      - esp32_devkitc/esp32/procpu
+      - esp32c3_devkitm
+      - esp32s3_devkitc/esp32s3/procpu
+      - esp32s31_function_coreboard/esp32s31/hpcore

@@ -103,6 +103,21 @@ static inline bool gpio_pin_is_output_capable(uint32_t pin)
 	return ((BIT64(pin) & SOC_GPIO_VALID_OUTPUT_GPIO_MASK) != 0);
 }
 
+#if SOC_GPIO_SUPPORT_PIN_GLITCH_FILTER
+/*
+ * Leave the shared IO_MUX function clock source unchanged so other IO_MUX
+ * consumers are not disturbed when enabling or disabling a pin glitch filter.
+ */
+static void gpio_esp32_glitch_filter_config(uint32_t io_pin, bool enable)
+{
+	if (enable) {
+		gpio_ll_pin_filter_enable(&GPIO, io_pin);
+	} else {
+		gpio_ll_pin_filter_disable(&GPIO, io_pin);
+	}
+}
+#endif
+
 static int IRAM_ATTR gpio_esp32_config(const struct device *dev, gpio_pin_t pin, gpio_flags_t flags)
 {
 	const struct gpio_esp32_config *const cfg = dev->config;
@@ -119,6 +134,18 @@ static int IRAM_ATTR gpio_esp32_config(const struct device *dev, gpio_pin_t pin,
 	if (!gpio_pin_is_valid(io_pin)) {
 		LOG_ERR("Selected IO pin is not valid.");
 		return -EINVAL;
+	}
+
+	if ((flags & ESP32_GPIO_PIN_GLITCH_FILTER_EN) != 0U) {
+#if !SOC_GPIO_SUPPORT_PIN_GLITCH_FILTER
+		LOG_ERR("GPIO glitch filter not supported on this SoC");
+		return -ENOTSUP;
+#else
+		if ((flags & (GPIO_INPUT | ESP32_GPIO_PIN_IN_EN)) == 0U) {
+			LOG_ERR("GPIO glitch filter requires GPIO_INPUT or ESP32_GPIO_PIN_IN_EN");
+			return -EINVAL;
+		}
+#endif
 	}
 
 	key = irq_lock();
@@ -267,6 +294,10 @@ static int IRAM_ATTR gpio_esp32_config(const struct device *dev, gpio_pin_t pin,
 
 	if (flags & GPIO_INPUT) {
 		gpio_ll_input_enable(&GPIO, io_pin);
+#if SOC_GPIO_SUPPORT_PIN_GLITCH_FILTER
+		gpio_esp32_glitch_filter_config(
+			io_pin, (flags & ESP32_GPIO_PIN_GLITCH_FILTER_EN) != 0U);
+#endif
 #if CONFIG_PM || CONFIG_POWEROFF
 		if (flags & GPIO_INT_WAKEUP) {
 			if (esp_sleep_is_valid_wakeup_gpio(io_pin)) {
@@ -303,10 +334,18 @@ static int IRAM_ATTR gpio_esp32_config(const struct device *dev, gpio_pin_t pin,
 		}
 #endif
 	} else {
-		if (!(flags & ESP32_GPIO_PIN_IN_EN)) {
+		if ((flags & ESP32_GPIO_PIN_IN_EN) == 0U) {
 			gpio_ll_input_disable(&GPIO, io_pin);
+#if SOC_GPIO_SUPPORT_PIN_GLITCH_FILTER
+			gpio_esp32_glitch_filter_config(io_pin, false);
+#endif
 #if CONFIG_PM || CONFIG_POWEROFF
 			wakeup_disable = true;
+#endif
+		} else {
+#if SOC_GPIO_SUPPORT_PIN_GLITCH_FILTER
+			gpio_esp32_glitch_filter_config(
+				io_pin, (flags & ESP32_GPIO_PIN_GLITCH_FILTER_EN) != 0U);
 #endif
 		}
 	}
