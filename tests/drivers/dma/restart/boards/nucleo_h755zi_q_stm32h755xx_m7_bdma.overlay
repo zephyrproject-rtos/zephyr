@@ -1,0 +1,26 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* The BDMA driver expects the SRAM4 region to be non-cachable. */
+&sram4 {
+	zephyr,memory-attr = <DT_MEM_ARM(ATTR_MPU_RAM_NOCACHE)>;
+};
+
+&bdma1 {
+	status = "okay";
+};
+
+&dmamux2 {
+	status = "okay";
+};
+
+/ {
+	zephyr,user {
+		/* BDMA channel 4 through DMAMUX2 channel 4, idle request SPI6_RX:
+		 * SPI6 stays disabled
+		 */
+		dmas = <&dmamux2 4 11 0>;
+	};
+};

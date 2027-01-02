@@ -1,0 +1,20 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+mainmenu "DMA Restart Test"
+
+source "Kconfig.zephyr"
+
+config TEST_DMA_RESTART_BIG_SIZE
+	int "Size in bytes of the long transfers"
+	default 1024
+	range 256 65535
+	help
+	  Long transfers must still be running when they are stopped or completed
+	  with interrupts locked. Two buffers of this size are allocated, and it
+	  must be a multiple of the data cache line size.
+
+config TEST_DMA_RESTART_RELOCATE_SECTION
+	string "Memory region to place the test buffers in"
+	depends on CODE_DATA_RELOCATION
+	default "RAM"

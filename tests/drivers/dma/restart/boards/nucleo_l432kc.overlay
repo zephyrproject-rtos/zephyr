@@ -1,0 +1,15 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+&dma1 {
+	status = "okay";
+};
+
+/ {
+	zephyr,user {
+		/* Channel 5, idle request USART1_RX: USART1 stays disabled */
+		dmas = <&dma1 5 2 0>;
+	};
+};
