@@ -79,7 +79,7 @@ static inline int app_setup_display(const struct device *const display_dev, cons
 
 	/* Turn off blanking if driver supports it */
 	ret = display_blanking_off(display_dev);
-	if (ret == -ENOSYS) {
+	if ((ret == -ENOSYS) || (ret == -ENOTSUP)) {
 		LOG_DBG("Display blanking off not available");
 		ret = 0;
 	}

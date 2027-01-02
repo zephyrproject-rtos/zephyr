@@ -798,7 +798,7 @@ static int display_esp32_dsi_blanking_on(const struct device *dev)
 	const struct display_esp32_dsi_config *config = dev->config;
 
 	if (config->panel == NULL) {
-		return -ENOSYS;
+		return -ENOTSUP;
 	}
 
 	if (!device_is_ready(config->panel)) {
@@ -813,7 +813,7 @@ static int display_esp32_dsi_blanking_off(const struct device *dev)
 	const struct display_esp32_dsi_config *config = dev->config;
 
 	if (config->panel == NULL) {
-		return -ENOSYS;
+		return -ENOTSUP;
 	}
 
 	if (!device_is_ready(config->panel)) {
@@ -901,7 +901,7 @@ static int display_esp32_dsi_set_brightness(const struct device *dev, const uint
 	 * panel's to set.
 	 */
 	if (config->panel == NULL) {
-		return -ENOSYS;
+		return -ENOTSUP;
 	}
 
 	if (!device_is_ready(config->panel)) {

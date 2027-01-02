@@ -306,7 +306,7 @@ static int mcux_elcdif_display_blanking_off(const struct device *dev)
 	}
 #endif /* DT_ANY_INST_HAS_PROP_STATUS_OKAY(backlight_gpios) */
 
-	return -ENOSYS;
+	return -ENOTSUP;
 }
 
 static int mcux_elcdif_display_blanking_on(const struct device *dev)
@@ -318,7 +318,7 @@ static int mcux_elcdif_display_blanking_on(const struct device *dev)
 	}
 #endif /* DT_ANY_INST_HAS_PROP_STATUS_OKAY(backlight_gpios) */
 
-	return -ENOSYS;
+	return -ENOTSUP;
 }
 
 static int mcux_elcdif_set_pixel_format(const struct device *dev,

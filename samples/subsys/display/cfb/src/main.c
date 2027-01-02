@@ -47,7 +47,7 @@ int main(void)
 	}
 
 	ret = display_blanking_off(dev);
-	if (ret < 0 && ret != -ENOSYS) {
+	if (ret < 0 && ret != -ENOSYS && ret != -ENOTSUP) {
 		printf("display_blanking_off(%s) failed: %d\n", dev->name, ret);
 		return 0;
 	}

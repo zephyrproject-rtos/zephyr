@@ -155,7 +155,7 @@ int main(void)
 	buf_desc.buf_size = CROSS_DIM * CROSS_DIM * bpp;
 	fill_cross_buffer(bpp);
 	ret = display_blanking_off(display_dev);
-	if (ret < 0 && ret != -ENOSYS) {
+	if (ret < 0 && ret != -ENOSYS && ret != -ENOTSUP) {
 		LOG_ERR("Failed to turn blanking off (error %d)", ret);
 		return 0;
 	}

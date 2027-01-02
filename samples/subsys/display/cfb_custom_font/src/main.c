@@ -28,7 +28,7 @@ int main(void)
 	}
 
 	err = display_blanking_off(display);
-	if (err == -ENOSYS) {
+	if ((err == -ENOSYS) || (err == -ENOTSUP)) {
 		printk("Display blanking off not available");
 	} else if (err) {
 		printk("Failed to turn off display blanking\n");

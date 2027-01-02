@@ -177,7 +177,7 @@ static int ra_display_blanking_on(const struct device *dev)
 	int ret = 0;
 
 	if (!display_dev && !config->backlight_gpio.port) {
-		return -ENOSYS;
+		return -ENOTSUP;
 	}
 
 	if (config->backlight_gpio.port != NULL) {
@@ -207,7 +207,7 @@ static int ra_display_blanking_off(const struct device *dev)
 	int ret = 0;
 
 	if (!display_dev && !config->backlight_gpio.port) {
-		return -ENOSYS;
+		return -ENOTSUP;
 	}
 
 	if (config->backlight_gpio.port != NULL) {

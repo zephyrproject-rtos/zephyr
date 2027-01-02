@@ -144,7 +144,7 @@ int main(void)
 
 	lv_timer_handler();
 	ret = display_blanking_off(display_dev);
-	if (ret < 0 && ret != -ENOSYS) {
+	if (ret < 0 && ret != -ENOSYS && ret != -ENOTSUP) {
 		LOG_ERR("Failed to turn blanking off (error %d)", ret);
 		return 0;
 	}
