@@ -1,0 +1,8 @@
+sample:
+  name: TMC5241 Stepper Sample
+tests:
+  sample.drivers.stepper.tmc5241:
+    build_only: true
+    tags: stepper
+    platform_allow: nucleo_h563zi
+    depends_on: spi
