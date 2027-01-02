@@ -1,0 +1,60 @@
+/*
+ * Copyright (c) 2026 Process Mission
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/dts-v1/;
+
+#include <freq.h>
+#include <common/mem.h>
+#include <amlogic/meson-g12b-a311d.dtsi>
+
+/ {
+	compatible = "khadas,vim3", "amlogic,a311d";
+	model = "Khadas VIM3 Basic";
+
+	chosen {
+		zephyr,sram = &sram0;
+		zephyr,console = &uart_ao;
+		zephyr,shell-uart = &uart_ao;
+	};
+
+	/* The on-demand policy checks load thresholds in descending order. */
+	performance-states {
+		pstate_0: pstate-0 {
+			compatible = "amlogic,g12b-pstate";
+			load-threshold = <75>;
+			clock-frequency = <DT_FREQ_M(1200)>;
+		};
+
+		pstate_1: pstate-1 {
+			compatible = "amlogic,g12b-pstate";
+			load-threshold = <50>;
+			clock-frequency = <DT_FREQ_M(1000)>;
+		};
+
+		pstate_2: pstate-2 {
+			compatible = "amlogic,g12b-pstate";
+			load-threshold = <25>;
+			clock-frequency = <DT_FREQ_M(500)>;
+		};
+
+		pstate_3: pstate-3 {
+			compatible = "amlogic,g12b-pstate";
+			load-threshold = <0>;
+			clock-frequency = <DT_FREQ_M(250)>;
+		};
+	};
+
+	/* 64 MiB DRAM window at 128 MiB, clear of BL31/BL32. */
+	sram0: memory@8000000 {
+		compatible = "mmio-sram";
+		reg = <0x0 0x08000000 0x0 DT_SIZE_M(64)>;
+		device_type = "memory";
+	};
+};
+
+&uart_ao {
+	status = "okay";
+};
