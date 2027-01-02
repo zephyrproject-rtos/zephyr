@@ -456,10 +456,6 @@
 			/* MEC15xx requires both sources to be the same */
 			pll-32k-src = <MCHP_XEC_PLL_CLK32K_SRC_SIL_OSC>;
 			periph-32k-src = <MCHP_XEC_PERIPH_CLK32K_SRC_SO_SO>;
-			clk32kmon-period-min = <1435>;
-			clk32kmon-period-max = <1495>;
-			clk32kmon-duty-cycle-var-max = <132>;
-			clk32kmon-valid-min = <4>;
 			xtal-enable-delay-ms = <300>;
 			pll-lock-timeout-ms = <30>;
 			hibtimer-handle = <&hibtimer1>;
