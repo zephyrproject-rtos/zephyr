@@ -347,5 +347,5 @@ static DEVICE_API(crypto, it8xxx2_crypto_api) = {
 	.query_hw_caps = it8xxx2_query_hw_caps,
 };
 
-DEVICE_DT_INST_DEFINE(0, &it8xxx2_sha_init, NULL, NULL, NULL, POST_KERNEL,
+DEVICE_DT_INST_DEFINE(0, it8xxx2_sha_init, NULL, NULL, NULL, POST_KERNEL,
 			CONFIG_CRYPTO_INIT_PRIORITY, &it8xxx2_crypto_api);

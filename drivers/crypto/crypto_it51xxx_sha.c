@@ -293,7 +293,7 @@ static const struct it51xxx_sha_config it51xxx_sha_config_0 = {
 
 static struct it51xxx_sha_data it51xxx_sha_data_0 = {};
 
-DEVICE_DT_INST_DEFINE(0, &it51xxx_sha_init, NULL, &it51xxx_sha_data_0, &it51xxx_sha_config_0,
+DEVICE_DT_INST_DEFINE(0, it51xxx_sha_init, NULL, &it51xxx_sha_data_0, &it51xxx_sha_config_0,
 		      POST_KERNEL, CONFIG_CRYPTO_INIT_PRIORITY, &it51xxx_crypto_api);
 
 BUILD_ASSERT(DT_NUM_INST_STATUS_OKAY(DT_DRV_COMPAT) == 1, "support only one sha compatible node");
