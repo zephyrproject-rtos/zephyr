@@ -21,7 +21,6 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-#include <string.h>
 
 #include <zephyr/audio/codec.h>
 #include <zephyr/device.h>
@@ -49,14 +48,6 @@ LOG_MODULE_DECLARE(sample_bt_audio_playback, CONFIG_SAMPLE_BT_AUDIO_PLAYBACK_LOG
 
 /* Depth of the I2S DMA queue managed by i2s_configure(). */
 #define I2S_MEM_SLAB_BLOCKS ((uint32_t)CONFIG_SAMPLE_BT_AUDIO_PLAYBACK_I2S_DMA_BLOCK_COUNT)
-
-/* Blocks queued before START. The I2S API only requires a single queued block before the
- * transmitter is enabled, and a driver's own TX queue may be shallow; queueing more blocks
- * than that depth while TX is stopped blocks in i2s_buf_write() until timeout and fails
- * startup. Prime exactly one block - the minimum the contract needs - and let the running
- * worker fill the remaining capacity.
- */
-#define I2S_PREFILL_BLOCKS 1U
 
 /* The I2S drivers do no D-cache maintenance on TX blocks, so on cores with a data cache
  * the DMA could read stale PCM from a cacheable buffer. __nocache places the slab in the
@@ -275,10 +266,32 @@ int sample_bt_audio_pcm_sink_configure(const struct sample_bt_audio_pcm_sink_cfg
 	return 0;
 }
 
+static int prefill_tx(void)
+{
+	static uint8_t silence[SAMPLE_BT_AUDIO_PCM_SINK_MAX_BLOCK_BYTES];
+	int ret;
+
+	/* Queue just one block before START, even on drivers with a shallow TX queue.
+	 * A failed transfer can leave all blocks in the driver until PREPARE frees them.
+	 */
+	if (k_mem_slab_num_free_get(&i2s_mem_slab) > 0U) {
+		ret = i2s_buf_write(codec_tx, silence, sink_cfg.block_bytes);
+		if (ret != -EIO) {
+			return ret;
+		}
+	}
+
+	/* PREPARE is invalid in READY. Recover a previous TX error and retry once. */
+	ret = i2s_trigger(codec_tx, I2S_DIR_TX, I2S_TRIGGER_PREPARE);
+	if (ret != 0) {
+		return ret;
+	}
+
+	return i2s_buf_write(codec_tx, silence, sink_cfg.block_bytes);
+}
+
 int sample_bt_audio_pcm_sink_start(void)
 {
-	/* Static: sized to the worst-case block, off the caller stack. */
-	static uint8_t silence[SAMPLE_BT_AUDIO_PCM_SINK_MAX_BLOCK_BYTES];
 	int ret;
 
 	codec_lock_take();
@@ -290,35 +303,12 @@ int sample_bt_audio_pcm_sink_start(void)
 	 */
 	audio_codec_start_output(codec_dev);
 
-	/* Recover from I2S_STATE_ERROR left over by a prior underrun/overrun before priming.
-	 * PREPARE is only valid in ERROR state, and in ERROR state i2s_buf_write() itself
-	 * fails with -EIO, so this must run before the pre-fill or recovery never happens. On
-	 * the normal (non-recovery) path the driver is already READY and returns -EIO, which
-	 * is the expected benign case; any other error is a genuine failure worth flagging.
-	 */
-	ret = i2s_trigger(codec_tx, I2S_DIR_TX, I2S_TRIGGER_PREPARE);
-	if (ret == -EIO) {
-		LOG_DBG("i2s_trigger PREPARE: already READY");
-	} else if (ret != 0) {
-		LOG_DBG("i2s_trigger PREPARE failed: %d", ret);
+	ret = prefill_tx();
+	if (ret != 0) {
+		LOG_DBG("I2S TX pre-fill failed: %d", ret);
 		audio_codec_stop_output(codec_dev);
 		codec_lock_give();
 		return ret;
-	}
-
-	/* Prime the DMA queue with silence so START has valid frames to transmit
-	 * from the moment the transmitter is enabled. The running worker fills the rest.
-	 */
-	(void)memset(silence, 0, sink_cfg.block_bytes);
-	for (uint32_t i = 0; i < I2S_PREFILL_BLOCKS; i++) {
-		int wret = i2s_buf_write(codec_tx, silence, sink_cfg.block_bytes);
-
-		if (wret < 0) {
-			LOG_DBG("silence pre-fill %u failed: %d", i, wret);
-			audio_codec_stop_output(codec_dev);
-			codec_lock_give();
-			return wret;
-		}
 	}
 
 	ret = i2s_trigger(codec_tx, I2S_DIR_TX, I2S_TRIGGER_START);
