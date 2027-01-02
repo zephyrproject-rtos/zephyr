@@ -17,8 +17,13 @@ dut: &scb4_uart {
 	pinctrl-0 = <&p4_3_scb4_uart_tx &p4_2_scb4_uart_rx>;
 	pinctrl-names = "default";
 
-	dmas = <&dma0 0>, <&dma0 1>;
+	dmas = <&dma0 0 PSC3_TRIG_IN_MUX_0_SCB_TX4>,
+	       <&dma0 1 PSC3_TRIG_IN_MUX_0_SCB_RX4>;
 	dma-names = "tx", "rx";
+	status = "okay";
+};
+
+&trigmux {
 	status = "okay";
 };
 

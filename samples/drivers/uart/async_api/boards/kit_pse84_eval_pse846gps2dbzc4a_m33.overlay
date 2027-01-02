@@ -17,8 +17,13 @@
 	pinctrl-0 = <&p6_7_scb2_uart_tx &p6_5_scb2_uart_rx>;
 	pinctrl-names = "default";
 
-	dmas = <&dma0 0>, <&dma0 1>;
+	dmas = <&dma0 0 PSE84_PERI_0_TRIG_IN_MUX_0_SCB_TX_TR_OUT2>,
+	       <&dma0 1 PSE84_PERI_0_TRIG_IN_MUX_0_SCB_RX_TR_OUT2>;
 	dma-names = "tx", "rx";
+	status = "okay";
+};
+
+&trigmux0 {
 	status = "okay";
 };
 

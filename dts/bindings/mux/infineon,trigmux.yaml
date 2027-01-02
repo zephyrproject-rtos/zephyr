@@ -1,0 +1,45 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Linumiz
+# SPDX-License-Identifier: Apache-2.0
+
+title: Infineon trigger multiplexer
+
+description: |
+  Trigger multiplexer of the Infineon PERI block. Each output of a trigger
+  group has a TR_CTL register. The output of a multiplexer group (groups 0
+  to 15) selects one input of its group. The output of a one-to-one group
+  (groups 16 to 31, IFX_TRIGMUX_1TO1_GROUP(n)) switches its fixed input on
+  or off.
+
+  The group and output cells address the TR_CTL register of the output. The
+  value cell is written to TR_CTL: the TR_SEL value, combined with
+  IFX_TRIGMUX_LEVEL or IFX_TRIGMUX_EDGE, and optionally IFX_TRIGMUX_INV. The
+  TR_SEL value is the number of the input in its group for a multiplexer
+  group, where 0 disconnects the output, or IFX_TRIGMUX_1TO1_ON or
+  IFX_TRIGMUX_1TO1_OFF for a one-to-one group.
+
+  The values are defined in zephyr/dt-bindings/mux/infineon-trigmux.h, and
+  the input numbers in the SoC specific
+  zephyr/dt-bindings/mux/infineon-trigmux-<soc>.h.
+
+compatible: "infineon,trigmux"
+
+include: [base.yaml, mux-controller.yaml]
+
+properties:
+  reg:
+    required: true
+
+  "#mux-control-cells":
+    const: 2
+
+  "#mux-state-cells":
+    const: 3
+
+mux-control-cells:
+  - group
+  - output
+
+mux-state-cells:
+  - group
+  - output
+  - value

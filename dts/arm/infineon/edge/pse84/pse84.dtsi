@@ -7,6 +7,7 @@
 
 #include <mem.h>
 #include <zephyr/dt-bindings/i2c/i2c.h>
+#include <zephyr/dt-bindings/mux/infineon-trigmux-pse84.h>
 
 / {
 	chosen {
@@ -23,10 +24,18 @@
 	};
 
 	soc {
+		trigmux0: mux-controller@42008000 {
+			compatible = "infineon,trigmux";
+			reg = <0x42008000 0x8000>;
+			#mux-control-cells = <2>;
+			#mux-state-cells = <3>;
+			status = "disabled";
+		};
+
 		dma0: dw@42270000 {
 			compatible = "infineon,dma";
 			reg = <0x42270000 0x10000>;
-			#dma-cells = <1>;
+			#dma-cells = <2>;
 			dma-channels = <16>;
 			interrupts = <82 4>, /* CH0 */
 				     <83 4>, /* CH1 */
@@ -44,13 +53,17 @@
 				     <95 4>, /* CH13 */
 				     <96 4>, /* CH14 */
 				     <97 4>; /* CH15 */
+			mux-controls = <&trigmux0 0 0>,
+				       <&trigmux0 IFX_TRIGMUX_1TO1_GROUP(0) 0>;
+			infineon,trigger-channels = <0 8>,
+						    <8 8>;
 			status = "disabled";
 		};
 
 		dma1: dw@42280000 {
 			compatible = "infineon,dma";
 			reg = <0x42280000 0x10000>;
-			#dma-cells = <1>;
+			#dma-cells = <2>;
 			dma-channels = <16>;
 			interrupts = <181 4>, /* CH0 */
 				     <182 4>, /* CH1 */
@@ -68,6 +81,10 @@
 				     <194 4>, /* CH13 */
 				     <195 4>, /* CH14 */
 				     <196 4>; /* CH15 */
+			mux-controls = <&trigmux0 0 8>,
+				       <&trigmux0 IFX_TRIGMUX_1TO1_GROUP(0) 8>;
+			infineon,trigger-channels = <0 8>,
+						    <8 8>;
 			status = "disabled";
 		};
 
@@ -1507,6 +1524,14 @@
 				#size-cells = <0>;
 				status = "disabled";
 			};
+		};
+
+		trigmux1: mux-controller@44008000 {
+			compatible = "infineon,trigmux";
+			reg = <0x44008000 0x8000>;
+			#mux-control-cells = <2>;
+			#mux-state-cells = <3>;
+			status = "disabled";
 		};
 
 		axidmac: axidmac@441a0000 {
