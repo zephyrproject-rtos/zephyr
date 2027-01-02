@@ -13,12 +13,12 @@ tests:
     filter: CONFIG_TFM_PARTITION_PROTECTED_STORAGE
     extra_args: EXTRA_CONF_FILE="ps_tf-m.conf"
     tags:
-      - tfm
+      - trusted-firmware-m
   net.tls_credentials.protected_storage.tf-m.parse_crt:
     filter: CONFIG_TFM_PARTITION_PROTECTED_STORAGE
     extra_args: EXTRA_CONF_FILE="ps_tf-m.conf;parse_crt.conf"
     tags:
-      - tfm
+      - trusted-firmware-m
   net.tls_credentials.protected_storage.secure_storage:
     filter: CONFIG_SECURE_STORAGE and not CONFIG_SECURE_STORAGE_ITS_STORE_IMPLEMENTATION_NONE
     extra_args: EXTRA_CONF_FILE="ps_secure_storage.conf"
