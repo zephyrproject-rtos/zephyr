@@ -237,6 +237,9 @@ static int accept_new_client(int server_fd)
 	int new_socket;
 	socklen_t addrlen;
 	struct sockaddr_storage sa;
+	struct zsock_timeval send_timeout = {
+		.tv_sec = CONFIG_HTTP_SERVER_CLIENT_INACTIVITY_TIMEOUT,
+	};
 
 	memset(&sa, 0, sizeof(sa));
 	addrlen = sizeof(sa);
@@ -246,6 +249,15 @@ static int accept_new_client(int server_fd)
 		new_socket = -errno;
 		LOG_DBG("[%d] accept failed (%d)", server_fd, new_socket);
 		return new_socket;
+	}
+
+	/* A client that stops reading must not keep the server thread in a
+	 * send forever. The inactivity timer cannot stop such a send: it only
+	 * shuts down the receive side of the socket.
+	 */
+	if (zsock_setsockopt(new_socket, SOL_SOCKET, SO_SNDTIMEO, &send_timeout,
+			     sizeof(send_timeout)) < 0) {
+		LOG_DBG("[%d] failed to set SO_SNDTIMEO (%d)", new_socket, errno);
 	}
 
 	LOG_DBG("New client from %s:%d",
@@ -374,6 +386,7 @@ static void init_client_ctx(struct http_client_ctx *client, int new_socket)
 	client->has_upgrade_header = false;
 	client->preface_sent = false;
 	client->window_size = HTTP_SERVER_INITIAL_WINDOW_SIZE;
+	client->send_timed_out = false;
 
 	memset(client->buffer, 0, sizeof(client->buffer));
 	memset(client->url_buffer, 0, sizeof(client->url_buffer));
@@ -629,6 +642,9 @@ static int http_server_run(struct http_server_ctx *ctx)
 			if (ret < 0 && ret != -EAGAIN) {
 				if (ret == -ENOTCONN) {
 					LOG_DBG("Client closed connection while handling request");
+				} else if (client->send_timed_out) {
+					LOG_DBG("Client did not take the response in time (%d)",
+						ret);
 				} else {
 					LOG_ERR("HTTP request handling error (%d)", ret);
 				}
@@ -732,13 +748,50 @@ struct http_resource_detail *get_resource_detail(const char *path,
 	return NULL;
 }
 
+/* Map a send that timed out to -ETIMEDOUT and mark the client, so that the
+ * client is closed. Make that close abortive (SO_LINGER with a zero time), so
+ * that the connections of peers that keep a zero window do not pile up. A send
+ * times out with EAGAIN after SO_SNDTIMEO, or, on a TCP socket without TLS,
+ * with ENOBUFS after CONFIG_NET_SOCKET_MAX_SEND_WAIT. On a TLS socket ENOBUFS
+ * means that no network buffer was free.
+ */
+static int handle_send_error(struct http_client_ctx *client, int err)
+{
+	static const struct net_linger abort_on_close = {
+		.l_onoff = 1,
+		.l_linger = 0,
+	};
+	bool timeout = (err == EAGAIN);
+
+	if (err == ENOBUFS) {
+		int proto;
+		socklen_t optlen = sizeof(proto);
+
+		if (zsock_getsockopt(client->fd, SOL_SOCKET, SO_PROTOCOL, &proto,
+				     &optlen) == 0) {
+			timeout = (proto == IPPROTO_TCP);
+		}
+	}
+
+	if (!timeout) {
+		return -err;
+	}
+
+	client->send_timed_out = true;
+
+	(void)zsock_setsockopt(client->fd, SOL_SOCKET, SO_LINGER, &abort_on_close,
+			       sizeof(abort_on_close));
+
+	return -ETIMEDOUT;
+}
+
 int http_server_sendall(struct http_client_ctx *client, const void *buf, size_t len)
 {
 	while (len) {
 		ssize_t out_len = zsock_send(client->fd, buf, len, 0);
 
 		if (out_len < 0) {
-			return -errno;
+			return handle_send_error(client, errno);
 		}
 
 		buf = (const char *)buf + out_len;
