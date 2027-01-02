@@ -29,6 +29,20 @@ LOG_MODULE_REGISTER(adc_sam0, CONFIG_ADC_LOG_LEVEL);
 #define ADC_SAM0_REFERENCE_GLITCH 1
 #endif
 
+/* Channel IDs are limited by the width of adc_sequence.channels */
+#define ADC_SAM0_MAX_CHANNELS 32
+
+/*
+ * The ADC has a single set of input, reference, and sampling registers, so
+ * each channel's settings are stored at setup and applied when it is read.
+ */
+struct adc_sam0_channel {
+	uint32_t inputctrl;
+	uint8_t refctrl;
+	uint8_t sampctrl;
+	bool differential;
+};
+
 struct adc_sam0_data {
 	struct adc_context ctx;
 	const struct device *dev;
@@ -40,6 +54,9 @@ struct adc_sam0_data {
 	 * if required
 	 */
 	uint16_t *repeat_buffer;
+
+	struct adc_sam0_channel channels[ADC_SAM0_MAX_CHANNELS];
+	uint32_t configured_channels;
 
 #ifdef ADC_SAM0_REFERENCE_GLITCH
 	uint8_t reference_changed;
@@ -112,10 +129,15 @@ static int adc_sam0_acquisition_to_clocks(const struct device *dev,
 static int adc_sam0_channel_setup(const struct device *dev,
 				  const struct adc_channel_cfg *channel_cfg)
 {
-	const struct adc_sam0_cfg *const cfg = dev->config;
-	Adc *const adc = cfg->regs;
+	struct adc_sam0_data *data = dev->data;
+	struct adc_sam0_channel *chan;
 	int retval;
 	uint8_t sampctrl = 0;
+
+	if (channel_cfg->channel_id >= ADC_SAM0_MAX_CHANNELS) {
+		LOG_ERR("Channel %d is not valid", channel_cfg->channel_id);
+		return -EINVAL;
+	}
 
 	if (channel_cfg->acquisition_time != ADC_ACQ_TIME_DEFAULT) {
 		retval = adc_sam0_acquisition_to_clocks(dev,
@@ -127,9 +149,6 @@ static int adc_sam0_channel_setup(const struct device *dev,
 
 		sampctrl |= ADC_SAMPCTRL_SAMPLEN(retval);
 	}
-
-	adc->SAMPCTRL.reg = sampctrl;
-	wait_synchronization(adc);
 
 	uint8_t refctrl;
 
@@ -158,23 +177,6 @@ static int adc_sam0_channel_setup(const struct device *dev,
 	default:
 		LOG_ERR("Selected reference is not valid");
 		return -EINVAL;
-	}
-	if (adc->REFCTRL.reg != refctrl) {
-#ifdef ADC_SAM0_REFERENCE_ENABLE_PROTECTED
-		adc->CTRLA.bit.ENABLE = 0;
-		wait_synchronization(adc);
-#endif
-		adc->REFCTRL.reg = refctrl;
-		wait_synchronization(adc);
-#ifdef ADC_SAM0_REFERENCE_ENABLE_PROTECTED
-		adc->CTRLA.bit.ENABLE = 1;
-		wait_synchronization(adc);
-#endif
-#ifdef ADC_SAM0_REFERENCE_GLITCH
-		struct adc_sam0_data *data = dev->data;
-
-		data->reference_changed = 1;
-#endif
 	}
 
 	uint32_t inputctrl = 0;
@@ -218,17 +220,16 @@ static int adc_sam0_channel_setup(const struct device *dev,
 	inputctrl |= ADC_INPUTCTRL_MUXPOS(channel_cfg->input_positive);
 	if (channel_cfg->differential) {
 		inputctrl |= ADC_INPUTCTRL_MUXNEG(channel_cfg->input_negative);
-
-		ADC_DIFF(adc) |= ADC_DIFF_MASK;
 	} else {
 		inputctrl |= ADC_INPUTCTRL_MUXNEG_GND;
-
-		ADC_DIFF(adc) &= ~ADC_DIFF_MASK;
 	}
-	wait_synchronization(adc);
 
-	adc->INPUTCTRL.reg = inputctrl;
-	wait_synchronization(adc);
+	chan = &data->channels[channel_cfg->channel_id];
+	chan->inputctrl = inputctrl;
+	chan->refctrl = refctrl;
+	chan->sampctrl = sampctrl;
+	chan->differential = channel_cfg->differential;
+	data->configured_channels |= BIT(channel_cfg->channel_id);
 
 	/* Enable references if they're selected */
 	switch (channel_cfg->input_positive) {
@@ -309,6 +310,44 @@ static int check_buffer_size(const struct adc_sequence *sequence,
 	return 0;
 }
 
+static void adc_sam0_apply_channel(Adc * const adc, struct adc_sam0_data *data,
+				   const struct adc_sam0_channel *chan)
+{
+	/* Named inputctrl because ADC_DIFF() refers to it on some series */
+	uint32_t inputctrl = chan->inputctrl;
+
+	adc->SAMPCTRL.reg = chan->sampctrl;
+	wait_synchronization(adc);
+
+	if (adc->REFCTRL.reg != chan->refctrl) {
+#ifdef ADC_SAM0_REFERENCE_ENABLE_PROTECTED
+		adc->CTRLA.bit.ENABLE = 0;
+		wait_synchronization(adc);
+#endif
+		adc->REFCTRL.reg = chan->refctrl;
+		wait_synchronization(adc);
+#ifdef ADC_SAM0_REFERENCE_ENABLE_PROTECTED
+		adc->CTRLA.bit.ENABLE = 1;
+		wait_synchronization(adc);
+#endif
+#ifdef ADC_SAM0_REFERENCE_GLITCH
+		data->reference_changed = 1;
+#else
+		ARG_UNUSED(data);
+#endif
+	}
+
+	if (chan->differential) {
+		ADC_DIFF(adc) |= ADC_DIFF_MASK;
+	} else {
+		ADC_DIFF(adc) &= ~ADC_DIFF_MASK;
+	}
+	wait_synchronization(adc);
+
+	adc->INPUTCTRL.reg = inputctrl;
+	wait_synchronization(adc);
+}
+
 static int start_read(const struct device *dev,
 		      const struct adc_sequence *sequence)
 {
@@ -385,6 +424,13 @@ static int start_read(const struct device *dev,
 		LOG_ERR("Channel scanning is not supported");
 		return -ENOTSUP;
 	}
+
+	if ((sequence->channels & data->configured_channels) == 0) {
+		LOG_ERR("Channel is not configured");
+		return -EINVAL;
+	}
+
+	adc_sam0_apply_channel(adc, data, &data->channels[find_lsb_set(sequence->channels) - 1]);
 
 	error = check_buffer_size(sequence, 1);
 	if (error) {
