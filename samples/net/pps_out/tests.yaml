@@ -18,8 +18,10 @@ tests:
   sample.net.pps_out:
     platform_allow:
       - nucleo_h563zi
+      - mimxrt1170_evk/mimxrt1176/cm7
     integration_platforms:
       - nucleo_h563zi
+      - mimxrt1170_evk/mimxrt1176/cm7
   sample.net.pps_out.native_train:
     platform_allow:
       - stm32h5f5j_dk
