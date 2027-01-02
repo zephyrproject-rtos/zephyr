@@ -1,0 +1,7 @@
+tests:
+  lorawan.native.radio.lbt:
+    platform_allow:
+      - native_sim
+    tags:
+      - lorawan
+      - lora
