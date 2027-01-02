@@ -80,18 +80,22 @@ static struct bt_iso_chan_path hci_path = {
 	.format = BT_HCI_CODING_FORMAT_TRANSPARENT,
 };
 
-static struct bt_iso_chan bis_iso_chan = {
+static struct bt_iso_chan bis_iso_chan_1 = {
 	.ops = &iso_ops,
 	.qos = &bis_iso_qos,
 };
 
-#define BIS_ISO_CHAN_COUNT 1
-#define SDU_SIZE           247U
-static struct bt_iso_chan *bis_channels[BIS_ISO_CHAN_COUNT] = { &bis_iso_chan };
-static uint16_t seq_num;
+/* The second BIS of the tests that use a BIG with two BISes */
+static struct bt_iso_chan bis_iso_chan_2 = {
+	.ops = &iso_ops,
+	.qos = &bis_iso_qos,
+};
 
-NET_BUF_POOL_FIXED_DEFINE(bis_tx_pool, BIS_ISO_CHAN_COUNT, BT_ISO_SDU_BUF_SIZE(SDU_SIZE),
-			  CONFIG_BT_CONN_TX_USER_DATA_SIZE, NULL);
+#define SDU_SIZE 247U
+static struct bt_iso_chan *bis_channels[] = {&bis_iso_chan_1, &bis_iso_chan_2};
+/* Number of BISes that a test creates in its BIG or synchronizes to */
+static uint8_t bis_count = 1U;
+static uint16_t seq_num;
 
 #if defined(CONFIG_BT_CTLR_ISO_VENDOR_DATA_PATH)
 static uint8_t test_rx_buffer[CONFIG_BT_CTLR_SYNC_ISO_PDU_LEN_MAX];
@@ -170,6 +174,7 @@ static void iso_send(struct k_work *work)
 	static uint8_t iso_data[SDU_SIZE];
 	static bool data_initialized;
 	static uint8_t retry_yield_wq;
+	static uint8_t chan_idx;
 	struct net_buf *buf;
 	size_t iso_data_len;
 	int ret;
@@ -202,16 +207,30 @@ static void iso_send(struct k_work *work)
 
 	net_buf_reserve(buf, BT_ISO_CHAN_SEND_RESERVE);
 	sys_put_le16(seq_num, iso_data);
-	iso_data_len = MAX(sizeof(seq_num), ((seq_num % SDU_SIZE) + 1));
+	iso_data_len = MAX(sizeof(seq_num), ((seq_num % (SDU_SIZE / bis_count)) + 1U));
 	net_buf_add_mem(buf, iso_data, iso_data_len);
 
 	bs_trace_info_time(4, "ISO send: seq_num %u\n", seq_num);
-	ret = bt_iso_chan_send(&bis_iso_chan, buf, seq_num++);
+	ret = bt_iso_chan_send(bis_channels[chan_idx], buf, seq_num);
 	if (ret < 0) {
 		FAIL("Unable to broadcast data on channel (%d)\n", ret);
 		net_buf_unref(buf);
 		return;
 	}
+
+	/* Each BIS gets the same SDU before the next SDU is due */
+	chan_idx++;
+	if (chan_idx < bis_count) {
+		ret = k_work_schedule(&iso_send_work, K_NO_WAIT);
+		if (ret < 0) {
+			FAIL("Could not schedule ISO send: %d\n", ret);
+		}
+
+		return;
+	}
+
+	chan_idx = 0U;
+	seq_num++;
 
 	/* Ideally we can wait 10 ms to enqueue next SDU, but to mitigate clock
 	 * drift between OS clock and Bluetooth Sleep Clock, lets send/enqueue
@@ -345,7 +364,7 @@ static void create_big(struct bt_le_ext_adv *adv, struct bt_iso_big **big)
 
 	printk("Creating BIG...\n");
 	big_create_param.bis_channels = bis_channels;
-	big_create_param.num_bis = BIS_ISO_CHAN_COUNT;
+	big_create_param.num_bis = bis_count;
 	big_create_param.encryption = false;
 	big_create_param.interval = 10000; /* us */
 	big_create_param.latency = 10; /* milliseconds */
@@ -353,7 +372,11 @@ static void create_big(struct bt_le_ext_adv *adv, struct bt_iso_big **big)
 				    BT_ISO_PACKING_INTERLEAVED :
 				    BT_ISO_PACKING_SEQUENTIAL);
 	big_create_param.framing = 0; /* 0 - unframed; 1 - framed */
-	iso_tx_qos.sdu = SDU_SIZE;    /* bytes */
+	/* The BISes share the SDU size of a single BIS, so that the BIG event
+	 * takes about the same part of the ISO interval with any number of
+	 * BISes.
+	 */
+	iso_tx_qos.sdu = SDU_SIZE / bis_count; /* bytes */
 	iso_tx_qos.rtn = 2;
 	iso_tx_qos.phy = BT_GAP_LE_PHY_2M;
 	bis_iso_qos.tx = &iso_tx_qos;
@@ -400,7 +423,7 @@ static void create_advanced_big(struct bt_le_ext_adv *adv, struct bt_iso_big **b
 
 	printk("Creating BIG...\n");
 	big_create_param.bis_channels = bis_channels;
-	big_create_param.num_bis = BIS_ISO_CHAN_COUNT;
+	big_create_param.num_bis = bis_count;
 	big_create_param.encryption = false;
 	big_create_param.interval = 10000; /* us */
 	big_create_param.packing = 0; /* 0 - sequential; 1 - interleaved */
@@ -617,7 +640,8 @@ static void iso_connected(struct bt_iso_chan *chan)
 	printk("ISO Channel %p connected\n", chan);
 
 	seq_num = 0U;
-	is_iso_connected = true;
+	/* The BISes of a BIG connect in the order of bis_channels[] */
+	is_iso_connected = (chan == bis_channels[bis_count - 1U]);
 
 	err = bt_iso_chan_get_info(chan, &iso_info);
 	if (err != 0) {
@@ -943,8 +967,8 @@ static void test_iso_recv_main(void)
 	bis_iso_qos.tx = NULL;
 	bis_iso_qos.rx = &iso_rx_qos;
 	big_param.bis_channels = bis_channels;
-	big_param.num_bis = BIS_ISO_CHAN_COUNT;
-	big_param.bis_bitfield = BT_ISO_BIS_INDEX_BIT(1); /* BIS 1 selected */
+	big_param.num_bis = bis_count;
+	big_param.bis_bitfield = BIT_MASK(bis_count); /* BIS 1 to bis_count selected */
 	big_param.mse = 1;
 	big_param.sync_timeout = 100; /* 1000 ms */
 	big_param.encryption = false;
@@ -1047,7 +1071,7 @@ static void test_iso_recv_main(void)
 	}
 	printk("success.\n");
 
-	for (int chan = 0; chan < CONFIG_BT_ISO_MAX_CHAN; chan++) {
+	for (uint8_t chan = 0U; chan < bis_count; chan++) {
 		if (expected_seq_num[chan] < SEQ_NUM_MAX) {
 			FAIL("ISO Data reception incomplete %u (%u).\n",
 			     expected_seq_num[chan], SEQ_NUM_MAX);
@@ -1208,11 +1232,11 @@ static void test_iso_recv_resync_main(void)
 		k_sleep(K_MSEC(100));
 	}
 
-	bis_iso_chan.ops = &iso_resync_ops;
+	bis_iso_chan_1.ops = &iso_resync_ops;
 	bis_iso_qos.tx = NULL;
 	bis_iso_qos.rx = &iso_rx_qos;
 	big_param.bis_channels = bis_channels;
-	big_param.num_bis = BIS_ISO_CHAN_COUNT;
+	big_param.num_bis = bis_count;
 	big_param.bis_bitfield = BT_ISO_BIS_INDEX_BIT(1); /* BIS 1 selected */
 	big_param.mse = 1;
 	big_param.sync_timeout = 100; /* 1000 ms */
@@ -1336,12 +1360,14 @@ static int reset_send_sdus(uint32_t count)
 		sys_put_le16(seq_num, iso_data);
 		net_buf_add_mem(buf, iso_data, sizeof(iso_data));
 
-		err = bt_iso_chan_send(&bis_iso_chan, buf, seq_num++);
+		err = bt_iso_chan_send(&bis_iso_chan_1, buf, seq_num);
 		if (err < 0) {
 			net_buf_unref(buf);
 			FAIL("SDU %u of %u: send failed (%d)\n", i + 1U, count, err);
 			return err;
 		}
+
+		seq_num++;
 	}
 
 	deadline = k_uptime_get() + RESET_SENT_TIMEOUT_MS;
@@ -1402,7 +1428,7 @@ static void test_iso_reset_main(void)
 
 	printk("\n*ISO broadcast across HCI Reset test*\n");
 
-	bis_iso_chan.ops = &iso_reset_ops;
+	bis_iso_chan_1.ops = &iso_reset_ops;
 
 	err = bt_enable(NULL);
 	if (err != 0) {
@@ -1550,7 +1576,7 @@ static void test_iso_recv_vs_dp_main(void)
 	bis_iso_qos.tx = NULL;
 	bis_iso_qos.rx = &iso_rx_qos;
 	big_param.bis_channels = bis_channels;
-	big_param.num_bis = BIS_ISO_CHAN_COUNT;
+	big_param.num_bis = bis_count;
 	big_param.bis_bitfield = BT_ISO_BIS_INDEX_BIT(1); /* BIS 1 selected */
 	big_param.mse = 1;
 	big_param.sync_timeout = 100; /* 1000 ms */
@@ -1629,6 +1655,15 @@ static void test_iso_tick(bs_time_t HW_device_time)
 	}
 }
 
+#if !defined(CONFIG_TEST_LL_INTERFACE) && (CONFIG_BT_ISO_MAX_CHAN > 1)
+static void test_iso_two_bis_init(void)
+{
+	bis_count = ARRAY_SIZE(bis_channels);
+
+	test_iso_init();
+}
+#endif /* !CONFIG_TEST_LL_INTERFACE && CONFIG_BT_ISO_MAX_CHAN > 1 */
+
 static const struct bst_test_instance test_def[] = {
 	{
 		.test_id = "broadcast",
@@ -1644,6 +1679,22 @@ static const struct bst_test_instance test_def[] = {
 		.test_tick_f = test_iso_tick,
 		.test_main_f = test_iso_recv_main
 	},
+#if !defined(CONFIG_TEST_LL_INTERFACE) && (CONFIG_BT_ISO_MAX_CHAN > 1)
+	{
+		.test_id = "broadcast_two_bis",
+		.test_descr = "ISO broadcast with two BISes",
+		.test_pre_init_f = test_iso_two_bis_init,
+		.test_tick_f = test_iso_tick,
+		.test_main_f = test_iso_main
+	},
+	{
+		.test_id = "receive_two_bis",
+		.test_descr = "ISO receive of two BISes",
+		.test_pre_init_f = test_iso_two_bis_init,
+		.test_tick_f = test_iso_tick,
+		.test_main_f = test_iso_recv_main
+	},
+#endif /* !CONFIG_TEST_LL_INTERFACE && CONFIG_BT_ISO_MAX_CHAN > 1 */
 #if !defined(CONFIG_TEST_LL_INTERFACE)
 	{
 		.test_id = "broadcast_resync",
