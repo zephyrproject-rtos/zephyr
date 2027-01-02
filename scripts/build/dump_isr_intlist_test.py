@@ -68,7 +68,9 @@ def l3(line, l2_local, local):
 
 def index(irq):
     """The _sw_isr_table index gen_isr_tables.py places @irq at."""
-    args = SimpleNamespace(sw_isr_table=True, vector_table=False, big_endian=False)
+    args = SimpleNamespace(
+        sw_isr_table=True, vector_table=False, big_endian=False, isr_function=None
+    )
     return gen_isr_config(args, dict(SYMS), gen_isr_log()).get_swt_table_index(0, irq)
 
 

@@ -89,7 +89,7 @@ def l3(line, l2_local, local):
 
 
 def make_config(syms=None, **args):
-    opts = {"sw_isr_table": True, "vector_table": False, "big_endian": False}
+    opts = {"sw_isr_table": True, "vector_table": False, "big_endian": False, "isr_function": None}
     opts.update(args)
     # The real logger, so error() aborts the way it does in a build.
     return gen_isr_config(
