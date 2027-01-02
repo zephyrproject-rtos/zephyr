@@ -5,8 +5,11 @@ common:
     - tcp
 tests:
   net.tcp.simple:
+    # The tracing hooks are for the connection release test.
     extra_configs:
       - CONFIG_NET_TCP_RECV_QUEUE_TIMEOUT=1000
+      - CONFIG_TRACING=y
+      - CONFIG_TRACING_USER=y
   net.tcp.no_recv_queue:
     extra_configs:
       - CONFIG_NET_TCP_RECV_QUEUE_TIMEOUT=0
