@@ -57,3 +57,11 @@ config I2S_TEST_ALLOW_VARIABLE_OFFSET
 	  If the data offset is not consistent between reads because of
 	  timing variations in the hardware, enable this option to
 	  always recalculate the offset.
+
+config I2S_TEST_LARGE_RX_BLOCKS
+	bool "Test large RX blocks on ESP32 GDMA"
+	depends on I2S_ESP32 && I2S_TEST_USE_I2S_DIR_BOTH && I2S_TEST_USE_GPIO_LOOPBACK
+	help
+	  Exercise 4096-byte and 8192-byte RX blocks with continuous sample
+	  verification across DMA chunks and application buffers, including
+	  an immediate restart after dropping both streams.
