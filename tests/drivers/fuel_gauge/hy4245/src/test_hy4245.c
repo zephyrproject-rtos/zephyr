@@ -138,7 +138,7 @@ ZTEST_USER_F(hy4245, test_get_props__standard_values)
 		FUEL_GAUGE_RUNTIME_TO_FULL_MINS,
 		FUEL_GAUGE_CHARGE_VOLTAGE_UV,
 		FUEL_GAUGE_CHARGE_CURRENT_UA,
-		FUEL_GAUGE_DESIGN_CAPACITY,
+		FUEL_GAUGE_DESIGN_CAPACITY_MAH,
 		FUEL_GAUGE_STATE_OF_HEALTH,
 	};
 	union fuel_gauge_prop_val vals[ARRAY_SIZE(props)] = {};
@@ -157,7 +157,7 @@ ZTEST_USER_F(hy4245, test_get_props__standard_values)
 	zassert_equal(vals[8].runtime_to_full_mins, 120);
 	zassert_equal(vals[9].chg_voltage_uv, 4200000);
 	zassert_equal(vals[10].chg_current_ua, 1500000);
-	zassert_equal(vals[11].design_cap, 2500);
+	zassert_equal(vals[11].design_cap_mah, 2500);
 	zassert_equal(vals[12].state_of_health, 99);
 }
 

@@ -19,7 +19,7 @@ LOG_MODULE_REGISTER(app);
 
 /*
  * Keep in sync with enum fuel_gauge_prop_type in include/zephyr/drivers/fuel_gauge.h
- * from FUEL_GAUGE_AVG_CURRENT_UA through FUEL_GAUGE_CONSUMED_CAPACITY_UAH (order matters).
+ * from FUEL_GAUGE_AVG_CURRENT_UA through the last common property (order matters).
  */
 #define FUEL_GAUGE_PROP_X_LIST                                                                     \
 	X(FUEL_GAUGE_AVG_CURRENT_UA)                                                               \
@@ -42,7 +42,7 @@ LOG_MODULE_REGISTER(app);
 	X(FUEL_GAUGE_CHARGE_CURRENT_UA)                                                            \
 	X(FUEL_GAUGE_CHARGE_VOLTAGE_UV)                                                            \
 	X(FUEL_GAUGE_STATUS)                                                                       \
-	X(FUEL_GAUGE_DESIGN_CAPACITY)                                                              \
+	X(FUEL_GAUGE_DESIGN_CAPACITY_MAH)                                                          \
 	X(FUEL_GAUGE_DESIGN_VOLTAGE_MV)                                                            \
 	X(FUEL_GAUGE_SBS_ATRATE)                                                                   \
 	X(FUEL_GAUGE_SBS_ATRATE_TIME_TO_FULL_MINS)                                                 \
@@ -68,9 +68,12 @@ LOG_MODULE_REGISTER(app);
 	X(FUEL_GAUGE_CC_CONFIG)                                                                    \
 	X(FUEL_GAUGE_STATE_OF_HEALTH)                                                              \
 	X(FUEL_GAUGE_THERM_VOLTAGE_UV)                                                             \
-	X(FUEL_GAUGE_CONSUMED_CAPACITY_UAH)
+	X(FUEL_GAUGE_CONSUMED_CAPACITY_UAH)                                                        \
+	X(FUEL_GAUGE_FULL_ENERGY_10_UWH)                                                           \
+	X(FUEL_GAUGE_REMAINING_ENERGY_10_UWH)                                                      \
+	X(FUEL_GAUGE_DESIGN_ENERGY_10_UWH)
 
-BUILD_ASSERT(FUEL_GAUGE_CONSUMED_CAPACITY_UAH + 1 == FUEL_GAUGE_COMMON_COUNT);
+BUILD_ASSERT(FUEL_GAUGE_DESIGN_ENERGY_10_UWH + 1 == FUEL_GAUGE_COMMON_COUNT);
 
 static const char *const fuel_gauge_prop_strs[FUEL_GAUGE_COMMON_COUNT] = {
 #define X(name) [name] = #name,
@@ -176,7 +179,8 @@ static void decode_and_log_property(fuel_gauge_prop_t prop, union fuel_gauge_pro
 		LOG_INF("  Present state: %s", value.present_state ? "yes" : "no");
 		break;
 	case FUEL_GAUGE_REMAINING_CAPACITY_UAH:
-		LOG_INF("  Remaining capacity: %" PRIu32 " μAh", value.remaining_capacity_uah);
+		LOG_INF("  Remaining charge capacity: %" PRIu32 " μAh",
+			value.remaining_capacity_uah);
 		break;
 	case FUEL_GAUGE_RUNTIME_TO_EMPTY_MINS:
 		LOG_INF("  Runtime to empty: %" PRIu32 " minutes", value.runtime_to_empty_mins);
@@ -215,8 +219,8 @@ static void decode_and_log_property(fuel_gauge_prop_t prop, union fuel_gauge_pro
 		LOG_INF("  Status: 0x%" PRIX16, value.fg_status);
 		decode_and_log_fg_status(value.fg_status);
 		break;
-	case FUEL_GAUGE_DESIGN_CAPACITY:
-		LOG_INF("  Design capacity: %" PRIu16 " mAh or cWh", value.design_cap);
+	case FUEL_GAUGE_DESIGN_CAPACITY_MAH:
+		LOG_INF("  Design charge capacity: %" PRIu16 " mAh", value.design_cap_mah);
 		break;
 	case FUEL_GAUGE_DESIGN_VOLTAGE_MV:
 		LOG_INF("  Design voltage: %" PRIu16 " mV", value.design_volt_mv);
@@ -293,6 +297,17 @@ static void decode_and_log_property(fuel_gauge_prop_t prop, union fuel_gauge_pro
 	case FUEL_GAUGE_CONSUMED_CAPACITY_UAH:
 		LOG_INF("  Consumed capacity: %" PRIu32 " μAh", value.consumed_capacity_uah);
 		break;
+	case FUEL_GAUGE_FULL_ENERGY_10_UWH:
+		LOG_INF("  Full energy capacity: %" PRIu32 " * 10 μWh", value.full_energy_10_uwh);
+		break;
+	case FUEL_GAUGE_REMAINING_ENERGY_10_UWH:
+		LOG_INF("  Remaining energy capacity: %" PRIu32 " * 10 μWh",
+			value.remaining_energy_10_uwh);
+		break;
+	case FUEL_GAUGE_DESIGN_ENERGY_10_UWH:
+		LOG_INF("  Design energy capacity: %" PRIu32 " * 10 μWh",
+			value.design_energy_10_uwh);
+		break;
 	default:
 		LOG_ERR("Unknown fuel gauge property");
 	}
@@ -340,7 +355,7 @@ int main(void)
 			FUEL_GAUGE_CHARGE_CURRENT_UA,
 			FUEL_GAUGE_CHARGE_VOLTAGE_UV,
 			FUEL_GAUGE_STATUS,
-			FUEL_GAUGE_DESIGN_CAPACITY,
+			FUEL_GAUGE_DESIGN_CAPACITY_MAH,
 			FUEL_GAUGE_DESIGN_VOLTAGE_MV,
 			FUEL_GAUGE_SBS_ATRATE,
 			FUEL_GAUGE_SBS_ATRATE_TIME_TO_FULL_MINS,
@@ -367,6 +382,9 @@ int main(void)
 			FUEL_GAUGE_STATE_OF_HEALTH,
 			FUEL_GAUGE_THERM_VOLTAGE_UV,
 			FUEL_GAUGE_CONSUMED_CAPACITY_UAH,
+			FUEL_GAUGE_FULL_ENERGY_10_UWH,
+			FUEL_GAUGE_REMAINING_ENERGY_10_UWH,
+			FUEL_GAUGE_DESIGN_ENERGY_10_UWH,
 		};
 
 		BUILD_ASSERT(ARRAY_SIZE(test_props) == FUEL_GAUGE_COMMON_COUNT);
@@ -436,6 +454,9 @@ int main(void)
 
 				if (ret == -ENOTSUP) {
 					LOG_DBG("Property \"%s\" is not supported",
+						fuel_gauge_prop_to_str(test_props[i]));
+				} else if (ret == -ENODATA) {
+					LOG_INF("Property \"%s\" has no data available",
 						fuel_gauge_prop_to_str(test_props[i]));
 				} else if (ret < 0) {
 					LOG_ERR("Error: cannot get property \"%s\": %d",

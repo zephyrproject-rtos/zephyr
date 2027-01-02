@@ -117,7 +117,7 @@ ZTEST_USER_F(bq27z746, test_get_props__returns_ok)
 		FUEL_GAUGE_CHARGE_VOLTAGE_UV,
 		FUEL_GAUGE_CHARGE_CURRENT_UA,
 		FUEL_GAUGE_STATUS,
-		FUEL_GAUGE_DESIGN_CAPACITY,
+		FUEL_GAUGE_DESIGN_CAPACITY_MAH,
 		FUEL_GAUGE_STATE_OF_HEALTH,
 	};
 	union fuel_gauge_prop_val vals[ARRAY_SIZE(props)];
@@ -143,7 +143,7 @@ ZTEST_USER_F(bq27z746, test_get_props__returns_ok)
 	zassert_equal(vals[13].chg_voltage_uv, 1000);
 	zassert_equal(vals[14].chg_current_ua, 1000);
 	zassert_equal(vals[15].fg_status, 1);
-	zassert_equal(vals[16].design_cap, 1);
+	zassert_equal(vals[16].design_cap_mah, 1);
 	zassert_equal(vals[17].state_of_health, 1);
 #else
 	/* When having a real device, check for the valid ranges */
@@ -163,7 +163,7 @@ ZTEST_USER_F(bq27z746, test_get_props__returns_ok)
 	zassert_between_inclusive(vals[13].chg_voltage_uv, 0, INT16_MAX);
 	zassert_between_inclusive(vals[14].chg_current_ua, 0, INT16_MAX);
 	/* Not testing props[15]. This property is the status and only has only status bits */
-	zassert_between_inclusive(vals[16].design_cap, 0, INT16_MAX);
+	zassert_between_inclusive(vals[16].design_cap_mah, 0, INT16_MAX);
 	zassert_between_inclusive(vals[17].state_of_health, 0, 100);
 #endif
 }

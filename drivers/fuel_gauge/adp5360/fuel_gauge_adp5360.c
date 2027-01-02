@@ -202,7 +202,7 @@ static int fuel_gauge_adp5360_get_capacity(const struct device *dev, union fuel_
 		LOG_ERR("Failed to read capacity from ADP5360 MFD: %d", ret);
 		return ret;
 	}
-	val->design_cap = FUEL_GAUGE_ADP5360_BAT_CAP_CODE_TO_MAH(buf);
+	val->design_cap_mah = FUEL_GAUGE_ADP5360_BAT_CAP_CODE_TO_MAH(buf);
 
 	return 0;
 }
@@ -305,7 +305,7 @@ static int fuel_gauge_adp5360_get_prop(const struct device *dev, fuel_gauge_prop
 		return fuel_gauge_adp5360_get_vbat(dev, val);
 	case FUEL_GAUGE_STATUS:
 		return fuel_gauge_adp5360_get_status(dev, val);
-	case FUEL_GAUGE_DESIGN_CAPACITY:
+	case FUEL_GAUGE_DESIGN_CAPACITY_MAH:
 		return fuel_gauge_adp5360_get_capacity(dev, val);
 	case FUEL_GAUGE_ABSOLUTE_STATE_OF_CHARGE_PCT:
 		return fuel_gauge_adp5360_get_bat_soc(dev, val);
@@ -362,8 +362,8 @@ static int fuel_gauge_adp5360_set_bat_cap(const struct device *dev, union fuel_g
 	uint8_t buf;
 
 	/* Write the battery capacity value to the corresponding register in the ADP5360 MFD */
-	val.design_cap = CLAMP(val.design_cap, 0, FUEL_GAUGE_ADP5360_BAT_CAP_MAX);
-	buf = FUEL_GAUGE_ADP5360_BAT_CAP_MAH_TO_CODE(val.design_cap);
+	val.design_cap_mah = CLAMP(val.design_cap_mah, 0, FUEL_GAUGE_ADP5360_BAT_CAP_MAX);
+	buf = FUEL_GAUGE_ADP5360_BAT_CAP_MAH_TO_CODE(val.design_cap_mah);
 	ret = mfd_adp5360_reg_write(mfd_dev, FUEL_GAUGE_ADP5360_REG_BAT_CAP, buf);
 	if (ret < 0) {
 		LOG_ERR("Failed to write battery capacity to ADP5360 MFD: %d", ret);
@@ -622,7 +622,7 @@ static int fuel_gauge_adp5360_set_prop(const struct device *dev, fuel_gauge_prop
 	switch (prop) {
 	case FUEL_GAUGE_STATE_OF_CHARGE_ALARM_PCT:
 		return fuel_gauge_adp5360_set_soc_alarm(dev, val);
-	case FUEL_GAUGE_DESIGN_CAPACITY:
+	case FUEL_GAUGE_DESIGN_CAPACITY_MAH:
 		return fuel_gauge_adp5360_set_bat_cap(dev, val);
 	default:
 		return -ENOTSUP;

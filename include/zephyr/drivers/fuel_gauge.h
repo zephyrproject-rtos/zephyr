@@ -21,7 +21,7 @@
  * @brief Interfaces for fuel gauges.
  * @defgroup fuel_gauge_interface Fuel Gauge
  * @since 3.3
- * @version 0.9.0
+ * @version 0.10.0
  * @ingroup io_interfaces
  * @{
  */
@@ -61,13 +61,13 @@ enum fuel_gauge_prop_type {
 	FUEL_GAUGE_CONNECT_STATE,
 	/** General Error/Runtime Flags */
 	FUEL_GAUGE_FLAGS,
-	/** Full Charge Capacity in uAh (might change in some implementations to determine wear) */
+	/** Full charge capacity in uAh. */
 	FUEL_GAUGE_FULL_CHARGE_CAPACITY_UAH,
 	/** @deprecated Use FUEL_GAUGE_FULL_CHARGE_CAPACITY_UAH instead. */
 	FUEL_GAUGE_FULL_CHARGE_CAPACITY __deprecated = FUEL_GAUGE_FULL_CHARGE_CAPACITY_UAH,
 	/** Is the battery physically present */
 	FUEL_GAUGE_PRESENT_STATE,
-	/** Remaining capacity in uAh */
+	/** Remaining charge capacity in uAh. */
 	FUEL_GAUGE_REMAINING_CAPACITY_UAH,
 	/** @deprecated Use FUEL_GAUGE_REMAINING_CAPACITY_UAH instead. */
 	FUEL_GAUGE_REMAINING_CAPACITY __deprecated = FUEL_GAUGE_REMAINING_CAPACITY_UAH,
@@ -109,8 +109,10 @@ enum fuel_gauge_prop_type {
 	FUEL_GAUGE_CHARGE_VOLTAGE __deprecated = FUEL_GAUGE_CHARGE_VOLTAGE_UV,
 	/** Alarm, Status and Error codes (flags) */
 	FUEL_GAUGE_STATUS,
-	/** Design Capacity (mAh or 10mWh) */
-	FUEL_GAUGE_DESIGN_CAPACITY,
+	/** Design charge capacity in mAh. */
+	FUEL_GAUGE_DESIGN_CAPACITY_MAH,
+	/** @deprecated Use FUEL_GAUGE_DESIGN_CAPACITY_MAH instead. */
+	FUEL_GAUGE_DESIGN_CAPACITY __deprecated = FUEL_GAUGE_DESIGN_CAPACITY_MAH,
 	/** Design Voltage (mV) */
 	FUEL_GAUGE_DESIGN_VOLTAGE_MV,
 	/** @deprecated Use FUEL_GAUGE_DESIGN_VOLTAGE_MV instead. */
@@ -192,6 +194,13 @@ enum fuel_gauge_prop_type {
 	/** Charge drawn from the battery, counted by a coulomb counter (uAh) */
 	FUEL_GAUGE_CONSUMED_CAPACITY_UAH,
 
+	/** Full energy capacity in units of 10 uWh. */
+	FUEL_GAUGE_FULL_ENERGY_10_UWH,
+	/** Remaining energy capacity in units of 10 uWh. */
+	FUEL_GAUGE_REMAINING_ENERGY_10_UWH,
+	/** Design energy capacity in units of 10 uWh. */
+	FUEL_GAUGE_DESIGN_ENERGY_10_UWH,
+
 	/** Reserved to demark end of common fuel gauge properties */
 	FUEL_GAUGE_COMMON_COUNT,
 	/**
@@ -259,7 +268,7 @@ union fuel_gauge_prop_val {
 	uint32_t flags;
 	/**
 	 * FUEL_GAUGE_FULL_CHARGE_CAPACITY
-	 * @deprecated Use @ref fuel_gauge_prop_val.full_charge_capacity_uah instead
+	 * @deprecated Use @ref fuel_gauge_prop_val.full_charge_capacity_uah instead.
 	 */
 	__deprecated uint32_t full_charge_capacity;
 	/** FUEL_GAUGE_FULL_CHARGE_CAPACITY_UAH */
@@ -268,7 +277,7 @@ union fuel_gauge_prop_val {
 	bool present_state;
 	/**
 	 * FUEL_GAUGE_REMAINING_CAPACITY
-	 * @deprecated Use @ref fuel_gauge_prop_val.remaining_capacity_uah instead
+	 * @deprecated Use @ref fuel_gauge_prop_val.remaining_capacity_uah instead.
 	 */
 	__deprecated uint32_t remaining_capacity;
 	/** FUEL_GAUGE_REMAINING_CAPACITY_UAH */
@@ -335,8 +344,13 @@ union fuel_gauge_prop_val {
 	uint32_t chg_voltage_uv;
 	/** FUEL_GAUGE_STATUS */
 	uint16_t fg_status;
-	/** FUEL_GAUGE_DESIGN_CAPACITY */
-	uint16_t design_cap;
+	/**
+	 * FUEL_GAUGE_DESIGN_CAPACITY
+	 * @deprecated Use @ref fuel_gauge_prop_val.design_cap_mah instead.
+	 */
+	__deprecated uint16_t design_cap;
+	/** FUEL_GAUGE_DESIGN_CAPACITY_MAH */
+	uint16_t design_cap_mah;
 	/**
 	 * FUEL_GAUGE_DESIGN_VOLTAGE
 	 * @deprecated Use @ref fuel_gauge_prop_val.design_volt_mv instead
@@ -453,6 +467,12 @@ union fuel_gauge_prop_val {
 	uint32_t therm_voltage_uv;
 	/** FUEL_GAUGE_CONSUMED_CAPACITY_UAH */
 	uint32_t consumed_capacity_uah;
+	/** FUEL_GAUGE_FULL_ENERGY_10_UWH */
+	uint32_t full_energy_10_uwh;
+	/** FUEL_GAUGE_REMAINING_ENERGY_10_UWH */
+	uint32_t remaining_energy_10_uwh;
+	/** FUEL_GAUGE_DESIGN_ENERGY_10_UWH */
+	uint32_t design_energy_10_uwh;
 	/** Generic integer value for downstream custom properties */
 	fuel_gauge_custom_value_int_t custom_int;
 	/** Generic unsigned value for downstream custom properties */

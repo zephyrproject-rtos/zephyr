@@ -13,9 +13,13 @@
 #include <zephyr/drivers/i2c.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/byteorder.h>
+#include <zephyr/sys/util.h>
 #include <errno.h>
 
 LOG_MODULE_REGISTER(BQ40Z50);
+
+/* BatteryMode() CAPACITY_MODE bit: capacity values are in 10 mWh when set, mAh when clear */
+#define BQ40Z50_BATTERYMODE_CAPACITY_MODE BIT(15)
 
 /* MAC commands */
 #define BQ40Z50_MAC_CMD_DEVICE_TYPE  0X0001
@@ -42,6 +46,7 @@ struct bq40z50_config {
 };
 
 struct bq40z50_data {
+	struct k_mutex lock;
 	uint8_t major_version;
 	uint8_t minor_version;
 };
@@ -109,6 +114,7 @@ static int bq40z50_i2c_write_mfr_blk_access(const struct device *dev, uint16_t c
 
 static int bq40z50_battery_cutoff(const struct device *dev)
 {
+	struct bq40z50_data *data = dev->data;
 	int ret = 0;
 
 	/*
@@ -117,11 +123,17 @@ static int bq40z50_battery_cutoff(const struct device *dev)
 	 * The first command will arm the shutdown sequence and second command will confirm it.
 	 */
 
+	if (IS_ENABLED(CONFIG_MULTITHREADING)) {
+		k_mutex_lock(&data->lock, K_FOREVER);
+	}
 	ret = bq40z50_i2c_write_mfr_blk_access(dev, (uint16_t)BQ40Z50_MAC_CMD_SHUTDOWNMODE, NULL,
 					       0);
 
 	ret |= bq40z50_i2c_write_mfr_blk_access(dev, (uint16_t)BQ40Z50_MAC_CMD_SHUTDOWNMODE, NULL,
 						0);
+	if (IS_ENABLED(CONFIG_MULTITHREADING)) {
+		k_mutex_unlock(&data->lock);
+	}
 	return ret;
 }
 
@@ -195,10 +207,20 @@ static int bq40z50_set_prop(const struct device *dev, fuel_gauge_prop_t prop,
 					sizeof(val.sbs_remaining_time_alarm_mins));
 		break;
 
-	case FUEL_GAUGE_SBS_MODE:
+	case FUEL_GAUGE_SBS_MODE: {
+		struct bq40z50_data *data = dev->data;
+
+		/* Serialize with the mode check in bq40z50_read_capacity(). */
+		if (IS_ENABLED(CONFIG_MULTITHREADING)) {
+			k_mutex_lock(&data->lock, K_FOREVER);
+		}
 		ret = bq40z50_i2c_write(dev, BQ40Z50_BATTERYMODE, (uint8_t *)&val.sbs_mode,
 					sizeof(val.sbs_mode));
+		if (IS_ENABLED(CONFIG_MULTITHREADING)) {
+			k_mutex_unlock(&data->lock);
+		}
 		break;
+	}
 
 	case FUEL_GAUGE_SBS_ATRATE:
 		ret = bq40z50_i2c_write(dev, BQ40Z50_ATRATE, (uint8_t *)&val.sbs_at_rate,
@@ -213,6 +235,43 @@ static int bq40z50_set_prop(const struct device *dev, fuel_gauge_prop_t prop,
 	default:
 		ret = -ENOTSUP;
 		break;
+	}
+
+	return ret;
+}
+
+/* The lock keeps a BatteryMode write from landing between the mode check and the capacity read. */
+static int bq40z50_read_capacity(const struct device *dev, uint8_t reg, bool energy,
+				 uint16_t *value)
+{
+	struct bq40z50_data *data = dev->data;
+	uint8_t buf[2];
+	bool energy_mode;
+	int ret;
+
+	if (IS_ENABLED(CONFIG_MULTITHREADING)) {
+		k_mutex_lock(&data->lock, K_FOREVER);
+	}
+
+	ret = bq40z50_i2c_read(dev, BQ40Z50_BATTERYMODE, buf, sizeof(buf));
+	if (ret == 0) {
+		energy_mode = (sys_get_le16(buf) & BQ40Z50_BATTERYMODE_CAPACITY_MODE) != 0;
+		if (energy_mode != energy) {
+			/* The register holds the other quantity. */
+			ret = -ENODATA;
+		}
+	}
+
+	if (ret == 0) {
+		ret = bq40z50_i2c_read(dev, reg, buf, sizeof(buf));
+	}
+
+	if (IS_ENABLED(CONFIG_MULTITHREADING)) {
+		k_mutex_unlock(&data->lock);
+	}
+
+	if (ret == 0) {
+		*value = sys_get_le16(buf);
 	}
 
 	return ret;
@@ -252,17 +311,31 @@ static int bq40z50_get_prop(const struct device *dev, fuel_gauge_prop_t prop,
 		break;
 
 	case FUEL_GAUGE_FULL_CHARGE_CAPACITY_UAH:
-		ret = bq40z50_i2c_read(dev, BQ40Z50_FULLCHARGECAPACITY, (uint8_t *)&tmp_val,
-				       BQ40Z50_LEN_HALF_WORD);
-		/* convert mAh to uAh */
-		val->full_charge_capacity_uah = tmp_val * 1000;
+	case FUEL_GAUGE_FULL_ENERGY_10_UWH:
+		ret = bq40z50_read_capacity(dev, BQ40Z50_FULLCHARGECAPACITY,
+					    prop == FUEL_GAUGE_FULL_ENERGY_10_UWH, &tmp_val);
+		if (ret == 0) {
+			/* Scale SBS mAh to uAh, or 10 mWh to 10 uWh. */
+			if (prop == FUEL_GAUGE_FULL_ENERGY_10_UWH) {
+				val->full_energy_10_uwh = tmp_val * 1000U;
+			} else {
+				val->full_charge_capacity_uah = tmp_val * 1000U;
+			}
+		}
 		break;
 
 	case FUEL_GAUGE_REMAINING_CAPACITY_UAH:
-		ret = bq40z50_i2c_read(dev, BQ40Z50_REMAININGCAPACITY, (uint8_t *)&tmp_val,
-				       BQ40Z50_LEN_HALF_WORD);
-		/* convert mAh to uAh */
-		val->remaining_capacity_uah = tmp_val * 1000;
+	case FUEL_GAUGE_REMAINING_ENERGY_10_UWH:
+		ret = bq40z50_read_capacity(dev, BQ40Z50_REMAININGCAPACITY,
+					    prop == FUEL_GAUGE_REMAINING_ENERGY_10_UWH, &tmp_val);
+		if (ret == 0) {
+			/* Scale SBS mAh to uAh, or 10 mWh to 10 uWh. */
+			if (prop == FUEL_GAUGE_REMAINING_ENERGY_10_UWH) {
+				val->remaining_energy_10_uwh = tmp_val * 1000U;
+			} else {
+				val->remaining_capacity_uah = tmp_val * 1000U;
+			}
+		}
 		break;
 
 	case FUEL_GAUGE_RUNTIME_TO_EMPTY_MINS:
@@ -328,11 +401,18 @@ static int bq40z50_get_prop(const struct device *dev, fuel_gauge_prop_t prop,
 		val->fg_status = tmp_val;
 		break;
 
-	case FUEL_GAUGE_DESIGN_CAPACITY:
-		ret = bq40z50_i2c_read(dev, BQ40Z50_DESIGNCAPACITY, (uint8_t *)&tmp_val,
-				       BQ40Z50_LEN_HALF_WORD);
-		/* return in mAh unit */
-		val->design_cap = tmp_val;
+	case FUEL_GAUGE_DESIGN_CAPACITY_MAH:
+	case FUEL_GAUGE_DESIGN_ENERGY_10_UWH:
+		ret = bq40z50_read_capacity(dev, BQ40Z50_DESIGNCAPACITY,
+					    prop == FUEL_GAUGE_DESIGN_ENERGY_10_UWH, &tmp_val);
+		if (ret == 0) {
+			/* Retain design charge in mAh and scale 10 mWh to 10 uWh. */
+			if (prop == FUEL_GAUGE_DESIGN_ENERGY_10_UWH) {
+				val->design_energy_10_uwh = tmp_val * 1000U;
+			} else {
+				val->design_cap_mah = tmp_val;
+			}
+		}
 		break;
 
 	case FUEL_GAUGE_DESIGN_VOLTAGE_MV:
@@ -394,6 +474,11 @@ static int bq40z50_get_prop(const struct device *dev, fuel_gauge_prop_t prop,
 static int bq40z50_init(const struct device *dev)
 {
 	const struct bq40z50_config *cfg = (const struct bq40z50_config *)dev->config;
+	struct bq40z50_data *data = dev->data;
+
+	if (IS_ENABLED(CONFIG_MULTITHREADING)) {
+		k_mutex_init(&data->lock);
+	}
 
 	if (!device_is_ready(cfg->i2c.bus)) {
 		LOG_ERR("Bus device is not ready");

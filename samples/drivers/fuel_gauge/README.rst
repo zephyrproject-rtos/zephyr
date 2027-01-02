@@ -62,8 +62,8 @@ Sample output
    [00:00:00.124,000] <inf> app: Property "FUEL_GAUGE_CHARGE_CURRENT_UA" is not supported
    [00:00:00.124,000] <inf> app: Property "FUEL_GAUGE_CHARGE_VOLTAGE_UV" is not supported
    [00:00:00.124,000] <inf> app: Property "FUEL_GAUGE_STATUS" is not supported
-   [00:00:00.124,000] <inf> app: Property "FUEL_GAUGE_DESIGN_CAPACITY" is supported
-   [00:00:00.124,000] <inf> app:   Design capacity: 500
+   [00:00:00.124,000] <inf> app: Property "FUEL_GAUGE_DESIGN_CAPACITY_MAH" is supported
+   [00:00:00.124,000] <inf> app:   Design charge capacity: 500 mAh
    [00:00:00.124,000] <inf> app: Property "FUEL_GAUGE_DESIGN_VOLTAGE_MV" is not supported
    [00:00:00.124,000] <inf> app: Property "FUEL_GAUGE_SBS_ATRATE" is not supported
    [00:00:00.124,000] <inf> app: Property "FUEL_GAUGE_SBS_ATRATE_TIME_TO_FULL_MINS" is not supported

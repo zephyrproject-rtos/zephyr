@@ -115,7 +115,7 @@ ZTEST_USER_F(bq40z50, test_get_props__returns_ok)
 		FUEL_GAUGE_CHARGE_CURRENT_UA,
 		FUEL_GAUGE_CHARGE_VOLTAGE_UV,
 		FUEL_GAUGE_STATUS,
-		FUEL_GAUGE_DESIGN_CAPACITY,
+		FUEL_GAUGE_DESIGN_CAPACITY_MAH,
 		FUEL_GAUGE_DESIGN_VOLTAGE_MV,
 		FUEL_GAUGE_SBS_ATRATE,
 		FUEL_GAUGE_SBS_ATRATE_TIME_TO_FULL_MINS,
@@ -147,7 +147,7 @@ ZTEST_USER_F(bq40z50, test_get_props__returns_ok)
 	zassert_equal(vals[13].chg_current_ua, 1 * 1000);
 	zassert_equal(vals[14].chg_voltage_uv, 1 * 1000);
 	/* Not testing props[15]. This property is the status and only has only status bits */
-	zassert_equal(vals[16].design_cap, 1);
+	zassert_equal(vals[16].design_cap_mah, 1);
 	zassert_equal(vals[17].design_volt_mv, 14400);
 	zassert_equal(vals[18].sbs_at_rate, 0);
 	zassert_equal(vals[19].sbs_at_rate_time_to_full_mins, 65535);
@@ -174,7 +174,7 @@ ZTEST_USER_F(bq40z50, test_get_props__returns_ok)
 	zassert_between_inclusive(vals[13].chg_current_ua, 0, 65535 * 1000);
 	zassert_between_inclusive(vals[14].chg_voltage_uv, 0, 65535 * 1000);
 	/* Not testing props[15]. This property is the status and only has only status bits */
-	zassert_between_inclusive(vals[16].design_cap, 0, 65535);
+	zassert_between_inclusive(vals[16].design_cap_mah, 0, 65535);
 	zassert_between_inclusive(vals[17].design_volt_mv, 0, 18000);
 	zassert_between_inclusive(vals[18].sbs_at_rate, -32768, 32767);
 	zassert_between_inclusive(vals[19].sbs_at_rate_time_to_full_mins, 0, 65535);
@@ -185,5 +185,51 @@ ZTEST_USER_F(bq40z50, test_get_props__returns_ok)
 	zassert_between_inclusive(vals[24].state_of_health, 0, 100);
 #endif
 }
+
+#ifdef CONFIG_EMUL
+ZTEST_USER_F(bq40z50, test_capacity_modes)
+{
+	const fuel_gauge_prop_t charge[] = {
+		FUEL_GAUGE_FULL_CHARGE_CAPACITY_UAH,
+		FUEL_GAUGE_REMAINING_CAPACITY_UAH,
+		FUEL_GAUGE_DESIGN_CAPACITY_MAH,
+	};
+	const fuel_gauge_prop_t energy[] = {
+		FUEL_GAUGE_FULL_ENERGY_10_UWH,
+		FUEL_GAUGE_REMAINING_ENERGY_10_UWH,
+		FUEL_GAUGE_DESIGN_ENERGY_10_UWH,
+	};
+	union fuel_gauge_prop_val original_mode;
+	union fuel_gauge_prop_val mode = {.sbs_mode = BIT(0)};
+	union fuel_gauge_prop_val caps[ARRAY_SIZE(charge)];
+	union fuel_gauge_prop_val val;
+	const struct device *dev = fixture->dev;
+
+	zassert_ok(fuel_gauge_get_prop(dev, FUEL_GAUGE_SBS_MODE, &original_mode));
+	zassert_ok(fuel_gauge_set_prop(dev, FUEL_GAUGE_SBS_MODE, mode));
+	zassert_ok(fuel_gauge_get_props(dev, charge, caps, ARRAY_SIZE(charge)));
+	zassert_equal(caps[0].full_charge_capacity_uah, 1000U);
+	zassert_equal(caps[1].remaining_capacity_uah, 1000U);
+	zassert_equal(caps[2].design_cap_mah, 1U);
+	for (size_t i = 0; i < ARRAY_SIZE(energy); i++) {
+		zassert_equal(fuel_gauge_get_prop(dev, energy[i], &val), -ENODATA);
+	}
+	zassert_ok(fuel_gauge_get_prop(dev, FUEL_GAUGE_SBS_MODE, &val));
+	zassert_equal(val.sbs_mode, mode.sbs_mode);
+
+	mode.sbs_mode |= BIT(15);
+	zassert_ok(fuel_gauge_set_prop(dev, FUEL_GAUGE_SBS_MODE, mode));
+	zassert_ok(fuel_gauge_get_props(dev, energy, caps, ARRAY_SIZE(energy)));
+	zassert_equal(caps[0].full_energy_10_uwh, 1000U);
+	zassert_equal(caps[1].remaining_energy_10_uwh, 1000U);
+	zassert_equal(caps[2].design_energy_10_uwh, 1000U);
+	for (size_t i = 0; i < ARRAY_SIZE(charge); i++) {
+		zassert_equal(fuel_gauge_get_prop(dev, charge[i], &val), -ENODATA);
+	}
+	zassert_ok(fuel_gauge_get_prop(dev, FUEL_GAUGE_SBS_MODE, &val));
+	zassert_equal(val.sbs_mode, mode.sbs_mode);
+	zassert_ok(fuel_gauge_set_prop(dev, FUEL_GAUGE_SBS_MODE, original_mode));
+}
+#endif
 
 ZTEST_SUITE(bq40z50, NULL, bq40z50_setup, NULL, NULL, NULL);

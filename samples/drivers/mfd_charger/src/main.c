@@ -112,7 +112,7 @@ static int read_fuel_gauge_properties(const struct device *flgdev)
 	union fuel_gauge_prop_val fuel_gauge_val;
 	int ret;
 
-	ret = fuel_gauge_get_prop(flgdev, FUEL_GAUGE_DESIGN_CAPACITY, &fuel_gauge_val);
+	ret = fuel_gauge_get_prop(flgdev, FUEL_GAUGE_DESIGN_CAPACITY_MAH, &fuel_gauge_val);
 	if (ret) {
 		printk("[%s]: Error getting Fuel Gauge Battery Capacity on device! ret %d\n",
 		       now_str(), ret);

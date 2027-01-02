@@ -50,7 +50,7 @@ properties:
     type: int
     description: |
       Battery design capacity in microamp-hours. Used to report
-      FUEL_GAUGE_DESIGN_CAPACITY and state-of-charge. Omit this property
+      FUEL_GAUGE_DESIGN_CAPACITY_MAH and state-of-charge. Omit this property
       if the host will program accumulated charge against the 16-bit
       full-scale range only.
 
