@@ -639,11 +639,26 @@ static void triggered_work_handler(struct k_work *work)
 	twork->real_handler(work);
 }
 
+/* must be called with poll_lock held */
+static void triggered_work_submit_failed(struct k_work_poll *twork, int rc)
+{
+	int num_events = twork->num_events;
+
+	while (num_events--) {
+		clear_event_registration(&twork->events[num_events]);
+	}
+
+	twork->poller.mode = MODE_NONE;
+	twork->poll_result = rc;
+	twork->workq = NULL;
+}
+
 static void triggered_work_expiration_handler(struct _timeout *timeout)
 {
 	struct k_work_poll *twork =
 		CONTAINER_OF(timeout, struct k_work_poll, timeout);
 	k_spinlock_key_t key = k_spin_lock(&poll_lock);
+	int rc;
 
 	if (!twork->poller.is_polling) {
 		/* signal_triggered_work() or triggered_work_cancel() has
@@ -656,7 +671,10 @@ static void triggered_work_expiration_handler(struct _timeout *timeout)
 
 	twork->poller.is_polling = false;
 	twork->poll_result = -EAGAIN;
-	z_work_submit_to_queue(twork->workq, &twork->work);
+	rc = z_work_submit_to_queue(twork->workq, &twork->work);
+	if (rc < 0) {
+		triggered_work_submit_failed(twork, rc);
+	}
 
 	k_spin_unlock(&poll_lock, key);
 }
@@ -669,6 +687,7 @@ static int signal_triggered_work(struct k_poll_event *event, uint32_t status)
 
 	if (poller->is_polling && twork->workq != NULL) {
 		struct k_work_q *work_q = twork->workq;
+		int rc;
 
 		/* Claim the wake before aborting so a racing in-flight
 		 * handler observes is_polling=false and bails.
@@ -676,7 +695,10 @@ static int signal_triggered_work(struct k_poll_event *event, uint32_t status)
 		poller->is_polling = false;
 		(void)z_try_abort_timeout(&twork->timeout);
 		twork->poll_result = 0;
-		z_work_submit_to_queue(work_q, &twork->work);
+		rc = z_work_submit_to_queue(work_q, &twork->work);
+		if (rc < 0) {
+			triggered_work_submit_failed(twork, rc);
+		}
 	}
 
 	return 0;
@@ -842,7 +864,18 @@ int k_work_poll_submit_to_queue(struct k_work_q *work_q,
 	k_spin_unlock(&poll_lock, key);
 
 	/* Submit work. */
-	k_work_submit_to_queue(work_q, &work->work);
+	int rc = k_work_submit_to_queue(work_q, &work->work);
+
+	if (rc < 0) {
+		key = k_spin_lock(&poll_lock);
+		work->poll_result = rc;
+		work->workq = NULL;
+		k_spin_unlock(&poll_lock, key);
+
+		SYS_PORT_TRACING_FUNC_EXIT(k_work_poll, submit_to_queue, work_q, work, timeout, rc);
+
+		return rc;
+	}
 
 	SYS_PORT_TRACING_FUNC_EXIT(k_work_poll, submit_to_queue, work_q, work, timeout, 0);
 
