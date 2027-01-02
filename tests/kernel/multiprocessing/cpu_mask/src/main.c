@@ -26,7 +26,8 @@
  *
  * This module tests the per-thread CPU affinity APIs:
  * k_thread_cpu_mask_clear(), k_thread_cpu_mask_enable_all(),
- * k_thread_cpu_mask_enable(), k_thread_cpu_mask_disable() and
+ * k_thread_cpu_mask_enable(), k_thread_cpu_mask_disable(),
+ * k_thread_cpu_mask_enable_range(), k_thread_cpu_mask_disable_range() and
  * k_thread_cpu_pin().
  * @{
  * @}
@@ -236,6 +237,85 @@ ZTEST(cpu_mask, test_cpu_mask_rejects_bad_cpu)
 	zassert_equal(ret, 0, "thread did not run after bad-index rejections");
 
 	k_thread_join(tid, K_FOREVER);
+}
+
+/**
+ * @brief Verify the CPU range variants of the cpu_mask APIs.
+ *
+ * @ingroup kernel_cpu_mask_tests
+ *
+ * @details
+ * k_thread_cpu_mask_enable_range() and k_thread_cpu_mask_disable_range() set
+ * or clear the mask bits of the CPUs first to last, both included, and leave
+ * the other bits alone. A range that is not made of existing CPUs must be
+ * rejected with -EINVAL and leave the mask unchanged. In PIN_ONLY mode both
+ * APIs must return -ENOTSUP and leave the mask unchanged.
+ *
+ * Test steps:
+ * - Create a thread in the K_FOREVER (not-started) state.
+ * - In PIN_ONLY mode, call both APIs on every CPU and stop there.
+ * - Clear the mask of the thread.
+ * - Enable CPUs 0 to 1, then every CPU, then disable CPU 0 to 0.
+ * - Call both APIs with a negative first CPU, a last CPU past the last CPU
+ *   and a first CPU after the last one.
+ *
+ * Expected result:
+ * - In PIN_ONLY mode, both APIs return -ENOTSUP and the mask is unchanged.
+ * - The mask has exactly the bits of the CPUs of each range that was applied.
+ * - Every bad range returns -EINVAL and leaves the mask as it was.
+ *
+ * @see k_thread_cpu_mask_enable_range()
+ * @see k_thread_cpu_mask_disable_range()
+ */
+ZTEST(cpu_mask, test_cpu_mask_range)
+{
+	int last = (int)arch_num_cpus() - 1;
+	k_tid_t tid;
+	int prio = k_thread_priority_get(k_current_get()) - 1;
+	uint32_t before;
+
+	tid = k_thread_create(&worker_threads[0], worker_stacks[0],
+			      STACK_SIZE, worker_fn,
+			      INT_TO_POINTER(0), NULL, NULL,
+			      prio, 0, K_FOREVER);
+
+	if (IS_ENABLED(CONFIG_SCHED_CPU_MASK_PIN_ONLY)) {
+		before = tid->base.cpu_mask;
+		zassert_equal(k_thread_cpu_mask_enable_range(tid, 0, last), -ENOTSUP,
+			      "enable_range not rejected");
+		zassert_equal(k_thread_cpu_mask_disable_range(tid, 0, last), -ENOTSUP,
+			      "disable_range not rejected");
+		zassert_equal(tid->base.cpu_mask, before, "a rejected call changed the mask");
+		k_thread_abort(tid);
+		return;
+	}
+
+	zassert_ok(k_thread_cpu_mask_clear(tid), "clear failed");
+	zassert_equal(tid->base.cpu_mask, 0U, "mask not empty");
+
+	zassert_ok(k_thread_cpu_mask_enable_range(tid, 0, 1), "enable_range(0, 1) failed");
+	zassert_equal(tid->base.cpu_mask, cpu_mask_range(0, 1), "mask is 0x%x",
+		      tid->base.cpu_mask);
+
+	zassert_ok(k_thread_cpu_mask_enable_range(tid, 0, last), "enable_range(all) failed");
+	zassert_equal(tid->base.cpu_mask, cpu_mask_range(0, last), "mask is 0x%x",
+		      tid->base.cpu_mask);
+
+	zassert_ok(k_thread_cpu_mask_disable_range(tid, 0, 0), "disable_range(0, 0) failed");
+	zassert_equal(tid->base.cpu_mask, cpu_mask_range(1, last), "mask is 0x%x",
+		      tid->base.cpu_mask);
+
+	before = tid->base.cpu_mask;
+
+	zassert_equal(k_thread_cpu_mask_enable_range(tid, -1, 0), -EINVAL, "enable(-1, 0)");
+	zassert_equal(k_thread_cpu_mask_enable_range(tid, 0, last + 1), -EINVAL, "enable(0, n)");
+	zassert_equal(k_thread_cpu_mask_enable_range(tid, 1, 0), -EINVAL, "enable(1, 0)");
+	zassert_equal(k_thread_cpu_mask_disable_range(tid, -1, 0), -EINVAL, "disable(-1, 0)");
+	zassert_equal(k_thread_cpu_mask_disable_range(tid, 0, last + 1), -EINVAL, "disable(0, n)");
+	zassert_equal(k_thread_cpu_mask_disable_range(tid, 1, 0), -EINVAL, "disable(1, 0)");
+	zassert_equal(tid->base.cpu_mask, before, "a rejected call changed the mask");
+
+	k_thread_abort(tid);
 }
 
 /**
