@@ -252,9 +252,11 @@ static void *test_pattern_setup(void)
 	return NULL;
 }
 
-void test_pattern_after(void *)
+void test_pattern_after(void *fixture)
 {
 	int ret;
+
+	ARG_UNUSED(fixture);
 
 	ret = video_stream_stop(video_dev, VIDEO_BUF_TYPE_OUTPUT);
 	zassert_ok(ret);
