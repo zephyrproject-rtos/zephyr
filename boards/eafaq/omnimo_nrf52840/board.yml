@@ -1,0 +1,8 @@
+board:
+  name: omnimo_nrf52840
+  full_name: Omnimo nRF52840
+  vendor: eafaq
+  socs:
+    - name: nrf52840
+      variants:
+        - name: uf2
