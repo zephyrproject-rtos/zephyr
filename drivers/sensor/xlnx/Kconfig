@@ -11,3 +11,15 @@ config ZYNQ7000_XADC
 	help
 	  Enable the polled driver for the Zynq-7000 PS-XADC interface. It
 	  reports the on-die temperature and the internal supply monitors.
+
+config ZYNQ7000_XADC_TRIGGER
+	bool "Threshold trigger"
+	depends on ZYNQ7000_XADC
+	help
+	  Report the XADC alarms through SENSOR_TRIG_THRESHOLD. The driver then
+	  runs the XADC sequencer continuously over the on-chip sensors, which
+	  the alarms need. The handlers are called from the system work queue.
+	  Configuring the PL reloads the XADC registers from the bitstream; the
+	  driver programs its setup again on its next call, and while a trigger
+	  is set it checks the setup once a second. The PL design must not use
+	  the XADC through its DRP port.
