@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+common:
+  tags:
+    - drivers
+    - uart
+  platform_allow:
+    - qemu_x86_64
+  harness: ztest
+  timeout: 30
+tests:
+  drivers.uart.virtio_console:
+    extra_configs:
+      - CONFIG_PRINTK_SYNC=n
+  drivers.uart.virtio_console.printk_sync:
+    extra_configs:
+      - CONFIG_PRINTK_SYNC=y
+      - CONFIG_SPIN_VALIDATE=y
+  drivers.uart.virtio_console.multiport:
+    extra_configs:
+      - CONFIG_UART_VIRTIO_CONSOLE_F_MULTIPORT=y
+      - CONFIG_UART_LOG_LEVEL_OFF=y

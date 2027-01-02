@@ -20,6 +20,19 @@ void virtio_isr(const struct device *dev, uint8_t isr_status, struct virtq *virt
 			struct virtq *vq = &virtqueues[i];
 			uint16_t used_idx = sys_le16_to_cpu(vq->used->idx);
 
+			if (atomic_get(&vq->poll_only) != 0) {
+				/* Notify the owner without reclaiming its reserved descriptor. */
+				uint16_t desc = sys_le16_to_cpu(vq->avail->ring[0]);
+				const struct virtq_receive_callback_entry *entry =
+					&vq->recv_cbs[desc];
+
+				if ((entry->cb != NULL) && (vq->last_used_idx != used_idx)) {
+					vq->last_used_idx = used_idx;
+					entry->cb(entry->opaque, 0U);
+				}
+				continue;
+			}
+
 			while (vq->last_used_idx != used_idx) {
 				uint16_t idx = vq->last_used_idx % vq->num;
 				uint32_t chain_head = sys_le32_to_cpu(vq->used->ring[idx].id);
