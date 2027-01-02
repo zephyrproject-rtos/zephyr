@@ -378,8 +378,8 @@ static int ch9350l_init(struct device const *dev)
 	}
 
 	/* Flush FIFO if applicable */
-	while (uart_poll_in(config->uart, &c)) {
-	};
+	while (uart_poll_in(config->uart, &c) == 0) {
+	}
 
 	for (int i = 0; i < sizeof(ch9350l_disable_status_frame); i++) {
 		uart_poll_out(config->uart, ch9350l_disable_status_frame[i]);
