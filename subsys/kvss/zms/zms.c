@@ -1324,6 +1324,39 @@ int zms_clear(struct zms_fs *fs)
 	return rc;
 }
 
+/* Move fs->data_wra past any byte in [fs->data_wra, fs->ate_wra) that is not erased.
+ * Such bytes are left by a data write that was interrupted before its ATE was written.
+ * The area is scanned once, from fs->ate_wra down to the last programmed byte.
+ */
+static int zms_skip_programmed_data(struct zms_fs *fs)
+{
+	uint8_t buf[ZMS_BLOCK_SIZE];
+	const uint8_t erase_value = fs->flash_parameters->erase_value;
+	const size_t block_size = zms_round_down_write_block_size(fs, ZMS_BLOCK_SIZE);
+	uint64_t addr = fs->ate_wra;
+	size_t len;
+	int rc;
+
+	while (addr > fs->data_wra) {
+		len = MIN(block_size, addr - fs->data_wra);
+		addr -= len;
+		rc = zms_flash_rd(fs, addr, buf, len);
+		if (rc) {
+			return rc;
+		}
+
+		for (size_t i = len; i > 0; i--) {
+			if (buf[i - 1] != erase_value) {
+				LOG_WRN("Skipping data of an incomplete write");
+				fs->data_wra += zms_al_size(fs, addr + i - fs->data_wra);
+				return 0;
+			}
+		}
+	}
+
+	return 0;
+}
+
 static int zms_init(struct zms_fs *fs)
 {
 	int rc;
@@ -1527,6 +1560,17 @@ static int zms_init(struct zms_fs *fs)
 		}
 
 		fs->ate_wra -= fs->ate_size;
+	}
+
+	/* A power down during a data write can leave programmed bytes after the data of the
+	 * last valid ATE. On devices that need erase, move data_wra past them so that the next
+	 * data write does not program over them.
+	 */
+	if (ebw_required && flash_params_erase_value_readable(fs->flash_parameters)) {
+		rc = zms_skip_programmed_data(fs);
+		if (rc) {
+			goto end;
+		}
 	}
 
 	/* The sector after the write sector is either empty with a valid empty ATE (regular case)
