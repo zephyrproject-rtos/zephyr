@@ -298,6 +298,14 @@ void k_thread_abort_cleanup(struct k_thread *thread);
 void k_thread_abort_cleanup_check_reuse(struct k_thread *thread);
 #endif /* CONFIG_THREAD_ABORT_NEED_CLEANUP */
 
+#if defined(CONFIG_STACK_SENTINEL) && defined(CONFIG_ARCH_HAS_NESTED_EXCEPTION_DETECTION)
+void z_fatal_stack_sentinel_set(void);
+#else
+static inline void z_fatal_stack_sentinel_set(void)
+{
+}
+#endif
+
 #ifdef __cplusplus
 }
 #endif

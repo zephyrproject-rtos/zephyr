@@ -62,6 +62,30 @@ __weak void k_sys_fatal_error_handler(unsigned int reason,
 }
 /* LCOV_EXCL_STOP */
 
+#if defined(CONFIG_STACK_SENTINEL) && defined(CONFIG_ARCH_HAS_NESTED_EXCEPTION_DETECTION)
+static bool stack_sentinel_fault[CONFIG_MP_MAX_NUM_CPUS];
+
+void z_fatal_stack_sentinel_set(void)
+{
+	stack_sentinel_fault[arch_curr_cpu()->id] = true;
+}
+
+static bool stack_sentinel_fault_consume(void)
+{
+	unsigned int cpu_id = arch_curr_cpu()->id;
+	bool from_sentinel = stack_sentinel_fault[cpu_id];
+
+	stack_sentinel_fault[cpu_id] = false;
+
+	return from_sentinel;
+}
+#elif defined(CONFIG_ARCH_HAS_NESTED_EXCEPTION_DETECTION)
+static inline bool stack_sentinel_fault_consume(void)
+{
+	return false;
+}
+#endif
+
 static const char *thread_name_get(struct k_thread *thread)
 {
 	const char *thread_name = (thread != NULL) ? k_thread_name_get(thread) : NULL;
@@ -106,6 +130,10 @@ void z_fatal_error(unsigned int reason, const struct arch_esf *esf)
 	 * appropriate.
 	 */
 	unsigned int key = arch_irq_lock();
+#if defined(CONFIG_ARCH_HAS_NESTED_EXCEPTION_DETECTION)
+	bool from_stack_sentinel = stack_sentinel_fault_consume() &&
+								(reason == K_ERR_STACK_CHK_FAIL);
+#endif
 	struct k_thread *thread = IS_ENABLED(CONFIG_MULTITHREADING) ?
 			_current : NULL;
 
@@ -179,8 +207,7 @@ void z_fatal_error(unsigned int reason, const struct arch_esf *esf)
 
 		/* FIXME: #17656 */
 #if defined(CONFIG_ARCH_HAS_NESTED_EXCEPTION_DETECTION)
-		if ((esf != NULL) && arch_is_in_nested_exception(esf) &&
-		    !(IS_ENABLED(CONFIG_STACK_SENTINEL) && (reason == K_ERR_STACK_CHK_FAIL))) {
+		if ((esf != NULL) && arch_is_in_nested_exception(esf) && !(from_stack_sentinel)) {
 			unrecoverable = true;
 		}
 #endif /* CONFIG_ARCH_HAS_NESTED_EXCEPTION_DETECTION */
@@ -197,19 +224,14 @@ void z_fatal_error(unsigned int reason, const struct arch_esf *esf)
 #if defined(CONFIG_ARCH_HAS_NESTED_EXCEPTION_DETECTION)
 		if ((esf != NULL) && arch_is_in_nested_exception(esf)) {
 			/* Abort the thread only on STACK Sentinel check fail. */
-#if defined(CONFIG_STACK_SENTINEL)
-			if (reason != K_ERR_STACK_CHK_FAIL) {
+			if (!from_stack_sentinel) {
 				arch_irq_unlock(key);
 				return;
 			}
-#else
-			arch_irq_unlock(key);
-			return;
-#endif /* CONFIG_STACK_SENTINEL */
 		} else {
 			/* Abort the thread only if the fault is not due to
-			 * a spurious ISR handler triggered.
-			 */
+			* a spurious ISR handler triggered.
+			*/
 			if (reason == K_ERR_SPURIOUS_IRQ) {
 				arch_irq_unlock(key);
 				return;

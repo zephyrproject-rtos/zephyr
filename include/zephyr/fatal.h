@@ -50,10 +50,11 @@ FUNC_NORETURN void k_fatal_halt(unsigned int reason);
  * aborted, unless the error is unrecoverable: the system is halted when this
  * function returns from a kernel panic, from a spurious interrupt
  * (K_ERR_SPURIOUS_IRQ), or from another error that occurred in interrupt
- * context on an architecture that can detect it. A stack check
- * failure (K_ERR_STACK_CHK_FAIL) with CONFIG_STACK_SENTINEL enabled still
- * aborts the thread in interrupt context, as the sentinel is checked on behalf
- * of the current thread when an interrupt exits.
+ * context on an architecture that can detect it. A stack sentinel failure
+ * (K_ERR_STACK_CHK_FAIL raised by CONFIG_STACK_SENTINEL) still aborts the
+ * thread in interrupt context, as the sentinel is checked on behalf of the
+ * current thread when an interrupt exits; other stack check failures in
+ * interrupt context (such as stack canaries) halt the system.
  *
  * A few notes for custom implementations:
  *

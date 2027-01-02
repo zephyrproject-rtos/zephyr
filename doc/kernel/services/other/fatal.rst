@@ -126,11 +126,13 @@ for either of them, the kernel halts the system. A spurious interrupt
 (``K_ERR_SPURIOUS_IRQ``) is always handled as an error in interrupt context.
 Other errors in interrupt context are only identified on architectures that
 select :kconfig:option:`CONFIG_ARCH_HAS_NESTED_EXCEPTION_DETECTION`, and only
-when the architecture reports them with an exception frame. A stack check
-failure (``K_ERR_STACK_CHK_FAIL``) with :kconfig:option:`CONFIG_STACK_SENTINEL`
-enabled is the exception: the sentinel is checked on behalf of the current
-thread when an interrupt exits, so that thread is aborted. See the
-documentation for this function for additional details and constraints.
+when the architecture reports them with an exception frame. A stack sentinel
+failure (``K_ERR_STACK_CHK_FAIL`` raised by
+:kconfig:option:`CONFIG_STACK_SENTINEL`) is the exception: the sentinel is
+checked on behalf of the current thread when an interrupt exits, so that
+thread is aborted; other stack check failures in interrupt context (such as
+stack canaries) halt the system. See the documentation for this function for
+additional details and constraints.
 
 API Reference
 *************
