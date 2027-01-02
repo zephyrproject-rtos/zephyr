@@ -400,7 +400,7 @@ static int mac_dispatch_dl_payload(struct lwan_ctx *ctx,
 static int mac_process_dl_mac_payload(struct lwan_ctx *ctx,
 				      struct dl_frame_info *frame_info,
 				      const struct dl_payload_info *payload,
-				      const uint8_t *rx_buf)
+				      int8_t snr, const uint8_t *rx_buf)
 {
 	uint8_t mac_payload[MAX_RX_BUF_SIZE];
 	int ret;
@@ -418,7 +418,7 @@ static int mac_process_dl_mac_payload(struct lwan_ctx *ctx,
 	LOG_DBG("Port-0 MAC commands: len=%zu fcnt=%u",
 		payload->len, frame_info->fcnt_down);
 
-	frame_info->flags |= mac_cmd_process_dl_fopts(ctx, mac_payload, payload->len);
+	frame_info->flags |= mac_cmd_process_dl_fopts(ctx, mac_payload, payload->len, snr);
 
 	return 0;
 }
@@ -627,11 +627,11 @@ static int mac_parse_downlink(struct lwan_ctx *ctx, const uint8_t *rx_buf,
 	mac_cmd_dl_received(ctx);
 
 	frame_info.flags |= mac_cmd_process_dl_fopts(
-		ctx, &rx_buf[sizeof(struct lorawan_pkt_data_header)], frame_info.fopts_len);
+		ctx, &rx_buf[sizeof(struct lorawan_pkt_data_header)], frame_info.fopts_len, snr);
 
 	if (has_payload && payload.port == 0) {
 		ret = mac_process_dl_mac_payload(ctx, &frame_info, &payload,
-						 rx_buf);
+						 snr, rx_buf);
 		if (ret != 0) {
 			return ret;
 		}
@@ -734,10 +734,20 @@ static uint32_t send_rx1_delay_ms(const struct lwan_session *sess)
 	return (sess->rx_delay == 0 ? 1 : sess->rx_delay) * 1000U;
 }
 
+/*
+ * A confirmed frame repeats until it is acknowledged, which the
+ * application caps. An unconfirmed one repeats as many times as the
+ * network's last LinkADRReq asked for (TS001 5.2), stopping early on any
+ * downlink.
+ */
 static uint8_t send_try_count(const struct lwan_ctx *ctx,
 			      const struct lwan_send_req *req)
 {
-	return req->type == LORAWAN_MSG_CONFIRMED ? ctx->conf_tries : 1;
+	if (req->type == LORAWAN_MSG_CONFIRMED) {
+		return ctx->conf_tries;
+	}
+
+	return MAX(ctx->mac.nb_trans, 1);
 }
 
 static void send_state_init(struct send_state *state, struct lwan_ctx *ctx,
@@ -843,8 +853,18 @@ static int send_handle_attempt_result(const struct send_state *state,
 	}
 
 	if (state->req->type != LORAWAN_MSG_CONFIRMED) {
-		/* Unconfirmed: no downlink is normal */
-		return 0;
+		if (ret == 0) {
+			/* A downlink ends the repetitions early */
+			return 0;
+		}
+
+		if (attempt + 1 >= state->tries) {
+			return 0;
+		}
+
+		send_retry_backoff(state);
+
+		return SEND_ATTEMPT_RETRY;
 	}
 
 	if (state->tx_ctx.ack_received) {
@@ -898,6 +918,7 @@ static int send_attempts(struct lwan_ctx *ctx, struct send_state *state)
 		}
 	}
 
+	/* Only a confirmed frame runs out of attempts without succeeding */
 	return -ETIMEDOUT;
 }
 
