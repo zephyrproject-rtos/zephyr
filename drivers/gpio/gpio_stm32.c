@@ -82,7 +82,7 @@ static int gpio_stm32_flags_to_conf(gpio_flags_t flags, pinctrl_soc_pin_t *pincf
 			/* No output level specified */
 		}
 
-		if (IS_ENABLED(CONFIG_SOC_SERIES_STM32F1X)) {
+		if (IS_ENABLED(CONFIG_SOC_SERIES_STM32F1X) && pupd != 0U) {
 			/*
 			 * STM32F1 series does not support PU/PD in Output mode.
 			 *
