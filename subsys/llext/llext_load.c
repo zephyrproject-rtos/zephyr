@@ -915,6 +915,10 @@ static int llext_export_symbols(struct llext_loader *ldr, struct llext *ext,
 		if (!name) {
 			name = sym->name;
 		}
+		if (name == NULL) {
+			LOG_ERR("Exported symbol %u has no name", i);
+			return -ENOEXEC;
+		}
 
 		exp_tab->syms[i].name = name;
 		exp_tab->syms[i].addr = sym->addr;

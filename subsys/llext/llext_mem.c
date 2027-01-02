@@ -427,7 +427,24 @@ int llext_copy_strings(struct llext_loader *ldr, struct llext *ext,
 		ret = llext_copy_region(ldr, ext, LLEXT_MEM_STRTAB, ldr_parm);
 	}
 
-	return ret;
+	if (ret != 0) {
+		return ret;
+	}
+
+	/* Names are read up to the NUL, so a table must end with one. */
+	static const enum llext_mem str_tabs[] = { LLEXT_MEM_SHSTRTAB, LLEXT_MEM_STRTAB };
+
+	ARRAY_FOR_EACH(str_tabs, i) {
+		const char *tab = ext->mem[str_tabs[i]];
+		size_t size = ext->mem_size[str_tabs[i]];
+
+		if (size != 0U && tab[size - 1U] != '\0') {
+			LOG_ERR("String table %d is not NUL-terminated", str_tabs[i]);
+			return -ENOEXEC;
+		}
+	}
+
+	return 0;
 }
 
 int llext_copy_regions(struct llext_loader *ldr, struct llext *ext,
