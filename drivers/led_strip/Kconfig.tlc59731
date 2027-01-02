@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 config TLC59731_STRIP
-	bool "TLC59731 LED controller"
+	bool "TLC59731 LED strip driver"
 	default y
 	depends on DT_HAS_TI_TLC59731_ENABLED
 	select GPIO
