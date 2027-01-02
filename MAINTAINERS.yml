@@ -5381,7 +5381,6 @@ Networking:
   status: maintained
   maintainers:
     - awojasinski
-  collaborators:
     - DBS06
   files:
     - doc/services/connectivity/networking/api/ptp.rst
