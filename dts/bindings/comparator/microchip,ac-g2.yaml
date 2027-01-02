@@ -1,0 +1,39 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+title: Microchip AC G2
+
+description: |
+  The analog comparator block on Microchip PIC32CM SG/GC, ATDF cmp_ac_u2501_v2.
+  It carries one register file, one clock pair and one interrupt line shared
+  by two comparators, so the block itself is one node and each comparator is
+  a child of it.
+
+  The comparators need an AVDD of 2.5 V or more. Below that, the analog
+  charge pumps must be enabled in SUPC.VREGCTRL.CPEN (DS60001916A 37.1).
+
+compatible: "microchip,ac-g2"
+
+include: base.yaml
+
+properties:
+  reg:
+    required: true
+
+  interrupts:
+    required: true
+
+  clocks:
+    required: true
+
+  clock-names:
+    required: true
+    description: '"mclk" then "gclk".'
+
+  "#address-cells":
+    required: true
+    const: 1
+
+  "#size-cells":
+    required: true
+    const: 0
