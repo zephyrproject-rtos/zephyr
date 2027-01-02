@@ -1783,7 +1783,7 @@ if(NOT CONFIG_RX)
   set(gap_fill "$<$<BOOL:${gap_fill_prop}>:${gap_fill_prop}${CONFIG_BUILD_GAP_FILL_PATTERN}>")
 endif()
 
-if(CONFIG_OUTPUT_PRINT_MEMORY_USAGE)
+if(CONFIG_OUTPUT_PRINT_MEMORY_USAGE AND NOT CONFIG_CPU_CORTEX_M)
   target_link_libraries(${logical_target_for_zephyr_elf} $<TARGET_PROPERTY:linker,memusage>)
 
   get_property(memusage_build_command TARGET bintools PROPERTY memusage_command)
@@ -1876,6 +1876,18 @@ if(CONFIG_BUILD_OUTPUT_BIN)
   else()
     message(WARNING "Binary output format not supported by toolchain (CONFIG_BUILD_OUTPUT_BIN=y)")
   endif()
+endif()
+
+if(CONFIG_BUILD_OUTPUT_BIN AND CONFIG_CPU_CORTEX_M)
+  list(APPEND
+    post_build_commands
+    COMMAND ${PYTHON_EXECUTABLE}
+            ${ZEPHYR_BASE}/scripts/build/allow_memory_overflow.py
+            --elf ${KERNEL_ELF_NAME}
+            --bin ${KERNEL_BIN_NAME}
+            --nm $<TARGET_PROPERTY:bintools,symbols_command>
+            $<$<BOOL:${CONFIG_OUTPUT_PRINT_MEMORY_USAGE}>:--print-memory-usage>
+  )
 endif()
 
 if(CONFIG_BUILD_OUTPUT_UF2)
