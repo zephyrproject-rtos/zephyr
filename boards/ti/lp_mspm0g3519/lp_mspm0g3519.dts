@@ -202,5 +202,7 @@
 &i2c1 {
 	pinctrl-0 = <&i2c1_scl_pb2 &i2c1_sda_pb3>;
 	pinctrl-names = "default";
+	dmas = <&dma 0 8>, <&dma 1 9>;
+	dma-names = "tx", "rx";
 	status = "disabled";
 };

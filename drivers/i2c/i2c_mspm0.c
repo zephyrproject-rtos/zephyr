@@ -18,6 +18,10 @@
 #include <zephyr/sys/sys_io.h>
 #include <soc.h>
 
+#ifdef CONFIG_I2C_MSPM0_DMA
+#include <zephyr/drivers/dma.h>
+#endif
+
 #include "i2c-priv.h"
 
 /*
@@ -41,6 +45,10 @@
 #define I2C_REG_CPU_INT_MIS   0x1038
 #define I2C_REG_CPU_INT_ISET  0x1040
 #define I2C_REG_CPU_INT_ICLR  0x1048
+
+/* DMA interrupt registers */
+#define I2C_REG_DMA_TRIG1_IMASK 0x1058
+#define I2C_REG_DMA_TRIG0_IMASK 0x1088
 
 /* Glitch filter and timeout */
 #define I2C_REG_GFCTL       0x1200
@@ -196,6 +204,10 @@
 #define I2C_CPU_INT_IMASK_TSTART_SET     BIT(22)
 #define I2C_CPU_INT_IMASK_TSTOP_SET      BIT(23)
 
+/* DMA_TRIG0 / DMA_TRIG1 fields */
+#define I2C_DMA_TRIG_IMASK_CRXFIFOTRG_SET BIT(0)
+#define I2C_DMA_TRIG_IMASK_CTXFIFOTRG_SET BIT(1)
+
 LOG_MODULE_REGISTER(i2c_mspm0, CONFIG_I2C_LOG_LEVEL);
 
 /* FIFO depth (device-specific via Kconfig) */
@@ -219,20 +231,21 @@ typedef struct {
 	uint32_t divide_ratio;
 } i2c_clock_config_t;
 
-#define TI_MSPM0_CONTROLLER_INTERRUPTS                                                             \
+#define TI_MSPM0_CONTROLLER_INTERRUPTS_BASE                                                        \
 	(I2C_CPU_INT_IMASK_CARBLOST_SET | I2C_CPU_INT_IMASK_CNACK_SET |                            \
-	 I2C_CPU_INT_IMASK_CRXFIFOTRG_SET | I2C_CPU_INT_IMASK_CRXDONE_SET |                        \
-	 I2C_CPU_INT_IMASK_CTXDONE_SET | I2C_CPU_INT_IMASK_TIMEOUT_A_SET |                         \
-	 I2C_CPU_INT_IMASK_CSTOP_SET)
+	 I2C_CPU_INT_IMASK_CRXDONE_SET | I2C_CPU_INT_IMASK_CTXDONE_SET |                           \
+	 I2C_CPU_INT_IMASK_TIMEOUT_A_SET | I2C_CPU_INT_IMASK_CSTOP_SET)
 
 /*
  * Mask covering all possible controller interrupt sources, including
- * I2C_CPU_INT_IMASK_CTXFIFOTRG_SET which is dynamically
- * enabled/disabled during multi-byte transmits. Used in the dual-role ISR
- * dispatcher to distinguish controller from target interrupts via MIS.
+ * I2C_CPU_INT_IMASK_CRXFIFOTRG_SET (not enabled when RX is DMA-driven) and
+ * I2C_CPU_INT_IMASK_CTXFIFOTRG_SET which is dynamically enabled/disabled
+ * during multi-byte transmits. Used in the dual-role ISR dispatcher to
+ * distinguish controller from target interrupts via MIS.
  */
 #define TI_MSPM0_CONTROLLER_INTERRUPTS_ALL                                                         \
-	(TI_MSPM0_CONTROLLER_INTERRUPTS | I2C_CPU_INT_IMASK_CTXFIFOTRG_SET)
+	(TI_MSPM0_CONTROLLER_INTERRUPTS_BASE | I2C_CPU_INT_IMASK_CRXFIFOTRG_SET |                  \
+	 I2C_CPU_INT_IMASK_CTXFIFOTRG_SET)
 
 #define TI_MSPM0_TARGET_INTERRUPTS                                                                 \
 	(I2C_CPU_INT_IMASK_TRXDONE_SET | I2C_CPU_INT_IMASK_TTXEMPTY_SET |                          \
@@ -248,6 +261,14 @@ enum i2c_mspm0_state {
 	I2C_MSPM0_ERROR,
 };
 
+#ifdef CONFIG_I2C_MSPM0_DMA
+struct i2c_mspm0_dma {
+	const struct device *dev;
+	uint32_t channel;
+	uint32_t slot;
+};
+#endif /* CONFIG_I2C_MSPM0_DMA */
+
 struct i2c_mspm0_config {
 	mm_reg_t base;
 	uint32_t bitrate;
@@ -257,6 +278,10 @@ struct i2c_mspm0_config {
 	void (*irq_config_func)(const struct device *dev);
 	uint32_t controller_tx_fifo_threshold; /* pre-encoded TXTRIG field value */
 	uint32_t controller_rx_fifo_threshold; /* pre-encoded RXTRIG field value */
+#ifdef CONFIG_I2C_MSPM0_DMA
+	struct i2c_mspm0_dma dma_tx;
+	struct i2c_mspm0_dma dma_rx;
+#endif
 };
 
 struct i2c_mspm0_data {
@@ -483,6 +508,31 @@ static inline uint32_t i2c_get_pending_interrupt(mm_reg_t base)
 	return sys_read32(base + I2C_REG_CPU_INT_IIDX);
 }
 
+#ifdef CONFIG_I2C_MSPM0_DMA
+static inline void i2c_enable_controller_tx_dma_trigger(mm_reg_t base)
+{
+	sys_write32(I2C_DMA_TRIG_IMASK_CTXFIFOTRG_SET, base + I2C_REG_DMA_TRIG1_IMASK);
+}
+
+static inline void i2c_enable_controller_rx_dma_trigger(mm_reg_t base)
+{
+	sys_write32(I2C_DMA_TRIG_IMASK_CRXFIFOTRG_SET, base + I2C_REG_DMA_TRIG0_IMASK);
+}
+#endif /* CONFIG_I2C_MSPM0_DMA */
+
+static inline uint32_t i2c_mspm0_controller_interrupts(const struct i2c_mspm0_config *config)
+{
+	uint32_t mask = TI_MSPM0_CONTROLLER_INTERRUPTS_BASE;
+
+#ifdef CONFIG_I2C_MSPM0_DMA
+	if (config->dma_rx.dev != NULL) {
+		return mask;
+	}
+#endif
+
+	return mask | I2C_CPU_INT_IMASK_CRXFIFOTRG_SET;
+}
+
 /* Workaround for errata I2C_ERR_04: always disable target wakeup on init */
 static inline void i2c_disable_target_wakeup(mm_reg_t base)
 {
@@ -706,7 +756,7 @@ static int i2c_mspm0_configure(const struct device *dev, uint32_t dev_config)
 	i2c_disable_async_clk_req(base);
 
 	/* Configure Interrupts */
-	i2c_enable_interrupt(base, TI_MSPM0_CONTROLLER_INTERRUPTS);
+	i2c_enable_interrupt(base, i2c_mspm0_controller_interrupts(config));
 
 	/* Enable module */
 	i2c_enable_controller(base);
@@ -716,6 +766,49 @@ sem_give:
 	k_sem_give(&data->i2c_lock);
 	return ret;
 }
+
+#ifdef CONFIG_I2C_MSPM0_DMA
+static int i2c_mspm0_dma_init(const struct i2c_mspm0_config *config)
+{
+	const mm_reg_t base = config->base;
+	uint32_t channel;
+	int ret;
+
+	if (config->dma_tx.dev != NULL) {
+		if (!device_is_ready(config->dma_tx.dev)) {
+			LOG_ERR_DEVICE_NOT_READY(config->dma_tx.dev);
+			return -ENODEV;
+		}
+
+		channel = config->dma_tx.channel;
+		ret = dma_request_channel(config->dma_tx.dev, &channel);
+		if (ret < 0) {
+			LOG_ERR("Failed to request DMA TX channel: %d", ret);
+			return ret;
+		}
+
+		i2c_enable_controller_tx_dma_trigger(base);
+	}
+
+	if (config->dma_rx.dev != NULL) {
+		if (!device_is_ready(config->dma_rx.dev)) {
+			LOG_ERR_DEVICE_NOT_READY(config->dma_rx.dev);
+			return -ENODEV;
+		}
+
+		channel = config->dma_rx.channel;
+		ret = dma_request_channel(config->dma_rx.dev, &channel);
+		if (ret < 0) {
+			LOG_ERR("Failed to request DMA RX channel: %d", ret);
+			return ret;
+		}
+
+		i2c_enable_controller_rx_dma_trigger(base);
+	}
+
+	return 0;
+}
+#endif /* CONFIG_I2C_MSPM0_DMA */
 
 static int i2c_mspm0_init(const struct device *dev)
 {
@@ -747,6 +840,13 @@ static int i2c_mspm0_init(const struct device *dev)
 	/* Config clocks and analog filter */
 	i2c_set_clock_config(base, &config->clock_config);
 	i2c_disable_analog_glitch_filter(base);
+
+#ifdef CONFIG_I2C_MSPM0_DMA
+	ret = i2c_mspm0_dma_init(config);
+	if (ret < 0) {
+		return ret;
+	}
+#endif
 
 	/* Set frequency */
 	speed_config = i2c_map_dt_bitrate(config->bitrate);
@@ -794,13 +894,81 @@ static int i2c_mspm0_reset_controller(const struct device *dev)
 	i2c_enable_controller_clock_stretching(base);
 
 	/* Configure Interrupts */
-	i2c_clear_interrupt_status(base, TI_MSPM0_CONTROLLER_INTERRUPTS);
-	i2c_enable_interrupt(base, TI_MSPM0_CONTROLLER_INTERRUPTS);
+	i2c_clear_interrupt_status(base, TI_MSPM0_CONTROLLER_INTERRUPTS_ALL);
+	i2c_enable_interrupt(base, i2c_mspm0_controller_interrupts(config));
 
 	/* Enable module */
 	i2c_enable_controller(base);
 
 	return 0;
+}
+
+#ifdef CONFIG_I2C_MSPM0_DMA
+static void i2c_mspm0_dma_callback(const struct device *dma_dev, void *user_data, uint32_t channel,
+				   int status)
+{
+	const struct device *i2c_dev = user_data;
+	struct i2c_mspm0_data *data = i2c_dev->data;
+
+	ARG_UNUSED(dma_dev);
+	ARG_UNUSED(channel);
+
+	if (status < 0) {
+		data->state = I2C_MSPM0_ERROR;
+		data->transfer_ret = -EIO;
+		k_sem_give(&data->device_sync_sem);
+		k_sem_give(&data->i2c_lock);
+	}
+}
+
+static int i2c_mspm0_dma_start(const struct device *i2c_dev, const struct i2c_mspm0_dma *dma,
+			       uint32_t src, uint32_t dst, uint32_t len,
+			       enum dma_channel_direction direction)
+{
+	struct dma_block_config block = {
+		.source_address = src,
+		.dest_address = dst,
+		.block_size = len,
+		.source_addr_adj = (direction == MEMORY_TO_PERIPHERAL) ? DMA_ADDR_ADJ_INCREMENT
+								       : DMA_ADDR_ADJ_NO_CHANGE,
+		.dest_addr_adj = (direction == MEMORY_TO_PERIPHERAL) ? DMA_ADDR_ADJ_NO_CHANGE
+								     : DMA_ADDR_ADJ_INCREMENT,
+	};
+	struct dma_config cfg = {
+		.channel_direction = direction,
+		.source_data_size = 1,
+		.dest_data_size = 1,
+		.block_count = 1,
+		.head_block = &block,
+		.dma_slot = dma->slot,
+		.dma_callback = i2c_mspm0_dma_callback,
+		.user_data = (void *)i2c_dev,
+	};
+	int ret;
+
+	ret = dma_config(dma->dev, dma->channel, &cfg);
+	if (ret < 0) {
+		return ret;
+	}
+
+	return dma_start(dma->dev, dma->channel);
+}
+#endif /* CONFIG_I2C_MSPM0_DMA */
+
+/* Prime the TX FIFO from the current message and arm the refill interrupt if needed */
+static void i2c_mspm0_fill_tx_fifo(const struct device *dev)
+{
+	const struct i2c_mspm0_config *config = dev->config;
+	struct i2c_mspm0_data *data = dev->data;
+	const mm_reg_t base = config->base;
+
+	data->transfer_count = i2c_fill_controller_tx_fifo(base, data->msg_buf, data->transfer_len);
+
+	if (data->transfer_count < data->transfer_len) {
+		i2c_enable_interrupt(base, I2C_CPU_INT_IMASK_CTXFIFOTRG_SET);
+	} else {
+		i2c_disable_interrupt(base, I2C_CPU_INT_IMASK_CTXFIFOTRG_SET);
+	}
 }
 
 /* Start transfer for msgs[msg_idx] */
@@ -821,6 +989,17 @@ static int i2c_mspm0_start_dispatch(const struct device *dev)
 
 	if ((msg->flags & I2C_MSG_RW_MASK) == I2C_MSG_READ) {
 		data->state = I2C_MSPM0_CONTROLLER_ACTIVE;
+#ifdef CONFIG_I2C_MSPM0_DMA
+		if (config->dma_rx.dev != NULL) {
+			ret = i2c_mspm0_dma_start(dev, &config->dma_rx, base + I2C_REG_CRXDATA,
+						  (uint32_t)(uintptr_t)msg->buf, msg->len,
+						  PERIPHERAL_TO_MEMORY);
+			if (ret != 0) {
+				data->state = I2C_MSPM0_ERROR;
+				return ret;
+			}
+		}
+#endif
 		i2c_start_controller_transfer_advanced(base, data->addr, I2C_TSA_DIR_RECEIVE,
 						       msg->len, I2C_CCTR_START_ENABLE, stop,
 						       I2C_CCTR_ACK_DISABLE, addr_mode);
@@ -832,13 +1011,23 @@ static int i2c_mspm0_start_dispatch(const struct device *dev)
 			return ret;
 		}
 
-		data->transfer_count = i2c_fill_controller_tx_fifo(base, msg->buf, msg->len);
-
-		if (data->transfer_count < data->transfer_len) {
-			i2c_enable_interrupt(base, I2C_CPU_INT_IMASK_CTXFIFOTRG_SET);
+#ifdef CONFIG_I2C_MSPM0_DMA
+		if (config->dma_tx.dev != NULL) {
+			data->transfer_count = msg->len;
+			ret = i2c_mspm0_dma_start(dev, &config->dma_tx,
+						  (uint32_t)(uintptr_t)msg->buf,
+						  base + I2C_REG_CTXDATA, msg->len,
+						  MEMORY_TO_PERIPHERAL);
+			if (ret != 0) {
+				data->state = I2C_MSPM0_ERROR;
+				return ret;
+			}
 		} else {
-			i2c_disable_interrupt(base, I2C_CPU_INT_IMASK_CTXFIFOTRG_SET);
+			i2c_mspm0_fill_tx_fifo(dev);
 		}
+#else
+		i2c_mspm0_fill_tx_fifo(dev);
+#endif
 
 		data->state = I2C_MSPM0_CONTROLLER_ACTIVE;
 		i2c_start_controller_transfer_advanced(base, data->addr, I2C_TSA_DIR_TRANSMIT,
@@ -1124,21 +1313,28 @@ static inline void i2c_mspm0_isr_controller(const struct device *dev)
 
 	switch (i2c_get_pending_interrupt(base)) {
 	case I2C_CPU_INT_IIDX_STAT_CRXDONEFG:
-		/*
-		 * Transfer complete. Drain any bytes remaining in the RX FIFO.
-		 * With a threshold > 1, MRXFIFOTRG only fires when >= threshold
-		 * bytes are present; bytes that arrived after the last trigger
-		 * (or transfers shorter than the threshold) sit in the FIFO
-		 * and must be drained here.
-		 */
-		while (i2c_is_controller_rx_fifo_empty(base) != true) {
-			if (data->transfer_count < data->transfer_len) {
-				data->msg_buf[data->transfer_count++] =
+#ifdef CONFIG_I2C_MSPM0_DMA
+		if (config->dma_rx.dev == NULL) {
+#endif
+			/*
+			 * Transfer complete. Drain any bytes remaining in the RX FIFO.
+			 * With a threshold > 1, MRXFIFOTRG only fires when >= threshold
+			 * bytes are present; bytes that arrived after the last trigger
+			 * (or transfers shorter than the threshold) sit in the FIFO
+			 * and must be drained here.
+			 */
+			while (i2c_is_controller_rx_fifo_empty(base) != true) {
+				if (data->transfer_count < data->transfer_len) {
+					data->msg_buf[data->transfer_count++] =
+						i2c_receive_controller_data(base);
+				} else {
 					i2c_receive_controller_data(base);
-			} else {
-				i2c_receive_controller_data(base);
+				}
 			}
+#ifdef CONFIG_I2C_MSPM0_DMA
 		}
+		/* DMA already drained the RX FIFO so do nothing */
+#endif
 
 		/* Advance the state machine to the next message */
 		data->msg_idx++;
@@ -1225,8 +1421,8 @@ static inline void i2c_mspm0_isr_controller(const struct device *dev)
 		data->state = I2C_MSPM0_TIMEOUT;
 		data->transfer_ret = -ETIMEDOUT;
 		k_sem_give(&data->device_sync_sem);
-		i2c_disable_interrupt(base, TI_MSPM0_CONTROLLER_INTERRUPTS);
-		i2c_clear_interrupt_status(base, TI_MSPM0_CONTROLLER_INTERRUPTS);
+		i2c_disable_interrupt(base, i2c_mspm0_controller_interrupts(config));
+		i2c_clear_interrupt_status(base, TI_MSPM0_CONTROLLER_INTERRUPTS_ALL);
 		/* Ignore the result: the transfer has already timed out. */
 		(void)i2c_flush_controller_tx_fifo(base);
 		k_sem_give(&data->i2c_lock);
@@ -1289,10 +1485,36 @@ static DEVICE_API(i2c, i2c_mspm0_driver_api) = {
  *
  * TX: TXTRIG field = raw byte count, stored in bits [2:0].
  * RX: RXTRIG field = (byte count - 1), stored in bits [10:8].
+ *
+ * When a direction is DMA-driven, the DMA channel is triggered per FIFO event
+ * (Single Transfer Mode) so that direction's threshold is forced to one byte.
  */
+#ifdef CONFIG_I2C_MSPM0_DMA
+#define TX_FIFO_THRESHOLD(index)                                                                   \
+	COND_CODE_1(DT_INST_DMAS_HAS_NAME(index, tx), (1),                                         \
+		    (DT_INST_PROP(index, controller_tx_fifo_threshold)))
+
+#define RX_FIFO_THRESHOLD(index)                                                                   \
+	COND_CODE_1(DT_INST_DMAS_HAS_NAME(index, rx), (0),                                         \
+		    (DT_INST_PROP(index, controller_rx_fifo_threshold) - 1))
+
+#define I2C_MSPM0_DMA(index, dir)                                                                  \
+	{                                                                                          \
+		.dev = DEVICE_DT_GET(DT_INST_DMAS_CTLR_BY_NAME(index, dir)),                       \
+		.channel = DT_INST_DMAS_CELL_BY_NAME(index, dir, channel),                         \
+		.slot = DT_INST_DMAS_CELL_BY_NAME(index, dir, trigger),                            \
+	}
+
+#define I2C_MSPM0_DMA_TX(index)                                                                    \
+	COND_CODE_1(DT_INST_DMAS_HAS_NAME(index, tx), (I2C_MSPM0_DMA(index, tx)), ({0}))
+
+#define I2C_MSPM0_DMA_RX(index)                                                                    \
+	COND_CODE_1(DT_INST_DMAS_HAS_NAME(index, rx), (I2C_MSPM0_DMA(index, rx)), ({0}))
+#else
 #define TX_FIFO_THRESHOLD(index) DT_INST_PROP(index, controller_tx_fifo_threshold)
 
 #define RX_FIFO_THRESHOLD(index) (DT_INST_PROP(index, controller_rx_fifo_threshold) - 1)
+#endif /* CONFIG_I2C_MSPM0_DMA */
 
 #define I2C_MSPM0_CONFIG_IRQ_FUNC(index)                                                           \
 	static void i2c_mspm0_irq_config_func_##index(const struct device *dev)                    \
@@ -1314,6 +1536,10 @@ static DEVICE_API(i2c, i2c_mspm0_driver_api) = {
 		.irq_config_func = i2c_mspm0_irq_config_func_##index,                              \
 		.controller_tx_fifo_threshold = TX_FIFO_THRESHOLD(index),                          \
 		.controller_rx_fifo_threshold = RX_FIFO_THRESHOLD(index),                          \
+		IF_ENABLED(CONFIG_I2C_MSPM0_DMA, (                                                 \
+		.dma_tx = I2C_MSPM0_DMA_TX(index),                                                 \
+		.dma_rx = I2C_MSPM0_DMA_RX(index),                                                 \
+		))                                                                                 \
 		.clock_config = {                                                                  \
 			.clock_sel = MSPM0_CLOCK_PERIPH_REG_MASK(DT_INST_CLOCKS_CELL(index, clk)), \
 			.divide_ratio = I2C_CLKDIV_RATIO_DIVIDE_BY_1,                              \

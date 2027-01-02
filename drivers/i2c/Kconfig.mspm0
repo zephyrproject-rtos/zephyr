@@ -41,4 +41,14 @@ config MSPM0_I2C_MAX_DISPATCH_MSGS
 	  on the number of dispatchable messages supported by the
 	  driver.
 
+config I2C_MSPM0_DMA
+	bool "MSPM0 I2C DMA support"
+	depends on $(dt_compat_any_has_prop,$(DT_COMPAT_TI_MSPM0_I2C),dmas)
+	select DMA
+	help
+	  Offload I2C controller TX/RX FIFO transfers to DMA instead of the CPU
+	  interrupt handler. This is only used to guard the DMA code, actual DMA
+	  depends on whether the instance has the dmas property in its devicetree
+	  node or not.
+
 endif # I2C_MSPM0
