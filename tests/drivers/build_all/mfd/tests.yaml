@@ -18,3 +18,13 @@ tests:
       - CONFIG_HWINFO_NATIVE=n
     platform_allow:
       - native_sim
+  drivers.mfd.build.generic_thermal_printer_auxdisplay:
+    extra_configs:
+      - CONFIG_AUXDISPLAY=y
+    platform_allow:
+      - native_sim
+  drivers.mfd.build.generic_thermal_printer_display:
+    extra_configs:
+      - CONFIG_DISPLAY=y
+    platform_allow:
+      - native_sim

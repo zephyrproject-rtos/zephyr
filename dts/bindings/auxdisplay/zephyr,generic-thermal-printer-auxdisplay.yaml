@@ -1,0 +1,13 @@
+# Copyright 2026 MASSDRIVER EI (massdriver.space)
+# SPDX-License-Identifier: Apache-2.0
+
+title: Generic Serial or RS232 Thermal Printer AuxDisplay node
+
+description: |
+  Generic Thermal Printer AuxDisplay node.
+
+compatible: "zephyr,generic-thermal-printer-auxdisplay"
+
+include: auxdisplay-device.yaml
+
+on-bus: generic_thermal_printer
