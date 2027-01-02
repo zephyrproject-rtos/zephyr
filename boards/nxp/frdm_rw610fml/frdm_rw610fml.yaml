@@ -1,0 +1,34 @@
+#
+# Copyright 2026 NXP
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+
+identifier: frdm_rw610fml
+name: NXP FRDM-RW610FML
+type: mcu
+arch: arm
+toolchain:
+  - zephyr
+  - gnuarmemb
+ram: 960
+flash: 8192
+supported:
+  - gpio
+  - arduino_gpio
+  - arduino_i2c
+  - arduino_spi
+  - dma
+  - spi
+  - i2c
+  - i2s
+  - entropy
+  - usb_device
+  - watchdog
+  - counter
+  - pwm
+  - hwinfo
+  - adc
+  - dac
+  - comparator
+vendor: nxp
