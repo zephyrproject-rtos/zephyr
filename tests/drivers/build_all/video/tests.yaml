@@ -35,6 +35,24 @@ tests:
     platform_allow:
       - mimxrt1170_evk/mimxrt1176/cm7
       - mimxrt1170_evk@B/mimxrt1176/cm7
+  drivers.video.nxp_rt2660_reformatter.build:
+    platform_allow:
+      - mimxrt2660_evk/mimxrt2663/cm85
+    integration_platforms:
+      - mimxrt2660_evk/mimxrt2663/cm85
+    extra_args: DTC_OVERLAY_FILE="nxp_rt2660_reformatter.overlay"
+    extra_configs:
+      - CONFIG_VIDEO_NXP_REFORMATTER=y
+      - CONFIG_VIDEO_NXP_REFORMATTER_PDI=n
+  drivers.video.nxp_reformatter.pdi.build:
+    platform_allow:
+      - mimxrt2660_evk/mimxrt2663/cm85
+    integration_platforms:
+      - mimxrt2660_evk/mimxrt2663/cm85
+    extra_args: DTC_OVERLAY_FILE="nxp_rt2660_reformatter.overlay"
+    extra_configs:
+      - CONFIG_VIDEO_NXP_REFORMATTER=y
+      - CONFIG_VIDEO_NXP_REFORMATTER_PDI=y
   drivers.video.mcux_smartdma.build:
     platform_allow:
       - frdm_mcxn947/mcxn947/cpu0

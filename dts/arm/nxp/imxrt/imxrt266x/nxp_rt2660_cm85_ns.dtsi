@@ -54,3 +54,4 @@
 #include "nxp_rt266x.dtsi"
 
 /delete-node/ &csi;
+/delete-node/ &reformatter;
