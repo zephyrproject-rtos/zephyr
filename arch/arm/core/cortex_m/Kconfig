@@ -547,6 +547,33 @@ config ARM_FP_CLOBBER_WORKAROUND
 	  scheduler queue is used, which requires dynamic stack allocation in
 	  sched.c.
 
+config ARM_BOOT_LMA_IN_BSS
+	bool "Place boot-copy LMA images in .bss and reclaim them after copy"
+	depends on XIP && !USERSPACE && !SKIP_BSS_CLEAR && \
+		!SRAM_VECTOR_TABLE && !SW_VECTOR_RELAY && \
+		!SW_VECTOR_RELAY_CLIENT && !NOCACHE_MEMORY && \
+		!CODE_DATA_RELOCATION_SRAM && LD_LINKER_TEMPLATE
+	help
+	  On RAM-loaded XIP platforms where a bootloader copies the flat
+	  binary into contiguous SRAM (or loads ELF segments by LMA) before
+	  jumping to Zephyr, place the read-once load images of .data and
+	  relocated TCM sections in a BOOT_LMA region overlapping the start
+	  of .bss, place DATA_REGION after .bss, and execute arch_data_copy()
+	  before arch_bss_zero(). This reclaims the boot load copies into
+	  runtime SRAM immediately after startup while keeping separate FLASH
+	  and RAM regions. Note: if FLASH and RAM are non-contiguous, disable
+	  CONFIG_BUILD_OUTPUT_BIN to avoid padding the address gap.
+
+config ARM_BOOT_LMA_MAX_IMAGE_SIZE
+	hex "Maximum total boot image size in bytes (0 for no extra limit)"
+	depends on ARM_BOOT_LMA_IN_BSS
+	default 0
+	help
+	  Optional link-time upper bound on _boot_image_size
+	  (__boot_lma_end - __rom_region_start). Set this to enforce a
+	  bootloader slot limit that is smaller than FLASH + RAM. Set to 0
+	  to disable the check.
+
 rsource "tz/Kconfig"
 
 endif # CPU_CORTEX_M

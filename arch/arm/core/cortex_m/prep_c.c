@@ -203,8 +203,33 @@ FUNC_NORETURN void z_prep_c(void)
 #if defined(CONFIG_CPU_HAS_FPU)
 	z_arm_floating_point_init();
 #endif
+#if defined(CONFIG_ARM_BOOT_LMA_IN_BSS)
+	arch_data_copy();
+	arch_bss_zero();
+	{
+		/*
+		 * RAM_SECTIONS precedes .bss and holds only NOLOAD regions when
+		 * CONFIG_ARM_BOOT_LMA_IN_BSS is enabled (initialized sections such
+		 * as .ramfunc, .sram_vt, and _nocache_load are excluded by Kconfig
+		 * and link-time assertions). Clear any BOOT_LMA prefix that
+		 * overlapped those NOLOAD sections before __bss_start.
+		 */
+		extern char __boot_lma_start[];
+		extern char __boot_lma_end[];
+		uintptr_t lma_start = (uintptr_t)__boot_lma_start;
+		uintptr_t lma_end = (uintptr_t)__boot_lma_end;
+		uintptr_t bss_start = (uintptr_t)__bss_start;
+
+		if (lma_start < bss_start) {
+			uintptr_t clear_end = (lma_end < bss_start) ? lma_end : bss_start;
+
+			arch_early_memset((void *)lma_start, 0, clear_end - lma_start);
+		}
+	}
+#else
 	arch_bss_zero();
 	arch_data_copy();
+#endif
 #if defined(CONFIG_ARM_CUSTOM_INTERRUPT_CONTROLLER)
 	/* Invoke SoC-specific interrupt controller initialization */
 	z_soc_irq_init();
