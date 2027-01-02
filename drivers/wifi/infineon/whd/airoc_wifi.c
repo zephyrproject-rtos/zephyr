@@ -45,8 +45,9 @@ LOG_MODULE_REGISTER(infineon_airoc_wifi, CONFIG_WIFI_LOG_LEVEL);
 #define AIROC_WIFI_PACKET_POOL_COUNT                                                               \
 	(AIROC_WIFI_TX_PACKET_POOL_COUNT + AIROC_WIFI_RX_PACKET_POOL_COUNT)
 
-#define AIROC_WIFI_WAIT_SEMA_MS    (30 * 1000)
-#define AIROC_WIFI_SCAN_TIMEOUT_MS (12 * 1000)
+#define AIROC_WIFI_WAIT_SEMA_MS      (30 * 1000)
+#define AIROC_WIFI_SCAN_TIMEOUT_MS   (12 * 1000)
+#define AIROC_WIFI_TX_BUF_TIMEOUT_MS (20)
 
 /* AIROC private functions */
 static whd_result_t airoc_wifi_host_buffer_get(whd_buffer_t *buffer, whd_buffer_dir_t direction,
@@ -377,11 +378,19 @@ static void scan_callback(whd_scan_result_t **result_ptr, void *user_data, whd_s
 static whd_result_t airoc_wifi_host_buffer_get(whd_buffer_t *buffer, whd_buffer_dir_t direction,
 					       uint16_t size, uint32_t timeout_ms)
 {
-	ARG_UNUSED(direction);
-	ARG_UNUSED(timeout_ms);
 	struct net_buf *buf;
+	k_timeout_t wait;
 
-	buf = net_buf_alloc_len(&airoc_pool, size, K_NO_WAIT);
+	ARG_UNUSED(direction);
+	if (k_is_in_isr() || (timeout_ms == 0U)) {
+		wait = K_NO_WAIT;
+	} else if (timeout_ms == CY_RTOS_NEVER_TIMEOUT) {
+		wait = K_FOREVER;
+	} else {
+		wait = K_MSEC(timeout_ms);
+	}
+
+	buf = net_buf_alloc_len(&airoc_pool, size, wait);
 	if (buf == NULL) {
 		return WHD_BUFFER_ALLOC_FAIL;
 	}
@@ -476,8 +485,12 @@ static int airoc_mgmt_send(const struct device *dev, struct net_pkt *pkt)
 
 	/* Allocate Network Buffer from pool with Packet Length + Data Header */
 	ret = airoc_wifi_host_buffer_get((whd_buffer_t *)&buf, WHD_NETWORK_TX,
-					 pkt_len + sizeof(data_header_t), 0);
+					 pkt_len + sizeof(data_header_t),
+					 AIROC_WIFI_TX_BUF_TIMEOUT_MS);
 	if ((ret != WHD_SUCCESS) || (buf == NULL)) {
+#if defined(CONFIG_NET_STATISTICS_WIFI)
+		data->stats.errors.tx++;
+#endif
 		return -EIO;
 	}
 
