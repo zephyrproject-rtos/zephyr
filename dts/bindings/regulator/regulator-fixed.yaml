@@ -16,6 +16,7 @@ include:
       - regulator-max-microvolt
       - startup-delay-us
       - off-on-delay-us
+      - vin-supply
 
 compatible: "regulator-fixed"
 

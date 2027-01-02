@@ -11,6 +11,13 @@ config REGULATOR_FIXED
 
 if REGULATOR_FIXED
 
+config REGULATOR_FIXED_EARLY_BOOT_SUPPLIES
+	bool
+	help
+	  Enable on platforms where a pre-kernel consumer needs a reference
+	  to a fixed supply enabled at boot. Only boot-on supplies without
+	  GPIO control, an upstream supply or delays initialize early.
+
 config REGULATOR_FIXED_INIT_PRIORITY
 	int "Init priority"
 	default 75
