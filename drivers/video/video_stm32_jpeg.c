@@ -43,6 +43,8 @@ struct stm32_jpeg_data {
 	struct video_m2m_common m2m;
 	JPEG_HandleTypeDef hjpeg;
 	struct k_mutex lock;
+	struct k_condvar encode_done;
+	struct k_work encode_cplt_work;
 	bool codec_is_running;
 	struct video_buffer *current_in;
 	struct video_buffer *current_out;
@@ -234,76 +236,105 @@ static int stm32_jpeg_start_codec(const struct device *dev)
 	struct stm32_jpeg_data *data = dev->data;
 	struct k_fifo *in_fifo_in = &data->m2m.in.fifo_in;
 	struct k_fifo *out_fifo_in = &data->m2m.out.fifo_in;
-	int ret;
+	const struct stm32_jpeg_fmt_conf *conf;
+	JPEG_ConfTypeDef jpeg_conf = {0};
+	HAL_StatusTypeDef hret;
 
-	if (k_fifo_is_empty(in_fifo_in) || k_fifo_is_empty(out_fifo_in)) {
+	if (data->codec_is_running || !data->m2m.in.is_streaming || !data->m2m.out.is_streaming ||
+	    k_fifo_is_empty(in_fifo_in) || k_fifo_is_empty(out_fifo_in)) {
 		/* Nothing to do */
-		data->codec_is_running = false;
 		return 0;
+	}
+
+	if (data->m2m.in.fmt.pixelformat == VIDEO_PIX_FMT_JPEG) {
+		LOG_ERR("Decoder not yet implemented");
+		return -EINVAL;
+	}
+
+	conf = stm32_jpeg_get_conf(data->m2m.in.fmt.pixelformat);
+	__ASSERT_NO_MSG(conf != NULL);
+
+	/* Reset value of current MCU and output buffer offset */
+	data->current_x_mcu = 0;
+	data->current_y_mcu = 0;
+
+	/* JPEG Encoding */
+	if (data->m2m.in.fmt.pixelformat == VIDEO_PIX_FMT_GREY) {
+		jpeg_conf.ColorSpace = JPEG_GRAYSCALE_COLORSPACE;
+	} else {
+		jpeg_conf.ColorSpace = JPEG_YCBCR_COLORSPACE;
+	}
+	jpeg_conf.ChromaSubsampling = conf->subsampling;
+	jpeg_conf.ImageWidth = data->m2m.in.fmt.width;
+	jpeg_conf.ImageHeight = data->m2m.in.fmt.height;
+	jpeg_conf.ImageQuality = data->jpeg_quality.val;
+
+	hret = HAL_JPEG_ConfigEncoding(&data->hjpeg, &jpeg_conf);
+	if (hret != HAL_OK) {
+		LOG_ERR("Failed to configure codec for encoding");
+		return -EIO;
 	}
 
 	data->current_in = k_fifo_get(in_fifo_in, K_NO_WAIT);
 	data->current_out = k_fifo_get(out_fifo_in, K_NO_WAIT);
+	data->codec_is_running = true;
 
-	if (data->m2m.in.fmt.pixelformat != VIDEO_PIX_FMT_JPEG) {
-		const struct stm32_jpeg_fmt_conf *conf =
-			stm32_jpeg_get_conf(data->m2m.in.fmt.pixelformat);
-		JPEG_ConfTypeDef jpeg_conf = {0};
-		HAL_StatusTypeDef hret;
-
-		__ASSERT_NO_MSG(conf != NULL);
-
-		/* Reset value of current MCU and output buffer offset */
-		data->current_x_mcu = 0;
-		data->current_y_mcu = 0;
-
-		/* JPEG Encoding */
-		if (data->m2m.in.fmt.pixelformat == VIDEO_PIX_FMT_GREY) {
-			jpeg_conf.ColorSpace = JPEG_GRAYSCALE_COLORSPACE;
-		} else {
-			jpeg_conf.ColorSpace = JPEG_YCBCR_COLORSPACE;
-		}
-		jpeg_conf.ChromaSubsampling = conf->subsampling;
-		jpeg_conf.ImageWidth = data->m2m.in.fmt.width;
-		jpeg_conf.ImageHeight = data->m2m.in.fmt.height;
-		jpeg_conf.ImageQuality = data->jpeg_quality.val;
-
-		hret = HAL_JPEG_ConfigEncoding(&data->hjpeg, &jpeg_conf);
-		if (hret != HAL_OK) {
-			LOG_ERR("Failed to configure codec for encoding");
-			ret = -EIO;
-			goto error;
-		}
-
-		data->codec_is_running = true;
-
-		/* Convert the first MCU (and store it into mcu_ycbcr) */
-		stm32_jpeg_convert_next_mcu(data);
-		if (data->m2m.in.fmt.pixelformat == VIDEO_PIX_FMT_GREY) {
-			hret = HAL_JPEG_Encode_IT(
-				&data->hjpeg, data->mcu_ycbcr, GRAYSCALE_MCU_BLOCK_SIZE,
-				data->current_out->buffer, data->current_out->size);
-		} else {
-			hret = HAL_JPEG_Encode_IT(
-				&data->hjpeg, data->mcu_ycbcr, YCBCR_420_MCU_BLOCK_SIZE,
-				data->current_out->buffer, data->current_out->size);
-		}
-		if (hret != HAL_OK) {
-			LOG_ERR("Failed to request encoding");
-			ret = -EIO;
-			goto error;
-		}
+	/* Convert the first MCU (and store it into mcu_ycbcr) */
+	stm32_jpeg_convert_next_mcu(data);
+	if (data->m2m.in.fmt.pixelformat == VIDEO_PIX_FMT_GREY) {
+		hret = HAL_JPEG_Encode_IT(&data->hjpeg, data->mcu_ycbcr, GRAYSCALE_MCU_BLOCK_SIZE,
+					  data->current_out->buffer, data->current_out->size);
 	} else {
-		LOG_ERR("Decoder not yet implemented");
-		ret = -EINVAL;
-		goto error;
+		hret = HAL_JPEG_Encode_IT(&data->hjpeg, data->mcu_ycbcr, YCBCR_420_MCU_BLOCK_SIZE,
+					  data->current_out->buffer, data->current_out->size);
+	}
+	if (hret != HAL_OK) {
+		LOG_ERR("Failed to request encoding");
+		data->codec_is_running = false;
+		k_fifo_put(in_fifo_in, data->current_in);
+		k_fifo_put(out_fifo_in, data->current_out);
+		data->current_in = NULL;
+		data->current_out = NULL;
+		return -EIO;
 	}
 
 	return 0;
+}
 
-error:
+static void stm32_jpeg_encode_cplt_work_handler(struct k_work *work)
+{
+	struct stm32_jpeg_data *data = CONTAINER_OF(work, struct stm32_jpeg_data, encode_cplt_work);
+	struct video_buffer *in_buf;
+	struct video_buffer *out_buf;
+	int ret;
+
+	k_mutex_lock(&data->lock, K_FOREVER);
+
+	in_buf = data->current_in;
+	out_buf = data->current_out;
+	data->current_in = NULL;
+	data->current_out = NULL;
 	data->codec_is_running = false;
-	return ret;
+
+	/* Give back the buffers to the application */
+	if (in_buf != NULL) {
+		k_fifo_put(&data->m2m.in.fifo_out, in_buf);
+	}
+	if (out_buf != NULL) {
+		k_fifo_put(&data->m2m.out.fifo_out, out_buf);
+	}
+
+	/* Try to restart the next processing if needed */
+	ret = stm32_jpeg_start_codec(data->dev);
+	if (ret != 0) {
+		LOG_ERR("Failed to start codec, err: %d", ret);
+	}
+
+	if (!data->codec_is_running) {
+		k_condvar_broadcast(&data->encode_done);
+	}
+
+	k_mutex_unlock(&data->lock);
 }
 
 /* Function called when the data have been generated by the JPEG block */
@@ -313,13 +344,11 @@ void HAL_JPEG_DataReadyCallback(JPEG_HandleTypeDef *hjpeg, uint8_t *data_out, ui
 
 	ARG_UNUSED(data_out);
 
-	k_mutex_lock(&data->lock, K_FOREVER);
-
 	/* Store the output data size and timestamp */
-	data->current_out->bytesused = data_length;
-	data->current_out->timestamp = k_uptime_get_32();
-
-	k_mutex_unlock(&data->lock);
+	if (data->current_out != NULL) {
+		data->current_out->bytesused = data_length;
+		data->current_out->timestamp = k_uptime_get_32();
+	}
 }
 
 /*
@@ -329,23 +358,9 @@ void HAL_JPEG_DataReadyCallback(JPEG_HandleTypeDef *hjpeg, uint8_t *data_out, ui
 void HAL_JPEG_EncodeCpltCallback(JPEG_HandleTypeDef *hjpeg)
 {
 	struct stm32_jpeg_data *data = CONTAINER_OF(hjpeg, struct stm32_jpeg_data, hjpeg);
-	int ret = 0;
 
-	k_mutex_lock(&data->lock, K_FOREVER);
-
-	/* Give back the buffers to the application */
-	k_fifo_put(&data->m2m.in.fifo_out, data->current_in);
-	k_fifo_put(&data->m2m.out.fifo_out, data->current_out);
-
-	/* Try to restart the next processing if needed */
-	ret = stm32_jpeg_start_codec(data->dev);
-	if (ret) {
-		LOG_ERR("Failed to start codec, err: %d", ret);
-		goto out;
-	}
-
-out:
-	k_mutex_unlock(&data->lock);
+	/* Defer completion and next-frame startup to a workqueue since they require k_mutex */
+	k_work_submit(&data->encode_cplt_work);
 }
 
 void HAL_JPEG_ErrorCallback(JPEG_HandleTypeDef *hjpeg)
@@ -440,10 +455,11 @@ static int stm32_jpeg_set_stream(const struct device *dev, bool enable, enum vid
 	k_mutex_lock(&data->lock, K_FOREVER);
 
 	/* Input & Output resolutions are always same so ensure this here */
-	if (data->m2m.in.fmt.width != data->m2m.out.fmt.width ||
-	    data->m2m.in.fmt.height != data->m2m.out.fmt.height) {
+	if (enable && (data->m2m.in.fmt.width != data->m2m.out.fmt.width ||
+		       data->m2m.in.fmt.height != data->m2m.out.fmt.height)) {
 		LOG_ERR("Input & output resolution should match");
-		return -EINVAL;
+		ret = -EINVAL;
+		goto out;
 	}
 
 	if (enable == common->is_streaming) {
@@ -455,8 +471,15 @@ static int stm32_jpeg_set_stream(const struct device *dev, bool enable, enum vid
 
 	if (enable) {
 		ret = stm32_jpeg_start_codec(dev);
+		if (ret < 0) {
+			common->is_streaming = false;
+			goto out;
+		}
 	} else {
-		data->codec_is_running = false;
+		/* Let any in-flight hardware encode finish before stopping */
+		while (!common->is_streaming && data->codec_is_running) {
+			k_condvar_wait(&data->encode_done, &data->lock, K_FOREVER);
+		}
 	}
 
 out:
@@ -479,12 +502,10 @@ static int stm32_jpeg_enqueue(const struct device *dev, struct video_buffer *vbu
 	k_fifo_put(&common->fifo_in, vbuf);
 
 	/* Try to start codec if necessary */
-	if (!data->codec_is_running) {
-		ret = stm32_jpeg_start_codec(dev);
-		if (ret) {
-			LOG_ERR("Failed to start codec, err: %d", ret);
-			goto out;
-		}
+	ret = stm32_jpeg_start_codec(dev);
+	if (ret != 0) {
+		LOG_ERR("Failed to start codec, err: %d", ret);
+		goto out;
 	}
 
 out:
@@ -569,6 +590,8 @@ static int stm32_jpeg_init(const struct device *dev)
 
 	/* Initialise default input / output formats */
 	k_mutex_init(&data->lock);
+	k_condvar_init(&data->encode_done);
+	k_work_init(&data->encode_cplt_work, stm32_jpeg_encode_cplt_work_handler);
 	k_fifo_init(&data->m2m.in.fifo_in);
 	k_fifo_init(&data->m2m.in.fifo_out);
 	k_fifo_init(&data->m2m.out.fifo_in);
