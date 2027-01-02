@@ -6,6 +6,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <errno.h>
+
 #include <zephyr/ztest.h>
 
 #include <zephyr/net/wifi.h>
@@ -225,6 +227,55 @@ ZTEST(net_wifi_utils, test_chan_to_freq_round_trip)
 				      chan, bands[i], freq, wifi_utils_freq_to_chan(freq));
 		}
 	}
+}
+
+ZTEST(net_wifi_utils, test_scan_chan_capacity)
+{
+	struct {
+		char spec[sizeof("5:64-96")];
+		enum wifi_frequency_bands band;
+		uint8_t channels[3];
+	} cases[] = {
+		{"2:1-3", WIFI_FREQ_BAND_2_4_GHZ, {1U, 2U, 3U}},
+		{"5:64-96", WIFI_FREQ_BAND_5_GHZ, {64U, 68U, 96U}},
+		{"6:1-5", WIFI_FREQ_BAND_6_GHZ, {1U, 2U, 5U}},
+	};
+
+	for (size_t i = 0U; i < ARRAY_SIZE(cases); i++) {
+		struct wifi_band_channel out[ARRAY_SIZE(cases[i].channels)] = {0};
+		const uint8_t short_capacity = ARRAY_SIZE(out) - 1U;
+
+		zassert_ok(wifi_utils_parse_scan_chan(cases[i].spec, out, ARRAY_SIZE(out)),
+			   "%s should fit exactly", cases[i].spec);
+		for (size_t j = 0U; j < ARRAY_SIZE(out); j++) {
+			zexpect_equal(out[j].band, cases[i].band, "%s: band at index %zu",
+				      cases[i].spec, j);
+			zexpect_equal(out[j].channel, cases[i].channels[j],
+				      "%s: channel at index %zu", cases[i].spec, j);
+		}
+
+		/* Keep one backing slot beyond the reported capacity to detect a write. */
+		out[short_capacity] = (struct wifi_band_channel){.band = WIFI_FREQ_BAND_UNKNOWN};
+		zexpect_equal(wifi_utils_parse_scan_chan(cases[i].spec, out, short_capacity),
+			      -EINVAL, "%s should exceed capacity", cases[i].spec);
+		zexpect_equal(out[short_capacity].band, WIFI_FREQ_BAND_UNKNOWN,
+			      "%s: band in spare slot was overwritten", cases[i].spec);
+		zexpect_equal(out[short_capacity].channel, 0U,
+			      "%s: channel in spare slot was overwritten", cases[i].spec);
+	}
+}
+
+ZTEST(net_wifi_utils, test_scan_chan_equal_range)
+{
+	/* Only channel 177 follows 175, so the spare slot can catch an incorrect expansion. */
+	char spec[] = "5:175-175";
+	struct wifi_band_channel out[2] = {{0}, {.band = WIFI_FREQ_BAND_UNKNOWN}};
+
+	zassert_ok(wifi_utils_parse_scan_chan(spec, out, 1U));
+	zexpect_equal(out[0].band, WIFI_FREQ_BAND_5_GHZ);
+	zexpect_equal(out[0].channel, 175U);
+	zexpect_equal(out[1].band, WIFI_FREQ_BAND_UNKNOWN);
+	zexpect_equal(out[1].channel, 0U);
 }
 
 ZTEST_SUITE(net_wifi_utils, NULL, NULL, NULL, NULL, NULL);
