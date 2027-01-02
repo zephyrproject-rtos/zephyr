@@ -12,6 +12,34 @@ Overview
 
 Miscellaneous defines and helper functions for IP addresses and IP protocols.
 
+Address selection
+*****************
+
+By default, the source address of an IPv6 packet is the address that shares the most leading
+bits with the destination, and :c:func:`zsock_getaddrinfo` orders the results it returns by
+reachability and then by address family.
+
+With :kconfig:option:`CONFIG_NET_IPV6_ADDR_SELECTION`, the default address selection of
+:rfc:`6724` is used instead, with the default policy table as updated by :rfc:`10076`:
+
+* The source address is selected with the source address rules of :rfc:`6724`. Rule 5.5, which
+  prefers an address in a prefix advertised by the next hop router, is mandatory in :rfc:`10076`.
+  It is enabled by default with :kconfig:option:`CONFIG_NET_IPV6_ADDR_SELECTION_NEXTHOP`, and a
+  node with that option disabled does not conform to :rfc:`10076`.
+* :c:func:`zsock_getaddrinfo` orders the results with the destination address rules of
+  :rfc:`6724`. :kconfig:option:`CONFIG_NET_SOCKETS_DNS_PREFER_IPV4` gives IPv4 destinations a
+  precedence above the IPv6 ones.
+* With :kconfig:option:`CONFIG_NET_IPV6_ADDR_SELECTION_KNOWN_LOCAL`, the known-local ULA prefixes
+  of :rfc:`10076` are learned from the PIOs and RIOs of Router Advertisements and from the ULA
+  addresses of the interfaces. They are preferred over global addresses, while other ULAs are
+  preferred over IPv4 only. Router Advertisements with the SNAC Router flag of :rfc:`10075` are
+  not used, and RIOs are used only with :kconfig:option:`CONFIG_NET_IPV6_ROUTE`. This is mandatory
+  in :rfc:`10076` and enabled by default.
+  :c:func:`net_ipv6_addr_sel_known_local_enable` turns the use of the prefixes off and on at
+  runtime.
+
+The ``net ipv6 policy`` shell command shows the policy table with the known-local ULA prefixes.
+
 API Reference
 *************
 

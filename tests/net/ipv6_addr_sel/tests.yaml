@@ -1,0 +1,12 @@
+common:
+  tags:
+    - net
+    - ipv6
+  depends_on: netif
+tests:
+  net.ipv6.addr_selection: {}
+  # The outgoing interface is not resolved before the source is selected, and
+  # RIOs are not processed
+  net.ipv6.addr_selection.no_route:
+    extra_configs:
+      - CONFIG_NET_IPV6_ROUTE=n
