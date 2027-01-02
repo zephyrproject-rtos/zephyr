@@ -99,16 +99,15 @@
 		rx-fifo-size = <16384>;
 		pblx8;
 		blen32;
-		status = "disabled";
-	};
-
-	mdio0: mdio@10810000 {
-		compatible = "snps,dwcxgmac-mdio";
-		reg = <0x10810000 0x10000>;
-		#address-cells = <1>;
-		#size-cells = <0>;
 		resets = <&reset RSTMGR_TSN0_RSTLINE>;
 		status = "disabled";
+
+		mdio0: mdio {
+			compatible = "snps,dwcxgmac-mdio";
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
 	};
 
 	xgmac1: xgmac@10820000 {
@@ -123,16 +122,15 @@
 		rx-fifo-size = <16384>;
 		pblx8;
 		blen32;
-		status = "disabled";
-	};
-
-	mdio1: mdio@10820000 {
-		compatible = "snps,dwcxgmac-mdio";
-		reg = <0x10820000 0x10000>;
-		#address-cells = <1>;
-		#size-cells = <0>;
 		resets = <&reset RSTMGR_TSN1_RSTLINE>;
 		status = "disabled";
+
+		mdio1: mdio {
+			compatible = "snps,dwcxgmac-mdio";
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
 	};
 
 	xgmac2: xgmac@10830000 {
@@ -147,16 +145,15 @@
 		rx-fifo-size = <16384>;
 		pblx8;
 		blen32;
-		status = "disabled";
-	};
-
-	mdio2: mdio@10830000 {
-		compatible = "snps,dwcxgmac-mdio";
-		reg = <0x10830000 0x10000>;
-		#address-cells = <1>;
-		#size-cells = <0>;
 		resets = <&reset RSTMGR_TSN2_RSTLINE>;
 		status = "disabled";
+
+		mdio2: mdio {
+			compatible = "snps,dwcxgmac-mdio";
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
 	};
 
 	/* cadence Nand Flash controller*/
