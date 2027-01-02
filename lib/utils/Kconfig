@@ -137,4 +137,27 @@ config TIMEUTIL_APPLY_SKEW
 	  build, but clocks skews are not used, this can be a significant ROM
 	  overhead. Disabling this option can save ~2.4 kB of ROM.
 
+config SYS_OBJPOOL
+	bool "Object pools"
+	help
+	  Enable object pools, which hand out objects of one type from a
+	  bounded set. The objects of a pool are stored either in a static
+	  array or on the system heap.
+
+config SYS_OBJPOOL_PREFER_HEAP
+	bool "Allocate object pools from the system heap by default"
+	depends on SYS_OBJPOOL
+	depends on KERNEL_MEM_POOL
+	help
+	  Default the object pools that let the user choose where their
+	  objects are stored to the system heap instead of a static array.
+	  The choice of an individual pool can still be changed.
+
+	  The system heap has to be large enough for the objects in use, see
+	  CONFIG_HEAP_MEM_POOL_SIZE.
+
+	  An object on the heap takes a few pointers more than in a static
+	  array, so this only saves memory for pools that are mostly empty,
+	  and little for pools of small objects.
+
 endmenu

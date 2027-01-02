@@ -1,0 +1,39 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# Number of objects and backing of one object pool. Source once per pool:
+#
+#   objpool = FOO_SESSIONS
+#   objpool-str = foo sessions
+#   objpool-count = 4
+#   source "lib/utils/Kconfig.template.objpool"
+#
+# and define the pool with SYS_OBJPOOL_DEFINE_CONFIGURABLE(), passing it the
+# value of objpool. objpool-count is the default number of objects. See the
+# object pool documentation for the range, the heap size and kernel objects.
+
+config $(objpool)_OBJPOOL_COUNT
+	int "Maximum number of $(objpool-str)"
+	default $(objpool-count)
+	range 1 $(UINT16_MAX)
+
+choice "$(objpool)_OBJPOOL_BACKING"
+	prompt "Storage of $(objpool-str)"
+	default $(objpool)_OBJPOOL_HEAP if SYS_OBJPOOL_PREFER_HEAP
+	default $(objpool)_OBJPOOL_STATIC
+
+config $(objpool)_OBJPOOL_STATIC
+	bool "Static array"
+	help
+	  Reserve memory for the maximum number of $(objpool-str) at build
+	  time.
+
+config $(objpool)_OBJPOOL_HEAP
+	bool "System heap"
+	depends on KERNEL_MEM_POOL
+	help
+	  Allocate $(objpool-str) from the system heap when they are needed.
+	  The system heap has to be large enough for the ones in use, see
+	  CONFIG_HEAP_MEM_POOL_SIZE.
+
+endchoice

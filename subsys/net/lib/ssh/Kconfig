@@ -26,6 +26,7 @@ config SSH
 	bool
 	depends on (SSH_SERVER || SSH_CLIENT)
 	default y
+	select SYS_OBJPOOL
 
 config SSH_CRYPTO
 	bool

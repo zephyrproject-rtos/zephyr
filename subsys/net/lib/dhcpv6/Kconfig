@@ -115,6 +115,7 @@ config NET_DHCPV6_SERVER
 	bool "DHCPv6 server (address assignment and prefix delegation)"
 	select NET_MGMT
 	select NET_MGMT_EVENT
+	select SYS_OBJPOOL
 	depends on NET_IPV6 && NET_UDP
 	help
 	  Enable a DHCPv6 server supporting IPv6 non-temporary address
@@ -125,12 +126,34 @@ config NET_DHCPV6_SERVER
 if NET_DHCPV6_SERVER
 
 config NET_DHCPV6_SERVER_MAX_LEASES
-	int "Maximum number of concurrent DHCPv6 leases"
+	int "Maximum number of concurrent DHCPv6 leases [DEPRECATED]"
 	default 4
 	range 1 255
 	help
+	  Deprecated, use NET_DHCPV6_SERVER_LEASES_OBJPOOL_COUNT instead.
+
+config NET_DHCPV6_SERVER_MAX_LEASES_DEPRECATED
+	bool
+	default y if NET_DHCPV6_SERVER_MAX_LEASES != 4
+	select DEPRECATED
+
+# The server varies a single byte of the configured pool base per lease
+config NET_DHCPV6_SERVER_LEASES_OBJPOOL_COUNT
+	range 1 255
+	help
 	  Maximum number of simultaneous client bindings the server keeps
-	  track of. Statically allocated.
+	  track of.
+
+objpool = NET_DHCPV6_SERVER_LEASES
+objpool-str = DHCPv6 leases
+objpool-count = NET_DHCPV6_SERVER_MAX_LEASES
+source "lib/utils/Kconfig.template.objpool"
+
+# Heap memory for the default number of leases, of about 100 bytes each
+config HEAP_MEM_POOL_ADD_SIZE_NET_DHCPV6_SERVER_LEASES
+	int
+	default 512 if NET_DHCPV6_SERVER_LEASES_OBJPOOL_HEAP
+	default 0
 
 config NET_DHCPV6_SERVER_VALID_LIFETIME
 	int "Default valid lifetime for leases (seconds)"

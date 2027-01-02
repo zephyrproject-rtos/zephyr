@@ -43,6 +43,7 @@ int ssh_connection_send_channel_close(struct ssh_transport *transport,
 
 struct ssh_channel *ssh_connection_allocate_channel(struct ssh_transport *transport);
 void ssh_connection_free_channel(struct ssh_channel *channel);
+bool ssh_connection_channel_is_allocated(const struct ssh_channel *channel);
 struct ssh_channel *ssh_connection_get_channel(struct ssh_transport *transport,
 					       uint32_t local_channel);
 
