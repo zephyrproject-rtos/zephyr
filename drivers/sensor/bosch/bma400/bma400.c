@@ -2,6 +2,7 @@
  * Bosch BMA400 3-axis accelerometer driver
  * SPDX-FileCopyrightText: Copyright 2026 Luca Gessi lucagessi90@gmail.com
  * SPDX-FileCopyrightText: Copyright 2026 The Zephyr Project Contributors
+ * SPDX-FileCopyrightText: Copyright 2026 RASNA
  * SPDX-License-Identifier: Apache-2.0
  */
 
@@ -696,19 +697,23 @@ static DEVICE_API(sensor, bma400_driver_api) = {
 
 #define BMA400_SPI_OPERATION (SPI_WORD_SET(8) | SPI_TRANSFER_MSB | SPI_OP_MODE_CONTROLLER)
 
-#define BMA400_RTIO_SPI_DEFINE(inst)                                                               \
-	SPI_DT_IODEV_DEFINE(bma400_iodev_##inst, DT_DRV_INST(inst), BMA400_SPI_OPERATION);         \
+#define BMA400_DEFINE_RTIO(inst)                                                                   \
+	COND_CODE_1(DT_INST_ON_BUS(inst, i2c),                                                   \
+		    (I2C_DT_IODEV_DEFINE(bma400_iodev_##inst, DT_DRV_INST(inst));),                \
+		    (SPI_DT_IODEV_DEFINE(bma400_iodev_##inst, DT_DRV_INST(inst),                   \
+					 BMA400_SPI_OPERATION);)) \
 	RTIO_DEFINE(bma400_rtio_##inst, 8, 8);
 
-#define BMA400_DEFINE_RTIO(inst) BMA400_RTIO_SPI_DEFINE(inst)
+#define BMA400_CONFIG_I2C(inst)                                                                    \
+	.bus_cfg.i2c = I2C_DT_SPEC_INST_GET(inst), .bus_init = &bma400_i2c_init,                   \
+	.bus_type = BMA400_BUS_I2C,
 
-/* Initializes a struct bma400_config for an instance on a SPI bus.
- */
 #define BMA400_CONFIG_SPI(inst)                                                                    \
 	.bus_cfg.spi = SPI_DT_SPEC_INST_GET(inst, BMA400_SPI_OPERATION),                           \
 	.bus_init = &bma400_spi_init, .bus_type = BMA400_BUS_SPI,
 
-#define BMA400_DEFINE_BUS(inst) BMA400_CONFIG_SPI(inst)
+#define BMA400_DEFINE_BUS(inst)                                                                    \
+	COND_CODE_1(DT_INST_ON_BUS(inst, i2c), (BMA400_CONFIG_I2C(inst)), (BMA400_CONFIG_SPI(inst)))
 
 #ifdef CONFIG_BMA400_STREAM
 #define BMA400_CFG_STREAM(inst)                                                                    \

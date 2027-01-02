@@ -2,6 +2,7 @@
  * Bosch BMA400 3-axis accelerometer driver
  * SPDX-FileCopyrightText: Copyright 2026 Luca Gessi lucagessi90@gmail.com
  * SPDX-FileCopyrightText: Copyright 2026 The Zephyr Project Contributors
+ * SPDX-FileCopyrightText: Copyright 2026 RASNA
  * SPDX-License-Identifier: Apache-2.0
  */
 
@@ -19,6 +20,34 @@
 
 #include <zephyr/logging/log.h>
 LOG_MODULE_DECLARE(bma400, CONFIG_SENSOR_LOG_LEVEL);
+
+void bma400_prep_read(const struct device *dev, struct rtio_sqe *write_sqe,
+		      struct rtio_sqe *read_sqe, uint8_t reg, uint8_t *buf, size_t len)
+{
+	const struct bma400_config *cfg = dev->config;
+	const struct bma400_data *data = dev->data;
+
+	/*
+	 * Skip the SPI dummy byte slot on I2C to keep the same data offset
+	 * without reading an extra byte from the FIFO.
+	 */
+	if (cfg->bus_type == BMA400_BUS_SPI) {
+		reg |= BIT(7);
+	} else {
+		buf[0] = 0U;
+		buf++;
+		len--;
+	}
+
+	rtio_sqe_prep_tiny_write(write_sqe, data->iodev, RTIO_PRIO_NORM, &reg, 1, NULL);
+	write_sqe->flags |= RTIO_SQE_TRANSACTION;
+	rtio_sqe_prep_read(read_sqe, data->iodev, RTIO_PRIO_NORM, buf, len, NULL);
+	read_sqe->flags |= RTIO_SQE_CHAINED;
+
+	if (cfg->bus_type == BMA400_BUS_I2C) {
+		read_sqe->iodev_flags |= RTIO_IODEV_I2C_RESTART | RTIO_IODEV_I2C_STOP;
+	}
+}
 
 static void bma400_complete_result(struct rtio *ctx, const struct rtio_sqe *sqe, int result,
 				   void *arg)
@@ -99,14 +128,8 @@ static void bma400_submit_one_shot(const struct device *dev, struct rtio_iodev_s
 		return;
 	}
 
-	const uint8_t reg = 0x80 | BMA400_REG_ACC_X_LSB;
-
-	/* The SPI read returns a dummy byte before ACC_X_LSB..ACC_Z_MSB */
-	rtio_sqe_prep_tiny_write(write_accel_sqe, bma400->iodev, RTIO_PRIO_NORM, &reg, 1, NULL);
-	write_accel_sqe->flags |= RTIO_SQE_TRANSACTION;
-	rtio_sqe_prep_read(read_accel_sqe, bma400->iodev, RTIO_PRIO_NORM, edata->accel_xyz_raw_data,
-			   sizeof(edata->accel_xyz_raw_data), NULL);
-	read_accel_sqe->flags |= RTIO_SQE_CHAINED;
+	bma400_prep_read(dev, write_accel_sqe, read_accel_sqe, BMA400_REG_ACC_X_LSB,
+			 edata->accel_xyz_raw_data, sizeof(edata->accel_xyz_raw_data));
 
 	rtio_sqe_prep_callback_no_cqe(complete_sqe, bma400_complete_result, NULL, iodev_sqe);
 	rtio_submit(bma400->r, 0);
