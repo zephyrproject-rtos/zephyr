@@ -17,6 +17,8 @@
 
 #if defined(CONFIG_CPU_AARCH32_CORTEX_R)
 #include <zephyr/arch/cpu.h>
+#elif defined(CONFIG_CPU_CORTEX_M)
+#include <zephyr/arch/arm/cortex_m/cpu.h>
 #endif
 
 _ASM_FILE_PROLOGUE
@@ -488,6 +490,21 @@ dispatch_syscall:
 #elif defined(CONFIG_ARMV7_M_ARMV8_M_MAINLINE)
     /* set stack back to unprivileged stack */
     ldr ip, [sp,#12]
+#if defined(CONFIG_FPU_SHARING)
+    /* Bit 0 set: the SVC stacked a basic frame, the thread had no FP
+     * context. Clear CONTROL.FPCA, which kernel FP code may have set,
+     * so an exception before CONTROL drops privileges stacks no more
+     * than a basic frame on the user stack.
+     */
+    tst ip, #1
+    beq 1f
+    bic ip, ip, #1
+    mrs r1, CONTROL
+    bic r1, r1, #_CONTROL_FPCA_Msk
+    msr CONTROL, r1
+    isb
+1:
+#endif
     msr PSP, ip
 #endif
 
@@ -497,26 +514,48 @@ dispatch_syscall:
     isb
 #endif
 
-    push {r0, r1}
+    /* PSP points to the user stack from here on. Until CONTROL drops
+     * privileges, an exception stacks its frame there with privileges,
+     * so nothing else may be pushed below the pre-SVC SP: an exception
+     * frame then lands where the SVC frame did, in memory the thread
+     * could write. r1-r3 are free to use, they are cleared on return.
+     */
 #if defined(CONFIG_ARMV6_M_ARMV8_M_BASELINE)
-    push {r2, r3}
-    ldr r0, =_kernel
-    ldr r0, [r0, #_kernel_offset_to_current]
+    ldr r1, =_kernel
+    ldr r1, [r1, #_kernel_offset_to_current]
     ldr r2, =_thread_offset_to_mode
-    ldr r1, [r0, r2]
+    adds r1, r1, r2
+    ldr r2, [r1]
     movs r3, #1
-    orrs r1, r1, r3
+    orrs r2, r2, r3
     /* Store (unprivileged) mode in thread's mode state variable */
-    str r1, [r0, r2]
+    str r2, [r1]
     dsb
     /* drop privileges by setting bit 0 in CONTROL */
     mrs r2, CONTROL
     orrs r2, r2, r3
 
     msr CONTROL, r2
-    pop {r2, r3}
-#elif defined(CONFIG_ARMV7_M_ARMV8_M_MAINLINE) \
-    || defined(CONFIG_CPU_AARCH32_CORTEX_R)
+#elif defined(CONFIG_ARMV7_M_ARMV8_M_MAINLINE)
+    ldr r1, =_kernel
+    ldr r1, [r1, #_kernel_offset_to_current]
+    ldr r2, [r1, #_thread_offset_to_mode]
+    orrs r2, r2, #1
+    /* Store (unprivileged) mode in thread's mode state variable */
+    str r2, [r1, #_thread_offset_to_mode]
+    dsb
+
+    /* drop privileges by setting bit 0 in CONTROL */
+    mrs ip, CONTROL
+    orrs ip, ip, #1
+
+    /* drop lock immediately before setting CONTROL, see comments in arm-m-switch.c */
+    UNLOCK(r1)
+z_syscall_exit_race1:
+    msr CONTROL, ip
+z_syscall_exit_race2:
+#elif defined(CONFIG_CPU_AARCH32_CORTEX_R)
+    push {r0, r1}
     ldr r0, =_kernel
     ldr r0, [r0, #_kernel_offset_to_current]
     ldr r1, [r0, #_thread_offset_to_mode]
@@ -524,20 +563,8 @@ dispatch_syscall:
     /* Store (unprivileged) mode in thread's mode state variable */
     str r1, [r0, #_thread_offset_to_mode]
     dsb
-
-#if defined(CONFIG_ARMV7_M_ARMV8_M_MAINLINE)
-    /* drop privileges by setting bit 0 in CONTROL */
-    mrs ip, CONTROL
-    orrs ip, ip, #1
-
-    /* drop lock immediately before setting CONTROL, see comments in arm-m-switch.c */
     UNLOCK(r0)
-z_syscall_exit_race1:
-    msr CONTROL, ip
-z_syscall_exit_race2:
-#else
-    UNLOCK(r0)
-#endif
+    pop {r0, r1}
 #endif
 
     /* ISB is not strictly necessary here (stack pointer is not being
@@ -545,7 +572,6 @@ z_syscall_exit_race2:
      * instructions with the previous privilege.
      */
     isb
-    pop {r0, r1}
 
 #if defined(CONFIG_ARMV6_M_ARMV8_M_BASELINE)
   /* Zero out volatile (caller-saved) registers so as to not leak state from

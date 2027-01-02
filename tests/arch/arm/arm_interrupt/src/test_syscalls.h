@@ -9,6 +9,7 @@
 #include <zephyr/kernel.h>
 
 __syscall void test_arm_user_interrupt_syscall(void);
+__syscall void test_arm_user_exit_irq_syscall(void);
 
 #include <zephyr/syscalls/test_syscalls.h>
 

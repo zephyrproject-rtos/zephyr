@@ -360,6 +360,14 @@ SECTION_FUNC(TEXT, z_arm_svc)
     add  r2, #4
 .L_no_padding:
     str r2,[ip, #0]
+#ifdef CONFIG_FPU_SHARING
+    /* Set bit 0 of the pre-SVC SP when the SVC stacked a basic frame,
+     * for z_arm_do_syscall to clear CONTROL.FPCA on return.
+     */
+    cmp r8, #_EXC_HW_SAVED_BASIC_SF_SIZE
+    it eq
+    orreq r2, r2, #1
+#endif
     /* Store the pre-SVC user SP at the offset expected by z_arm_do_syscall,
      * as detailed in the table above.
      */
