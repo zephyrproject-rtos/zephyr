@@ -498,7 +498,7 @@ void isoal_source_destroy(isoal_source_handle_t hdl);
 isoal_status_t isoal_tx_sdu_fragment(isoal_source_handle_t source_hdl,
 				     struct isoal_sdu_tx *tx_sdu);
 
-uint16_t isoal_tx_unframed_get_next_payload_number(isoal_source_handle_t source_hdl,
+uint64_t isoal_tx_unframed_get_next_payload_number(isoal_source_handle_t source_hdl,
 						   const struct isoal_sdu_tx *tx_sdu,
 						   uint64_t *payload_number);
 
