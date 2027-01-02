@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-#include "dect_nr_plus_usb_dongle-pinctrl.dtsi"
+#include "dect_nr_plus_usb_dongle_nrf9151-pinctrl.dtsi"
 
 / {
 	compatible = "norik,dect-nr-plus-usb-dongle";

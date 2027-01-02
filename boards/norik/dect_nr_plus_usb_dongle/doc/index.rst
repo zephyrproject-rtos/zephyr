@@ -15,6 +15,15 @@ USB-to-serial bridge for the nRF9151.
 More information about the board can be found on the `DECT NR+ USB Dongle Product Page`_
 and in the `DECT NR+ USB Dongle Datasheet`_.
 
+Board Targets
+*************
+
+The DECT NR+ USB Dongle supports the following board targets:
+
+* ``dect_nr_plus_usb_dongle/nrf9151``: nRF9151, Secure image
+* ``dect_nr_plus_usb_dongle/nrf9151/ns``: nRF9151, Non-Secure image with TF-M
+* ``dect_nr_plus_usb_dongle/rp2040``: RP2040 interface MCU, see `Programming the RP2040`_
+
 Hardware
 ********
 
@@ -60,6 +69,17 @@ console and shell backend at 115200 baud (8N1).
 
 * UART0 TX = P0.01
 * UART0 RX = P0.00
+
+RP2040
+------
+
+The RP2040 has 2 MB of QSPI flash. Its ``uart0`` is wired to the nRF9151 ``uart0``, without
+flow control.
+
+* LED = GP2
+* UART0 TX = GP16, connected to nRF9151 P0.00
+* UART0 RX = GP17, connected to nRF9151 P0.01
+* SWDCLK = GP11, SWDIO = GP12, nRESET = GP15, connected to the nRF9151 SWD port
 
 Security
 ********
@@ -120,6 +140,58 @@ application, start a debug session with:
    :zephyr-app: samples/basic/blinky
    :board: dect_nr_plus_usb_dongle/nrf9151
    :goals: debug
+
+Programming the RP2040
+======================
+
+The ``dect_nr_plus_usb_dongle/rp2040`` target runs a Zephyr application on the RP2040 instead
+of the interface firmware.
+
+.. warning::
+
+   Flashing the RP2040 replaces the CMSIS-DAP debug probe and USB-to-serial bridge firmware.
+   The nRF9151 cannot be programmed through the dongle until the interface firmware UF2 image
+   provided by Norik Systems is copied to the RP2040 bootloader drive. The stock Raspberry Pi
+   debugprobe image does not support the dongle.
+
+The RP2040 is flashed with the ``uf2`` runner, which copies ``zephyr.uf2`` to the ``RPI-RP2``
+drive of the RP2040 ROM bootloader. Hold the ``BOOT`` button while plugging in the dongle to
+start the bootloader, then build and flash:
+
+.. zephyr-app-commands::
+   :zephyr-app: samples/basic/blinky
+   :board: dect_nr_plus_usb_dongle/rp2040
+   :goals: build flash
+
+The console and shell backend of the ``dect_nr_plus_usb_dongle/rp2040`` target is the RP2040
+``uart0`` at 115200 baud (8N1). This UART is wired to the nRF9151 and does not reach the USB
+host. To move the RP2040 console to a USB serial port, build with the
+:ref:`cdc-acm-console <snippet-cdc-acm-console>` snippet. It does not forward the nRF9151 UART
+to USB; only the interface firmware does that. For example:
+
+.. zephyr-app-commands::
+   :zephyr-app: samples/hello_world
+   :board: dect_nr_plus_usb_dongle/rp2040
+   :snippets: cdc-acm-console
+   :goals: build flash
+
+To reflash without pressing ``BOOT``, an application built with the
+:ref:`rp2-boot-mode-retention <rp2-boot-mode-retention>` snippet and
+:kconfig:option:`CONFIG_REBOOT` can reboot the RP2040 into the ROM bootloader, for example from
+a shell command on a USB CDC ACM console:
+
+.. code-block:: c
+
+   #include <zephyr/retention/bootmode.h>
+   #include <zephyr/sys/reboot.h>
+
+   bootmode_set(BOOT_MODE_TYPE_BOOTLOADER);
+   sys_reboot(SYS_REBOOT_COLD);
+
+Applications using MCUmgr can enable :kconfig:option:`CONFIG_MCUMGR_GRP_OS_RESET_BOOT_MODE`
+instead and send an OS reset command with the boot mode set. The ``RPI-RP2`` drive then
+appears, the LED on GP2 indicates bootloader activity, and ``west flash`` copies the new
+image.
 
 References
 **********
