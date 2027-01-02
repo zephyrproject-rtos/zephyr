@@ -15,6 +15,7 @@
 #include <zephyr/dt-bindings/gpio/gpio.h>
 #include <zephyr/dt-bindings/interrupt-controller/mchp-xec-ecia.h>
 #include <zephyr/dt-bindings/pinctrl/mchp-xec-pinctrl.h>
+#include <zephyr/sys/atomic.h>
 #include <zephyr/sys/slist.h>
 
 #define XEC_GPIO_EDGE_DLY_COUNT 8
@@ -32,6 +33,8 @@ struct gpio_xec_data {
 	sys_slist_t callbacks;
 	/* bitmap of pins configured for level interrupt detection */
 	uint32_t level_intr_bm;
+	/* bitmap of pins configured with GPIO_INPUT */
+	atomic_t input_pins;
 };
 
 /* port_base is the base address of an array of 32 32-bit control 1 registers
@@ -149,6 +152,7 @@ static uint32_t output_config(uint32_t cr1_new, uint32_t cr1_current, uint32_t f
 static int gpio_xec_configure(const struct device *dev, gpio_pin_t pin, gpio_flags_t flags)
 {
 	const struct gpio_xec_devcfg *devcfg = dev->config;
+	struct gpio_xec_data *data = dev->data;
 	uint32_t cr1_addr = 0u, cr1 = 0, cr1_new = 0, msk = 0, regval = 0;
 	int ret = 0;
 	uint16_t enc_gpio = 0;
@@ -173,6 +177,7 @@ static int gpio_xec_configure(const struct device *dev, gpio_pin_t pin, gpio_fla
 		}
 
 		sys_write32(regval, cr1_addr);
+		atomic_clear_bit(&data->input_pins, pin);
 		return 0;
 	}
 
@@ -204,7 +209,8 @@ static int gpio_xec_configure(const struct device *dev, gpio_pin_t pin, gpio_fla
 		cr1_new = output_config(cr1_new, cr1, flags);
 	}
 
-	if ((flags & GPIO_INPUT) != 0) {                /* input direction also requested */
+	/* Enable physical readback without changing the requested direction. */
+	if ((flags & (GPIO_INPUT | GPIO_OUTPUT)) != 0U) {
 		cr1_new &= ~BIT(MEC_GPIO_CR1_INPD_POS); /* enable input pad */
 	}
 
@@ -221,6 +227,8 @@ static int gpio_xec_configure(const struct device *dev, gpio_pin_t pin, gpio_fla
 		/* Enable parallel output bit for this pin. Parallel input is always enabled. */
 		sys_set_bit(cr1_addr, MEC_GPIO_CR1_OCR_POS);
 	}
+
+	atomic_set_bit_to(&data->input_pins, pin, (flags & GPIO_INPUT) != 0U);
 
 	return 0;
 }
@@ -391,6 +399,7 @@ static int gpio_xec_get_direction(const struct device *port_dev, gpio_port_pins_
 				  gpio_port_pins_t *inputs, gpio_port_pins_t *outputs)
 {
 	const struct gpio_xec_devcfg *devcfg = port_dev->config;
+	const struct gpio_xec_data *data = port_dev->data;
 	uint32_t cr1 = 0u, cr1_addr = 0u, inp = 0u, outp = 0u;
 	uint8_t pwr_gate = 0u, dir = 0u, in_pad_dis = 0u;
 
@@ -412,7 +421,9 @@ static int gpio_xec_get_direction(const struct device *port_dev, gpio_port_pins_
 					outp |= BIT(pin_pos);
 				}
 
-				if (in_pad_dis == MEC_GPIO_CR1_INPD_EN) {
+				if ((in_pad_dis == MEC_GPIO_CR1_INPD_EN) &&
+				    ((dir != MEC_GPIO_CR1_DIR_OUT) ||
+				     atomic_test_bit(&data->input_pins, pin_pos))) {
 					inp |= BIT(pin_pos);
 				}
 			}
@@ -437,6 +448,7 @@ static int gpio_xec_get_direction(const struct device *port_dev, gpio_port_pins_
 int gpio_xec_get_config(const struct device *port_dev, gpio_pin_t pin, gpio_flags_t *flags)
 {
 	const struct gpio_xec_devcfg *devcfg = port_dev->config;
+	const struct gpio_xec_data *data = port_dev->data;
 	uint32_t cr1 = 0, cr1_addr = 0, pin_flags = 0;
 
 	if ((flags == NULL) || (pin >= MEC_GPIO_PINS_PER_PORT)) {
@@ -457,6 +469,10 @@ int gpio_xec_get_config(const struct device *port_dev, gpio_pin_t pin, gpio_flag
 
 		if (MEC_GPIO_CR1_OBUF_GET(cr1) == MEC_GPIO_CR1_OBUF_OD) {
 			pin_flags |= GPIO_OPEN_DRAIN;
+		}
+		if ((MEC_GPIO_CR1_INPD_GET(cr1) == MEC_GPIO_CR1_INPD_EN) &&
+		    atomic_test_bit(&data->input_pins, pin)) {
+			pin_flags |= GPIO_INPUT;
 		}
 	} else {
 		if (MEC_GPIO_CR1_INPD_GET(cr1) == MEC_GPIO_CR1_INPD_EN) {
