@@ -21,6 +21,31 @@
 #include <mem.h>
 
 / {
+	/* Timing values are provisional until measured on the target board. */
+	power-states {
+		wait: wait {
+			compatible = "zephyr,power-state";
+			power-state-name = "runtime-idle";
+			min-residency-us = <0>;
+			exit-latency-us = <0>;
+		};
+
+		sleep: sleep {
+			compatible = "zephyr,power-state";
+			power-state-name = "suspend-to-idle";
+			substate-id = <0>;
+			exit-latency-us = <2>;
+		};
+
+		deep_sleep: deep-sleep {
+			compatible = "zephyr,power-state";
+			power-state-name = "suspend-to-idle";
+			substate-id = <1>;
+			min-residency-us = <50000>;
+			exit-latency-us = <149>;
+		};
+	};
+
 	cpus {
 		#address-cells = <1>;
 		#size-cells = <0>;
@@ -29,6 +54,7 @@
 			compatible = "arm,cortex-m85";
 			reg = <0>;
 			device_type = "cpu";
+			cpu-power-states = <&wait &sleep &deep_sleep>;
 
 			#address-cells = <1>;
 			#size-cells = <1>;
