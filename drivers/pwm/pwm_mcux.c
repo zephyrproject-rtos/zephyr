@@ -39,8 +39,10 @@ struct pwm_mcux_capture_data {
 struct pwm_mcux_config {
 	PWM_Type *base;
 	uint8_t index;
+	uint8_t sm0_prescaler;
 	const struct device *clock_dev;
 	clock_control_subsys_t clock_subsys;
+	pwm_clock_source_t clock_source;
 	pwm_clock_prescale_t prescale;
 	pwm_register_reload_t reload;
 	pwm_mode_t mode;
@@ -677,6 +679,10 @@ static int pwm_mcux_init(const struct device *dev)
 		return -EINVAL;
 	}
 
+	if (config->clock_source == kPWM_Submodule0Clock) {
+		data->clock_freq /= config->sm0_prescaler;
+	}
+
 	err = pinctrl_apply_state(config->pincfg, PINCTRL_STATE_DEFAULT);
 	if (err < 0) {
 		return err;
@@ -688,7 +694,7 @@ static int pwm_mcux_init(const struct device *dev)
 	PWM_GetDefaultConfig(&pwm_config);
 	pwm_config.prescale = config->prescale;
 	pwm_config.reloadLogic = config->reload;
-	pwm_config.clockSource = kPWM_BusClock;
+	pwm_config.clockSource = config->clock_source;
 	pwm_config.enableDebugMode = config->run_debug;
 #if !defined(FSL_FEATURE_PWM_HAS_NO_WAITEN) || (!FSL_FEATURE_PWM_HAS_NO_WAITEN)
 	/* Note: When the CPU enters a low-power mode, if enableWait is not set to true,
@@ -753,7 +759,16 @@ static DEVICE_API(pwm, pwm_mcux_driver_api) = {
 #define PWM_MCUX_CAPTURE_CONFIG_INIT(n)
 #endif /* CONFIG_PWM_CAPTURE */
 
+#define PWM_MCUX_CHECK_AUX_CLOCK(n, src)                                                           \
+	BUILD_ASSERT(DT_INST_PROP(n, index) != 0, "Submodule 0 cannot use AUX_CLK");               \
+	BUILD_ASSERT(DT_NODE_HAS_COMPAT_STATUS(src, nxp_imx_pwm, okay) &&                          \
+			     DT_SAME_NODE(DT_PARENT(src), DT_INST_PARENT(n)) &&                    \
+			     DT_PROP(src, index) == 0,                                             \
+		     "AUX_CLK requires enabled submodule 0 of the same FlexPWM instance");
+
 #define PWM_DEVICE_INIT_MCUX(n)			  \
+	IF_ENABLED(DT_INST_NODE_HAS_PROP(n, nxp_aux_clock),                                      \
+		   (PWM_MCUX_CHECK_AUX_CLOCK(n, DT_INST_PHANDLE(n, nxp_aux_clock)))) \
 	static struct pwm_mcux_data pwm_mcux_data_ ## n;		  \
 	PINCTRL_DT_INST_DEFINE(n);					  \
 	PWM_MCUX_IRQ_CONFIG_FUNC(n)					  \
@@ -761,6 +776,10 @@ static DEVICE_API(pwm, pwm_mcux_driver_api) = {
 	static const struct pwm_mcux_config pwm_mcux_config_ ## n = {     \
 		.base = (PWM_Type *)DT_REG_ADDR(DT_INST_PARENT(n)),	  \
 		.index = DT_INST_PROP(n, index),			  \
+		.sm0_prescaler = DT_PROP_BY_PHANDLE_IDX_OR(DT_DRV_INST(n), nxp_aux_clock, 0,       \
+							   nxp_prescaler, 1),                      \
+		.clock_source = DT_INST_NODE_HAS_PROP(n, nxp_aux_clock) ? kPWM_Submodule0Clock     \
+									: kPWM_BusClock,           \
 		.mode = kPWM_EdgeAligned,				  \
 		.prescale = _CONCAT(kPWM_Prescale_Divide_, DT_INST_PROP(n, nxp_prescaler)),\
 		.reload = DT_ENUM_IDX_OR(DT_DRV_INST(n), nxp_reload,\

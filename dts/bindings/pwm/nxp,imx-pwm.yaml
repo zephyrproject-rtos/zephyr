@@ -34,6 +34,15 @@ properties:
     description: |
       Clock prescaler at the input of the PWM.
 
+  nxp,aux-clock:
+    type: phandle
+    description: |
+      Use the prescaled clock of submodule 0 (AUX_CLK) instead of the IPBus
+      clock as the input to the local prescaler. The phandle must point to
+      the enabled submodule 0 of the same FlexPWM instance. Submodule 0
+      cannot use AUX_CLK. Start its counter before using the other submodule
+      and keep it running while that submodule needs the clock.
+
   nxp,reload:
     type: string
     enum:

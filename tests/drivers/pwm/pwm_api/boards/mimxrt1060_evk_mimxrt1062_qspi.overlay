@@ -4,19 +4,18 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-/*
- * Enable PWM outputs on J24 pin 3 and J22 pin 6. These outputs are not used
- * by the test, but can be tested using the PWM shell.
- */
-
+/* PWM outputs on J24 pin 3 and J22 pin 6. */
 / {
 	aliases {
+		pwm-test = &flexpwm1_pwm0;
 		pwm-0 = &flexpwm1_pwm0;
 		pwm-1 = &flexpwm1_pwm3;
 	};
 };
 
 &flexpwm1_pwm3 {
+	nxp,aux-clock = <&flexpwm1_pwm0>;
+	nxp,prescaler = <8>;
 	status = "okay";
 };
 
