@@ -38,7 +38,7 @@ Available Emulators
   * DT binding: :dtcompatible:`zephyr,adc-emul`
 
 **DMA emulator**
-  * Emulated DMA controller
+  * Test memory-to-memory transfers with the :ref:`DMA emulator <dma_api_emul_dev>`.
   * Main Kconfig option: :kconfig:option:`CONFIG_DMA_EMUL`
   * DT binding: :dtcompatible:`zephyr,dma-emul`
 
