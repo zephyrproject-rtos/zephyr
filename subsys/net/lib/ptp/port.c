@@ -447,9 +447,8 @@ static void port_delay_req_timestamp_cb(struct net_pkt *pkt)
 		return;
 	}
 
-	for (iter = sys_slist_peek_head(&port->delay_req_list);
-	     iter;
-	     iter = sys_slist_peek_next(iter), last = iter) {
+	for (iter = sys_slist_peek_head(&port->delay_req_list); iter != NULL;
+	     last = iter, iter = sys_slist_peek_next(iter)) {
 
 		req =  CONTAINER_OF(iter, struct ptp_msg, node);
 
@@ -459,7 +458,10 @@ static void port_delay_req_timestamp_cb(struct net_pkt *pkt)
 
 		if (pkt->timestamp.second == UINT64_MAX ||
 		    (pkt->timestamp.second == 0 && pkt->timestamp.nanosecond == 0)) {
-			net_if_unregister_timestamp_cb(&port->delay_req_ts_cb);
+			/* Keep the callback while a later Delay_Req waits for its timestamp */
+			if (iter == sys_slist_peek_tail(&port->delay_req_list)) {
+				net_if_unregister_timestamp_cb(&port->delay_req_ts_cb);
+			}
 			sys_slist_remove(&port->delay_req_list, last, iter);
 			ptp_msg_unref(req);
 			return;
@@ -1017,13 +1019,11 @@ static void port_delay_req_cleanup(struct ptp_port *port)
 
 static void port_clear_delay_req(struct ptp_port *port)
 {
-	sys_snode_t *prev = NULL;
-	struct ptp_msg *msg;
+	sys_snode_t *node;
 
-	SYS_SLIST_FOR_EACH_CONTAINER(&port->delay_req_list, msg, node) {
-		ptp_msg_unref(msg);
-		sys_slist_remove(&port->delay_req_list, prev, &msg->node);
-		prev = &msg->node;
+	/* Take each message out of the list before it is released */
+	while ((node = sys_slist_get(&port->delay_req_list)) != NULL) {
+		ptp_msg_unref(CONTAINER_OF(node, struct ptp_msg, node));
 	}
 }
 
