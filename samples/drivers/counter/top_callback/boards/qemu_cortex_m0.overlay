@@ -1,0 +1,15 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	aliases {
+		counter = &timer1;
+	};
+};
+
+&timer1 {
+	prescaler = <9>;
+	status = "okay";
+};
