@@ -23,6 +23,23 @@ config PTP_CLOCK_DWC_MAC_DIGITAL_ROLLOVER
 	  rollover mode, where it counts in units of 2^-31 s and rolls over at
 	  2^31.
 
+config PTP_CLOCK_DWC_MAC_OUTPUT
+	bool "DesignWare MAC scheduled clock output"
+	depends on ETH_DWC_ETHER_QOS_CORE && ETH_STM32_DWC_ETHER_QOS && SOC_SERIES_STM32H5X
+	depends on PTP_CLOCK_DWC_MAC_DIGITAL_ROLLOVER
+	depends on PRECISION_CLOCK_OUTPUT
+	depends on MULTITHREADING && SYS_CLOCK_EXISTS
+	help
+	  Expose FlexPPS channel zero on STM32H5. Choose the smallest timestamp
+	  increment no shorter than the normal increment that divides one second
+	  exactly. This can reduce timestamp resolution. Requested edges, periods
+	  and exact widths must be representable at that resolution.
+
+	  On devices affected by ES0565, rearm single pulses at one-second
+	  intervals. While the channel is available, even when idle, clock rate
+	  adjustments are limited to 90% through 110% of nominal to bound the
+	  falling-edge guard. Native pulse trains retain the normal rate range.
+
 choice PTP_CLOCK_DWC_MAC_RX_TIMESTAMP
 	prompt "Received frames to timestamp"
 	default PTP_CLOCK_DWC_MAC_RX_TIMESTAMP_PTP if PTP || NET_GPTP

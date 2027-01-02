@@ -26,3 +26,7 @@ zephyr_library_sources_ifdef(CONFIG_ETH_XMC_DWC_ETHER_1000 eth_xmc_dwc_ether_100
 # zephyr-keep-sorted-stop
 
 zephyr_library_sources_ifdef(CONFIG_PTP_CLOCK_DWC_MAC eth_dwmac_ptp.c)
+
+if(CONFIG_PTP_CLOCK_STM32_HAL_OUTPUT OR CONFIG_PTP_CLOCK_DWC_MAC_OUTPUT)
+  zephyr_library_sources(eth_dwmac_flexpps.c)
+endif()

@@ -21,6 +21,8 @@
 #include <zephyr/sys/device_mmio.h>
 #include <zephyr/sys/time_units.h>
 
+#include "eth_dwmac_ptp_regs.h"
+
 /*
  * Common checks
  */
@@ -123,6 +125,9 @@ struct dwmac_config {
 #if defined(CONFIG_PTP_CLOCK_DWC_MAC)
 	const struct device *ptp_clock;
 	const clock_control_subsys_t ptp_clk;
+#ifdef CONFIG_PTP_CLOCK_DWC_MAC_OUTPUT
+	bool pps_has_mcgren;
+#endif
 #endif
 #if defined(CONFIG_NET_STATISTICS_ETHERNET_VENDOR)
 	/* MMC counter registers, one per entry of mmc_vendor */
@@ -188,15 +193,6 @@ struct dwmac_priv {
  * dedicated PTP clock child device.
  */
 #if defined(CONFIG_ETH_DWC_ETHER_QOS_CORE)
-#define DWMAC_PTP_MACTSCR  0x0b00
-#define DWMAC_PTP_MACSSIR  0x0b04
-#define DWMAC_PTP_MACSTSR  0x0b08
-#define DWMAC_PTP_MACSTNR  0x0b0c
-#define DWMAC_PTP_MACSTSUR 0x0b10
-#define DWMAC_PTP_MACSTNUR 0x0b14
-#define DWMAC_PTP_MACTSAR  0x0b18
-#define DWMAC_PTP_MACPPSCR 0x0b70
-
 #define DWMAC_PTP_CTRL_REG        DWMAC_PTP_MACTSCR
 #define DWMAC_PTP_SSINC_REG       DWMAC_PTP_MACSSIR
 #define DWMAC_PTP_SEC_UPDATE_REG  DWMAC_PTP_MACSTSUR
@@ -228,8 +224,6 @@ struct dwmac_priv {
 
 #define DWMAC_PTP_SSINC_SHIFT 0
 #endif
-
-#define DWMAC_PTP_PPSCR_PPSCTRL   GENMASK(3, 0)
 
 #define DWMAC_PTP_CTRL_ENABLE			BIT(0)
 #define DWMAC_PTP_CTRL_FINE_UPDATE		BIT(1)
@@ -697,7 +691,6 @@ extern const struct ethernet_driver_api dwmac_api;
 #define MAC_HW_FEATURE2				0x0124
 
 #define MAC_HW_FEATURE2_AUXSNAPNUM		GENMASK(30, 28)
-#define MAC_HW_FEATURE2_PPSOUTNUM		GENMASK(28, 24)
 #define MAC_HW_FEATURE2_TXCHCNT			GENMASK(21, 18)
 #define MAC_HW_FEATURE2_RXCHCNT			GENMASK(15, 12)
 #define MAC_HW_FEATURE2_TXQCNT			GENMASK(9, 6)

@@ -181,7 +181,7 @@ config PTP_CLOCK_STM32_HAL_OUTPUT_REARM
 	bool
 	default y
 	depends on PTP_CLOCK_STM32_HAL_OUTPUT
-	depends on SOC_STM32H562XX || SOC_STM32H563XX || SOC_STM32H573XX
+	depends on ETH_DWMAC_FLEXPPS_REARM
 	help
 	  Avoid the FlexPPS pulse-train erratum ES0565 section 2.22.9 by rearming
 	  absolute single pulses while retaining fine timestamp correction.
