@@ -218,3 +218,11 @@ family:
     - name: cy8c4147lce_hv403
     - name: cy8c4147lce_hv413
     - name: cy8c4147lce_hv423
+  - name: psoc4hvpaspm10
+    socs:
+    - name: cy8c4147lde_hv504
+    - name: cy8c4147lde_hv534
+    - name: cy8c4147lde_hv604
+    - name: cy8c4147lde_hv634
+    - name: cy8c4147lde_hv704
+    - name: cy8c4147lde_hv734

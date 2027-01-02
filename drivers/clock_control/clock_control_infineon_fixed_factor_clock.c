@@ -88,6 +88,7 @@ static int fixed_factor_clk_init(const struct device *dev)
 		 * - IFX_CLK_HF_DIVIDE_BY_8
 		 */
 		Cy_SysClk_ClkHfSetDivider(IFX_PSOC4_HFCLK_DIV(config->divider));
+		SystemCoreClockUpdate();
 #else
 		err = Cy_SysClk_ClkHfSetSource(config->instance, config->source_path);
 		if (err != CY_SYSCLK_SUCCESS) {
