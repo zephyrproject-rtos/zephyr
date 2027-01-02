@@ -10,6 +10,7 @@ Architecture-related Guides
    arm_cortex_m.rst
    arm64.rst
    hexagon.rst
+   cpuid.rst
    risc-v.rst
    semihost.rst
    tricore.rst

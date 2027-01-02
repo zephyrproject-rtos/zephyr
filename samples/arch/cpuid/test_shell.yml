@@ -1,0 +1,27 @@
+# Copyright 2026 Arm Limited and/or its affiliates <open-source-office@arm.com>
+# SPDX-License-Identifier: Apache-2.0
+
+- command: cpuid list
+  expected: '0 +Arm A-profile +Cortex-A53'
+- command: cpuid show
+  expected: 'Vendor +: Arm Limited'
+- command: cpuid show 0
+  expected: 'CPU index +: 0'
+- command: cpuid show 0
+  expected: 'Hardware ID +: 0x[0-9a-f]{16}'
+- command: cpuid show 0
+  expected: 'Model ID +: 0x0000000041[0-9a-f]fd03[0-9a-f]'
+- command: cpuid show
+  expected: 'Physical address +: [0-9]+ bits'
+- command: cpuid show invalid
+  expected: '.*CPU selection failed: -22'
+- command: cpuid show 1
+  expected: '.*CPU selection failed: -22'
+- command: cpuid show raw
+  expected: 'Raw registers: 26'
+- command: cpuid show raw 0
+  expected: 'MIDR_EL1 +0x[0-9a-f]{16}'
+- command: cpuid show raw invalid
+  expected: '.*CPU selection failed: -22'
+- command: cpuid show raw 1
+  expected: '.*CPU selection failed: -22'

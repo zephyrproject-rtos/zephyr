@@ -56,6 +56,11 @@ void z_arm64_el_highest_init(void)
 		write_cntfrq_el0(CNTFRQ_HZ);
 	}
 
+#ifdef CONFIG_ARCH_CPUID
+	/* EL1 reads may be trapped or return virtual IDs after the exception level drops. */
+	arm64_cpuid_early_capture();
+#endif
+
 	z_arm64_el_highest_plat_init();
 
 	barrier_isync_fence_full();

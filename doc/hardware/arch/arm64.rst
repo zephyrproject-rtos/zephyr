@@ -3,6 +3,11 @@
 ARM64 Developer Guide
 #####################
 
+Architectural CPU identification
+********************************
+
+Arm64 implements the :ref:`CPUID API <arch_cpuid_guide>` for Cortex-A and Cortex-R.
+
 Wait with timeout (WFxT)
 ************************
 

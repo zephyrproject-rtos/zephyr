@@ -72,9 +72,12 @@ MAKE_REG_HELPER(currentel);
 MAKE_REG_HELPER(csselr_el1);
 MAKE_REG_HELPER(daif)
 MAKE_REG_HELPER(hcr_el2);
+MAKE_REG_HELPER(midr_el1);
 MAKE_REG_HELPER(id_aa64pfr0_el1);
 MAKE_REG_HELPER(id_aa64pfr1_el1);
 MAKE_REG_HELPER(id_aa64mmfr0_el1);
+MAKE_REG_HELPER(id_aa64mmfr1_el1);
+MAKE_REG_HELPER(id_aa64mmfr2_el1);
 MAKE_REG_HELPER(id_aa64isar0_el1);
 MAKE_REG_HELPER(id_aa64isar1_el1);
 MAKE_REG_HELPER(id_aa64isar2_el1);
