@@ -381,6 +381,7 @@ int bt_enable(bt_ready_cb_t cb);
  * the Bluetooth subsystem is re-enabled later.
  *
  * Close and release HCI resources. Result is architecture dependent.
+ * Closing the HCI transport can block, in some cases for several seconds.
  *
  * If the HCI driver fails to close its transport, the error is returned with
  * Bluetooth left not ready, as the Host has torn down its state, connections

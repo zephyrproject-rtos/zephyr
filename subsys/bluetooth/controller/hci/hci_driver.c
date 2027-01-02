@@ -29,6 +29,10 @@
 
 #include "hal/debug.h"
 
+#if defined(CONFIG_SOC_FLASH_NRF_RADIO_SYNC_TICKER)
+#include <soc_flash_nrf.h>
+#endif /* CONFIG_SOC_FLASH_NRF_RADIO_SYNC_TICKER */
+
 #include "util/util.h"
 #include "util/memq.h"
 #include "util/dbuf.h"
@@ -1048,9 +1052,20 @@ static int hci_driver_close(const struct device *dev)
 {
 	int err;
 
+#if defined(CONFIG_SOC_FLASH_NRF_RADIO_SYNC_TICKER)
+	/* A flash operation in progress uses the LL ticker: let it finish
+	 * first, and keep new ones from using the ticker while it is stopped.
+	 */
+	nrf_flash_sync_driver_lock();
+#endif /* CONFIG_SOC_FLASH_NRF_RADIO_SYNC_TICKER */
+
 	/* Resetting the LL stops all roles */
 	err = ll_deinit();
 	LL_ASSERT_DBG(!err);
+
+#if defined(CONFIG_SOC_FLASH_NRF_RADIO_SYNC_TICKER)
+	nrf_flash_sync_driver_unlock();
+#endif /* CONFIG_SOC_FLASH_NRF_RADIO_SYNC_TICKER */
 
 #if defined(CONFIG_BT_CTLR_RX_PRIO_STACK_SIZE)
 	/* Abort prio RX thread */
