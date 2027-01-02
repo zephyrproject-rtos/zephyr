@@ -472,17 +472,30 @@ static inline bool intel_adsp_hda_is_buffer_interrupt_enabled(uint32_t base,
 	return (*DGCS(base, regblock_size, sid) & DGCS_BSCIE) == DGCS_BSCIE;
 }
 
+#ifdef CONFIG_SOC_SERIES_INTEL_ADSP_ACE
+/**
+ * @brief Update bits of the SVCFG register
+ *
+ * Several drivers and the application change different bits of SVCFG from
+ * any core. This serializes the read-modify-write cycles.
+ *
+ * @param clear Bits to clear
+ * @param set Bits to set
+ */
+void intel_adsp_svcfg_update(uint32_t clear, uint32_t set);
+#endif
+
 static inline void intel_adsp_force_dmi_l0_state(void)
 {
 #ifdef CONFIG_SOC_SERIES_INTEL_ADSP_ACE
-	ACE_DfPMCCH.svcfg |= ADSP_FORCE_DECOUPLED_HDMA_L1_EXIT_BIT;
+	intel_adsp_svcfg_update(0, ADSP_FORCE_DECOUPLED_HDMA_L1_EXIT_BIT);
 #endif
 }
 
 static inline void intel_adsp_allow_dmi_l1_state(void)
 {
 #ifdef CONFIG_SOC_SERIES_INTEL_ADSP_ACE
-	ACE_DfPMCCH.svcfg &= ~(ADSP_FORCE_DECOUPLED_HDMA_L1_EXIT_BIT);
+	intel_adsp_svcfg_update(ADSP_FORCE_DECOUPLED_HDMA_L1_EXIT_BIT, 0);
 #endif
 }
 
