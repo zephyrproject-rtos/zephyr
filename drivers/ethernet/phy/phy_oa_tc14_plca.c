@@ -96,7 +96,7 @@ int genphy_get_plca_cfg(const struct device *dev, struct phy_plca_cfg *plca_cfg)
 		return -ENODEV;
 	}
 
-	plca_cfg->version = ret & ~MDIO_OATC14_PLCA_IDM;
+	plca_cfg->version = val & MDIO_OATC14_PLCA_VER;
 
 	ret = phy_read_c45(dev, MDIO_MMD_VENDOR_SPECIFIC2, MDIO_OATC14_PLCA_CTRL0, &val);
 	if (ret) {
