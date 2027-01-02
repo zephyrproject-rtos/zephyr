@@ -7,6 +7,7 @@ config CLOCK_CONTROL_SILABS_SIWX91X
 	depends on DT_HAS_SILABS_SIWX91X_CMU_HP_ENABLED && \
 		DT_HAS_SILABS_SIWX91X_CMU_ULP_ENABLED && \
 		DT_HAS_SILABS_SIWX91X_CMU_AON_ENABLED
+	select PINCTRL
 	help
 	  Enable clock management on Silicon Labs SiWx91x chips. This driver
 	  includes support for HP (High Performance), ULP (Ultra Low Power), and
