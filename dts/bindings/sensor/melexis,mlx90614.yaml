@@ -1,0 +1,28 @@
+# Copyright (c) 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Melexis MLX90614 non-contact infrared thermometer (e.g. GY-906 breakout).
+
+  The device only supports SMBus clock rates of 10 kHz to 100 kHz, so the
+  parent bus must run at standard speed:
+
+    &i2c0 {
+        clock-frequency = <I2C_BITRATE_STANDARD>;
+
+        mlx90614@5a {
+            compatible = "melexis,mlx90614";
+            reg = <0x5a>;
+        };
+    };
+
+compatible: "melexis,mlx90614"
+
+include: [sensor-device.yaml, i2c-device.yaml]
+
+properties:
+  dual-zone:
+    type: boolean
+    description: |
+      Set for dual zone parts (MLX90614xBx), which measure a second object
+      temperature. It is exposed as SENSOR_CHAN_MLX90614_OBJECT_TEMP_2.
