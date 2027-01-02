@@ -138,6 +138,11 @@ static int rz_display_write(const struct device *dev, const uint16_t x, const ui
 			return -EIO;
 		}
 		k_sem_take(&data->frame_buf_sem, K_FOREVER);
+	} else if (l_pend_buf == buf) {
+		/* Full screen update of the buffer already on display: there is no
+		 * buffer change, but the new pixel data still has to reach memory.
+		 */
+		sys_cache_data_flush_range((void *)buf, data->frame_buffer_len);
 	}
 
 	return 0;
