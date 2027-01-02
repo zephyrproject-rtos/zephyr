@@ -24,3 +24,6 @@ tests:
   logging.backend.fs.automounted: {}
   logging.backend.fs.manualmounted:
     extra_args: EXTRA_DTC_OVERLAY_FILE="automount.overlay"
+  logging.backend.fs.large_files:
+    # littlefs stores small files in the directory, these need blocks of their own
+    extra_args: LOG_FILE_SIZE=8192

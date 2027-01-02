@@ -278,7 +278,10 @@ ssize_t fs_write(struct fs_file_t *zfp, const void *ptr, size_t size)
 	}
 
 	rc = zfp->mp->fs->write(zfp, ptr, size);
-	if (rc < 0) {
+	/* A full volume is not logged: when the log itself is written to it,
+	 * each message would cause the next one.
+	 */
+	if ((rc < 0) && (rc != -ENOSPC)) {
 		LOG_ERR("file write error (%d)", rc);
 	}
 

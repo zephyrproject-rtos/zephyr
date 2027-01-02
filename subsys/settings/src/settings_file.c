@@ -377,6 +377,7 @@ static int settings_file_save_priv(struct settings_store *cs, const char *name,
 	struct settings_file *cf = CONTAINER_OF(cs, struct settings_file, cf_store);
 	struct line_entry_ctx entry_ctx;
 	struct fs_file_t file;
+	off_t end;
 	int rc2;
 	int rc;
 
@@ -402,11 +403,19 @@ static int settings_file_save_priv(struct settings_store *cs, const char *name,
 	if (rc == 0) {
 		rc = fs_seek(&file, 0, FS_SEEK_END);
 		if (rc == 0) {
+			end = fs_tell(&file);
 			entry_ctx.stor_ctx = &file;
 			rc = settings_line_write(name, value, val_len, 0,
 						  (void *)&entry_ctx);
 			if (rc == 0) {
 				cf->cf_lines++;
+			} else if (end >= 0) {
+				/* A part of the line would hide the lines that
+				 * are added after it.
+				 */
+				(void)fs_truncate(&file, end);
+			} else {
+				/* position unknown, nothing to restore */
 			}
 		}
 
@@ -501,8 +510,9 @@ static int write_handler(void *ctx, off_t off, char const *buf, size_t len)
 	if (rc == 0) {
 		rc = fs_write(file, buf, len);
 
-		if (rc > 0) {
-			rc = 0;
+		if (rc >= 0) {
+			/* a short write means that the volume is full */
+			rc = ((size_t)rc == len) ? 0 : -ENOSPC;
 		}
 	}
 
