@@ -176,7 +176,7 @@
 
 	ocotp: ocotp@18000 {
 		compatible = "nxp,rt7xx-ocotp";
-		reg = <0x18000 0x7a0>;
+		reg = <0x18000 0x1000>;
 		status = "disabled";
 
 		nvmem-layout {
