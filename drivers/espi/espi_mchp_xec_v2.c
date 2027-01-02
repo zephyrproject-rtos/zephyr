@@ -786,7 +786,7 @@ static void setup_espi_io_config(const struct device *dev, uint16_t host_address
 	/* configure peripheral channel devices: BARs, Serial-IRQ, etc. */
 	xec_host_dev_init(dev);
 
-	pcregs->PCSTS = MCHP_ESPI_PC_STS_EN_CHG | MCHP_ESPI_PC_STS_BM_EN_CHG_POS;
+	pcregs->PCSTS = MCHP_ESPI_PC_STS_EN_CHG | MCHP_ESPI_PC_STS_BM_EN_CHG;
 	pcregs->PCIEN |= MCHP_ESPI_PC_IEN_EN_CHG;
 	capregs->PCRDY = 1;
 
@@ -1169,8 +1169,8 @@ const struct espi_ht_sig_handler espi_ht_vw_bank0_sh_tbl[] = {
 	{vw_oob_rst_handler},
 	{NULL},
 	{vw_host_rst_warn_handler}, /* MSVW02 b[0] */
-	{vw_nmiout_handler},
 	{vw_smiout_handler},
+	{vw_nmiout_handler},
 	{NULL},
 	{vw_sus_warn_handler}, /* MSVW03 b[0] */
 	{vw_sus_pwrdn_ack_handler},
