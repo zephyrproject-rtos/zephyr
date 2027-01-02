@@ -187,6 +187,51 @@ backend.
    backends/ipc_service_icmsg.rst
    backends/ipc_service_icbmsg.rst
 
+.. _ipc_service_static_vrings_mapping:
+
+Static vrings address translation
+*********************************
+
+The :dtcompatible:`zephyr,ipc-openamp-static-vrings` backend accepts a
+``memory-region`` phandle to an ordinary memory node with a ``reg`` property.
+This preserves the identity mapping used when both peers address shared memory
+identically. The region base must be aligned to
+:kconfig:option:`CONFIG_IPC_SERVICE_STATIC_VRINGS_MEM_ALIGNMENT`.
+
+When peers have different CPU addresses for the same memory, describe the shared
+address space on each root-level IPC node with ``ranges``. For example, on a
+host with one root address cell and shared memory at ``0x203f2000``:
+
+.. code-block:: devicetree
+
+   / {
+           ipc0: ipc@203f2000 {
+                   compatible = "zephyr,ipc-openamp-static-vrings";
+                   role = "host";
+                   memory-region = <&shared_memory>;
+                   #address-cells = <1>;
+                   #size-cells = <1>;
+                   ranges = <0x90000000 0x203f2000 0x2000>;
+                   mboxes = <&mbox 0>, <&mbox 1>;
+                   mbox-names = "tx", "rx";
+           };
+   };
+
+The child address is the address used in vring descriptors; the parent address
+is the start of the local CPU window. A peer that sees the same memory at
+``0x47ff2000`` would reference its own local region and use
+``ranges = <0x90000000 0x47ff2000 0x2000>`` (for one root address cell).
+Both peers then encode the byte 64 bytes after the status header's start as
+``0x90000040``. These are CPU mappings; ``dma-ranges`` describes DMA mappings.
+
+List windows in local address order, covering the whole region including the
+status header. A single window can have any length. For discontiguous
+descriptor addresses, each window represents one distinct, aligned libmetal
+page of the same power-of-two size; the final window may be shorter.
+The region must already be locally accessible with suitable memory attributes.
+:kconfig:option:`CONFIG_IPC_SERVICE_BACKEND_RPMSG_SHMEM_RESET` clears only the
+host's local status header before backend initialization, with either mapping.
+
 API Reference
 =============
 
