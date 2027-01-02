@@ -21,16 +21,19 @@ static ALWAYS_INLINE void z_barrier_sync_synchronize(void)
 	__sync_synchronize();
 }
 
+/* Order all memory accesses before the barrier against all those after it. */
 static ALWAYS_INLINE void z_barrier_dmem_fence_full(void)
 {
 	__asm__ volatile ("dmb sy" ::: "memory");
 }
 
+/* Wait for the completion of all memory accesses before the barrier. */
 static ALWAYS_INLINE void z_barrier_dsync_fence_full(void)
 {
 	__asm__ volatile ("dsb sy" ::: "memory");
 }
 
+/* Flush the pipeline: later instructions see all earlier context changes. */
 static ALWAYS_INLINE void z_barrier_isync_fence_full(void)
 {
 	__asm__ volatile ("isb" ::: "memory");

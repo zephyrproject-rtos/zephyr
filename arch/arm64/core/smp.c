@@ -75,7 +75,7 @@ BUILD_ASSERT(offsetof(struct boot_params, sp) == BOOT_PARAM_SP_OFFSET);
 BUILD_ASSERT(offsetof(struct boot_params, voting) == BOOT_PARAM_VOTING_OFFSET);
 
 volatile struct boot_params __aligned(L1_CACHE_BYTES) arm64_cpu_boot_params = {
-	.mpid = -1,
+	.mpid = INV_MPID,
 };
 
 const uint64_t cpu_node_list[] = {
@@ -252,7 +252,7 @@ static void send_ipi(unsigned int ipi, uint32_t cpu_bitmap)
 	 */
 	unsigned int num_cpus = arch_num_cpus();
 
-	for (int i = 0; i < num_cpus; i++) {
+	for (unsigned int i = 0U; i < num_cpus; i++) {
 		if ((cpu_bitmap & BIT(i)) == 0) {
 			continue;
 		}
@@ -264,9 +264,9 @@ static void send_ipi(unsigned int ipi, uint32_t cpu_bitmap)
 			continue;
 		}
 
-		aff0 = MPIDR_AFFLVL(target_mpidr, 0);
+		aff0 = (uint8_t)MPIDR_AFFLVL(target_mpidr, 0);
 #if !defined(CONFIG_ARM_CUSTOM_INTERRUPT_CONTROLLER)
-		gic_raise_sgi(ipi, target_mpidr, 1 << aff0);
+		gic_raise_sgi(ipi, target_mpidr, (uint16_t)BIT(aff0));
 #else
 		ARG_UNUSED(aff0);
 		/*
@@ -345,11 +345,11 @@ void arch_flush_fpu_ipi(unsigned int cpu)
 		return;
 	}
 
-	aff0 = MPIDR_AFFLVL(mpidr, 0);
+	aff0 = (uint8_t)MPIDR_AFFLVL(mpidr, 0);
 	/* Publish before the SGI, including when the target has IRQs masked. */
-	atomic_set(&fpu_flush_requests[cpu].pending, 1);
+	(void)atomic_set(&fpu_flush_requests[cpu].pending, 1);
 #if !defined(CONFIG_ARM_CUSTOM_INTERRUPT_CONTROLLER)
-	gic_raise_sgi(SGI_FPU_IPI, mpidr, 1 << aff0);
+	gic_raise_sgi(SGI_FPU_IPI, mpidr, (uint16_t)BIT(aff0));
 #else
 	ARG_UNUSED(aff0);
 	soc_flush_fpu_ipi(mpidr);
@@ -376,7 +376,7 @@ void arch_spin_relax(void)
 		 * We may not be in IRQ context here hence cannot use
 		 * arch_flush_local_fpu() directly.
 		 */
-		arch_float_disable(_current_cpu->arch.fpu_owner);
+		(void)arch_float_disable(_current_cpu->arch.fpu_owner);
 	}
 }
 #endif
@@ -559,8 +559,8 @@ void arch_coredump_freeze_other_cpus(void)
 			continue;
 		}
 
-		aff0 = MPIDR_AFFLVL(mpidr, 0);
-		gic_raise_sgi(SGI_COREDUMP_FREEZE_IPI, mpidr, 1 << aff0);
+		aff0 = (uint8_t)MPIDR_AFFLVL(mpidr, 0);
+		gic_raise_sgi(SGI_COREDUMP_FREEZE_IPI, mpidr, (uint16_t)BIT(aff0));
 	}
 
 	for (unsigned int i = 0; i < num_cpus; i++) {

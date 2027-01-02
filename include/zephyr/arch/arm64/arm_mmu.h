@@ -20,6 +20,7 @@
  * so that we can provide encodings upto 7 if needed in future.
  */
 #define MT_TYPE_MASK		0x7U
+/* Keep the replacement text identical to the one in CMSIS mmu_armv8a.h, which redefines it */
 #define MT_TYPE(attr)		(attr & MT_TYPE_MASK)
 #define MT_DEVICE_nGnRnE	0U
 #define MT_DEVICE_nGnRE		1U

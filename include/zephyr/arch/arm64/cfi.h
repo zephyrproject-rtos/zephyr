@@ -7,6 +7,7 @@
 #ifndef ZEPHYR_INCLUDE_ARCH_ARM64_CFI_H_
 #define ZEPHYR_INCLUDE_ARCH_ARM64_CFI_H_
 
+/* Mark the return address as undefined: unwinding stops at this frame */
 #define ARCH_CFI_UNDEFINED_RETURN_ADDRESS() __asm__ volatile(".cfi_undefined lr")
 
 #endif /* ZEPHYR_INCLUDE_ARCH_ARM64_CFI_H_ */
