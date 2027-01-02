@@ -872,11 +872,55 @@ static struct wg_peer *peer_lookup_by_iface(struct net_if *iface)
 	return NULL;
 }
 
-static struct wg_peer *peer_lookup_by_virtual_iface(struct net_if *iface)
+/* Is this message for the peer? An initiation does not tell which peer sent it
+ * until it is decrypted, only which interface it is for: its mac1 is keyed with
+ * the public key of that interface. The other messages carry the index that we
+ * gave to the handshake or to the session.
+ */
+static bool peer_match_message(struct wg_peer *peer, uint8_t type, struct net_pkt *pkt)
+{
+	NET_PKT_DATA_ACCESS_DEFINE(init_access, struct msg_handshake_init);
+	NET_PKT_DATA_ACCESS_DEFINE(resp_access, struct msg_handshake_response);
+	NET_PKT_DATA_ACCESS_DEFINE(cookie_access, struct msg_cookie_reply);
+	NET_PKT_DATA_ACCESS_DEFINE(data_access, struct msg_transport_data);
+	struct msg_handshake_init *init;
+	struct msg_handshake_response *resp;
+	struct msg_cookie_reply *cookie;
+	struct msg_transport_data *data;
+
+	switch (type) {
+	case MESSAGE_HANDSHAKE_INITIATION:
+		init = (struct msg_handshake_init *)net_pkt_get_data(pkt, &init_access);
+		return init != NULL &&
+		       wg_check_mac1(peer->ctx, (uint8_t *)init,
+				     sizeof(*init) - (2 * WG_COOKIE_LEN), init->mac1);
+	case MESSAGE_HANDSHAKE_RESPONSE:
+		resp = (struct msg_handshake_response *)net_pkt_get_data(pkt, &resp_access);
+		return resp != NULL &&
+		       peer == peer_lookup_by_handshake(peer->ctx, resp->receiver);
+	case MESSAGE_COOKIE_REPLY:
+		cookie = (struct msg_cookie_reply *)net_pkt_get_data(pkt, &cookie_access);
+		return cookie != NULL &&
+		       peer == peer_lookup_by_handshake(peer->ctx, cookie->receiver);
+	case MESSAGE_TRANSPORT_DATA:
+		data = (struct msg_transport_data *)net_pkt_get_data(pkt, &data_access);
+		return data != NULL &&
+		       peer == peer_lookup_by_receiver(peer->ctx, data->receiver);
+	default:
+		return false;
+	}
+}
+
+/* The peer, among those of the interfaces attached to iface, that the message
+ * is for. The first one if none matches, the message handlers then drop the
+ * message and account for it.
+ */
+static struct wg_peer *peer_lookup_by_message(struct net_if *iface, uint8_t type,
+					      struct net_pkt *pkt)
 {
 	struct virtual_interface_context *ctx, *tmp;
 	const struct virtual_interface_driver_api *api;
-	struct wg_peer *peer, *next;
+	struct wg_peer *peer, *next, *first = NULL;
 	sys_slist_t *interfaces;
 
 	interfaces = &iface->config.virtual_interfaces;
@@ -892,13 +936,21 @@ static struct wg_peer *peer_lookup_by_virtual_iface(struct net_if *iface)
 		}
 
 		SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&active_peers, peer, next, node) {
-			if (peer->ctx->iface == ctx->virtual_iface) {
+			if (peer->ctx->iface != ctx->virtual_iface) {
+				continue;
+			}
+
+			if (peer_match_message(peer, type, pkt)) {
 				return peer;
+			}
+
+			if (first == NULL) {
+				first = peer;
 			}
 		}
 	}
 
-	return NULL;
+	return first;
 }
 
 static enum net_verdict wg_ctrl_recv(struct net_if *iface, struct net_pkt *pkt)
@@ -991,7 +1043,7 @@ static enum net_verdict wg_ctrl_recv(struct net_if *iface, struct net_pkt *pkt)
 	}
 
 	/* At this point we don't know if this came from a valid peer */
-	peer = peer_lookup_by_virtual_iface(iface);
+	peer = peer_lookup_by_message(iface, hdr->type, pkt);
 	if (peer == NULL) {
 		NET_DBG("DROP: Peer not found for interface %d",
 			net_if_get_by_iface(iface));
@@ -1939,13 +1991,18 @@ drop:
 #include "wg_crypto.c"
 
 /* Lock must be held when calling these lookup functions */
+
+/* With an interface per peer, the interfaces of a server share its key pair:
+ * the peer may be on any of those that have the same public key as ctx.
+ */
 static struct wg_peer *peer_lookup_by_pubkey(struct wg_iface_context *ctx,
 					     const char *public_key)
 {
 	struct wg_peer *peer, *next;
 
 	SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&active_peers, peer, next, node) {
-		if ((ctx == NULL || peer->ctx == ctx) &&
+		if ((ctx == NULL || peer->ctx == ctx ||
+		     memcmp(peer->ctx->public_key, ctx->public_key, WG_PUBLIC_KEY_LEN) == 0) &&
 		    memcmp(peer->key.public_key, public_key, WG_PUBLIC_KEY_LEN) == 0) {
 			return peer;
 		}
