@@ -257,17 +257,20 @@ static void crypt_payload(const uint8_t key[AES_BLOCK_SIZE], uint32_t frame_coun
 	uint8_t encryption_block[AES_BLOCK_SIZE] = {0};
 	uint8_t key_stream[AES_BLOCK_SIZE];
 
-	zassert_true(payload_len <= sizeof(key_stream));
-
 	encryption_block[0] = 0x01;
 	encryption_block[5] = direction;
 	sys_put_le32(DEV_ADDR, &encryption_block[6]);
 	sys_put_le32(frame_counter, &encryption_block[10]);
-	encryption_block[15] = 0x01;
-	encrypt_aes_block(key, encryption_block, key_stream);
 
-	for (size_t i = 0; i < payload_len; i++) {
-		payload[i] ^= key_stream[i];
+	for (size_t offset = 0; offset < payload_len; offset += sizeof(key_stream)) {
+		size_t block_len = MIN(payload_len - offset, sizeof(key_stream));
+
+		encryption_block[15]++;
+		encrypt_aes_block(key, encryption_block, key_stream);
+
+		for (size_t i = 0; i < block_len; i++) {
+			payload[offset + i] ^= key_stream[i];
+		}
 	}
 }
 

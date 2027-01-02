@@ -22,6 +22,11 @@ tests:
     extra_configs:
       - CONFIG_LORAWAN_REGION_EU868=y
       - CONFIG_TEST_LORAWAN_NATIVE_REGION_EU868=y
+  subsys.lorawan.native.eu868.no_repeater:
+    extra_configs:
+      - CONFIG_LORAWAN_REGION_EU868=y
+      - CONFIG_TEST_LORAWAN_NATIVE_REGION_EU868=y
+      - CONFIG_LORAWAN_NATIVE_REPEATER_COMPATIBLE=n
   subsys.lorawan.native.eu868.duty_cycle:
     extra_configs:
       - CONFIG_LORAWAN_REGION_EU868=y
