@@ -72,21 +72,21 @@ static void sched_ipi_handler(const void *unused)
 
 	atomic_val_t pending_ipi = atomic_clear(&cpu_pending_ipi[_current_cpu->id]);
 
+#ifdef CONFIG_FPU_SHARING
+	/*
+	 * Must come first: z_sched_ipi() may wait for a lock whose holder is
+	 * itself waiting for this flush.
+	 */
+	if (pending_ipi & ATOMIC_MASK(IPI_FPU_FLUSH)) {
+		unsigned int key = arch_irq_lock();
+
+		arch_flush_local_fpu();
+		arch_irq_unlock(key);
+	}
+#endif /* CONFIG_FPU_SHARING */
 	if (pending_ipi & ATOMIC_MASK(IPI_SCHED)) {
 		z_sched_ipi();
 	}
-#ifdef CONFIG_FPU_SHARING
-	if (pending_ipi & ATOMIC_MASK(IPI_FPU_FLUSH)) {
-		/* disable IRQs */
-		csr_clear(sstatus, SSTATUS_SIE);
-		/* perform the flush */
-		arch_flush_local_fpu();
-		/*
-		 * No need to re-enable IRQs here as long as
-		 * this remains the last case.
-		 */
-	}
-#endif /* CONFIG_FPU_SHARING */
 }
 
 #ifdef CONFIG_FPU_SHARING
