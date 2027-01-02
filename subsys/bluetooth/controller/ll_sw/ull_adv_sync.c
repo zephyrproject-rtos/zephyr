@@ -2091,24 +2091,31 @@ uint8_t ull_adv_sync_add_to_acad(struct lll_adv_sync *lll_sync,
 	uint8_t *dptr;
 #if defined(CONFIG_BT_CTLR_ADV_SYNC_PDU_LINK)
 	uint8_t err;
+#endif /* CONFIG_BT_CTLR_ADV_SYNC_PDU_LINK */
 
+	delta = new_ad_len;
+	if (pdu_prev->adv_ext_ind.ext_hdr_len == 0U) {
+		/* Add one byte for the header flags */
+		delta++;
+	}
+
+	/* The ACAD is part of the extended header, and ext_hdr_len cannot hold
+	 * more than PDU_AC_EXT_HEADER_SIZE_MAX. Checked before pdu_prev is
+	 * copied, so that a failure leaves pdu as it is.
+	 */
+	if ((pdu_prev->adv_ext_ind.ext_hdr_len > PDU_AC_EXT_HEADER_SIZE_MAX - delta) ||
+	    (pdu_prev->len > PDU_AC_EXT_PAYLOAD_SIZE_MAX - delta)) {
+		return BT_HCI_ERR_PACKET_TOO_LONG;
+	}
+
+#if defined(CONFIG_BT_CTLR_ADV_SYNC_PDU_LINK)
 	err = ull_adv_sync_duplicate_chain(pdu_prev, pdu);
-	if (err) {
+	if (err != 0U) {
 		return err;
 	}
 #else
 	ull_adv_sync_copy_pdu(pdu_prev, pdu);
 #endif /* CONFIG_BT_CTLR_ADV_SYNC_PDU_LINK */
-
-	delta = new_ad_len;
-	if (pdu->adv_ext_ind.ext_hdr_len == 0U) {
-		/* Add one byte for the header flags */
-		delta++;
-	}
-
-	if (pdu->len > PDU_AC_EXT_PAYLOAD_SIZE_MAX - delta) {
-		return BT_HCI_ERR_PACKET_TOO_LONG;
-	}
 
 	dptr = pdu->payload + pdu->adv_ext_ind.ext_hdr_len + 1U;
 
@@ -2587,6 +2594,15 @@ static uint8_t sync_chm_update(uint8_t handle)
 	/* Try to add channel map update indication to ACAD */
 	err = ull_adv_sync_add_to_acad(lll_sync, pdu_prev, pdu, ad, sizeof(*chm_upd_ind) + 2U);
 	if (err) {
+		/* NOTE: if the latest PDU was not consumed by LLL,
+		 * ull_adv_sync_pdu_alloc() has reverted the double buffer to
+		 * the first PDU and returned the latest PDU as the new PDU.
+		 * Enqueue it back as it is.
+		 */
+		if (pdu_prev == pdu) {
+			lll_adv_sync_data_enqueue(lll_sync, ter_idx);
+		}
+
 		return err;
 	}
 
