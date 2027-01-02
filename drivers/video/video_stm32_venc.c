@@ -40,6 +40,8 @@ LOG_MODULE_REGISTER(stm32_venc, CONFIG_VIDEO_LOG_LEVEL);
 #define VENC_DEFAULT_LEVEL               H264ENC_LEVEL_4
 #define VENC_DEFAULT_QP                  25
 #define VENC_ESTIMATED_COMPRESSION_RATIO 10
+/* Minimum buf size accepted by the library (H264ENCSTRMENCODE_MIN_BUF) */
+#define VENC_MIN_OUT_BUF_SIZE            4096
 
 #define ALIGNMENT_INCR 8UL
 
@@ -128,8 +130,16 @@ struct stm32_venc_data {
 static H264EncPictureType to_h264pixfmt(uint32_t pixelformat)
 {
 	switch (pixelformat) {
+	case VIDEO_PIX_FMT_YUV420:
+		return H264ENC_YUV420_PLANAR;
 	case VIDEO_PIX_FMT_NV12:
 		return H264ENC_YUV420_SEMIPLANAR;
+	case VIDEO_PIX_FMT_NV21:
+		return H264ENC_YUV420_SEMIPLANAR_VU;
+	case VIDEO_PIX_FMT_YUYV:
+		return H264ENC_YUV422_INTERLEAVED_YUYV;
+	case VIDEO_PIX_FMT_UYVY:
+		return H264ENC_YUV422_INTERLEAVED_UYVY;
 	case VIDEO_PIX_FMT_RGB565:
 		return H264ENC_RGB565;
 	default:
@@ -480,27 +490,56 @@ static int stm32_venc_enable_clock(const struct device *dev)
 	return 0;
 }
 
+#define VENC_FORMAT_CAP(pixfmt)                \
+	{                                      \
+		.pixelformat = pixfmt,         \
+		.width_min = 144,              \
+		.width_max = 1920,             \
+		.height_min = 96,              \
+		.height_max = 1088,            \
+		.width_step = 16,              \
+		.height_step = 16,             \
+	}
+
+static const struct video_format_cap in_fmts[] = {
+	VENC_FORMAT_CAP(VIDEO_PIX_FMT_YUV420),
+	VENC_FORMAT_CAP(VIDEO_PIX_FMT_NV12),
+	VENC_FORMAT_CAP(VIDEO_PIX_FMT_NV21),
+	VENC_FORMAT_CAP(VIDEO_PIX_FMT_YUYV),
+	VENC_FORMAT_CAP(VIDEO_PIX_FMT_UYVY),
+	VENC_FORMAT_CAP(VIDEO_PIX_FMT_RGB565),
+	{0},
+};
+
+static const struct video_format_cap out_fmts[] = {
+	VENC_FORMAT_CAP(VIDEO_PIX_FMT_H264),
+	{0},
+};
+
 static int stm32_venc_set_fmt(const struct device *dev, struct video_format *fmt)
 {
 	struct stm32_venc_data *data = dev->data;
+	size_t idx;
+	int ret;
+
+	ret = video_format_caps_index(fmt->type == VIDEO_BUF_TYPE_INPUT
+				      ? in_fmts : out_fmts, fmt, &idx);
+	if (ret < 0) {
+		LOG_ERR("Unsupported pixel format or resolution");
+		return ret;
+	}
 
 	if (fmt->type == VIDEO_BUF_TYPE_INPUT) {
-		if ((fmt->pixelformat != VIDEO_PIX_FMT_NV12) &&
-		    (fmt->pixelformat != VIDEO_PIX_FMT_RGB565)) {
-			LOG_ERR("invalid input pixel format");
-			return -EINVAL;
+		ret = video_estimate_fmt_size(fmt);
+		if (ret < 0) {
+			return ret;
 		}
 
-		fmt->pitch = fmt->width * video_bits_per_pixel(fmt->pixelformat) / BITS_PER_BYTE;
 		data->in_fmt = *fmt;
 	} else {
-		if (fmt->pixelformat != VIDEO_PIX_FMT_H264) {
-			LOG_ERR("invalid output pixel format");
-			return -EINVAL;
-		}
+		uint32_t estimate = fmt->width * fmt->height / VENC_ESTIMATED_COMPRESSION_RATIO;
 
-		fmt->size = ROUND_UP(fmt->width * fmt->height / VENC_ESTIMATED_COMPRESSION_RATIO,
-				     ALIGNMENT_INCR);
+		fmt->size = ROUND_UP(MAX(estimate, VENC_MIN_OUT_BUF_SIZE), ALIGNMENT_INCR);
 
 		data->out_fmt = *fmt;
 	}
@@ -708,7 +747,15 @@ static int encode_frame(struct stm32_venc_data *data)
 
 	/* set input buffers to structures */
 	enc_in.busLuma = (ptr_t)input->buffer;
-	enc_in.busChromaU = (ptr_t)enc_in.busLuma + data->in_fmt.width * data->in_fmt.height;
+	if (data->in_fmt.pixelformat == VIDEO_PIX_FMT_YUV420 ||
+	    data->in_fmt.pixelformat == VIDEO_PIX_FMT_NV12 ||
+	    data->in_fmt.pixelformat == VIDEO_PIX_FMT_NV21) {
+		enc_in.busChromaU = enc_in.busLuma + data->in_fmt.width * data->in_fmt.height;
+	}
+	if (data->in_fmt.pixelformat == VIDEO_PIX_FMT_YUV420) {
+		enc_in.busChromaV = enc_in.busChromaU +
+				    (data->in_fmt.width / 2) * (data->in_fmt.height / 2);
+	}
 
 	enc_in.pOutBuf = (uint32_t *)output->buffer;
 	enc_in.busOutBuf = (uint32_t)enc_in.pOutBuf;
@@ -874,28 +921,6 @@ ISR_DIRECT_DECLARE(stm32_venc_isr)
 	return 0;
 }
 
-#define VENC_FORMAT_CAP(pixfmt)                \
-	{                                      \
-		.pixelformat = pixfmt,         \
-		.width_min = 48,               \
-		.width_max = 1920,             \
-		.height_min = 48,              \
-		.height_max = 1088,            \
-		.width_step = 16,              \
-		.height_step = 16,             \
-	}
-
-static const struct video_format_cap in_fmts[] = {
-	VENC_FORMAT_CAP(VIDEO_PIX_FMT_NV12),
-	VENC_FORMAT_CAP(VIDEO_PIX_FMT_RGB565),
-	{0},
-};
-
-static const struct video_format_cap out_fmts[] = {
-	VENC_FORMAT_CAP(VIDEO_PIX_FMT_H264),
-	{0},
-};
-
 static int stm32_venc_get_caps(const struct device *dev, struct video_caps *caps)
 {
 	if (caps->type == VIDEO_BUF_TYPE_INPUT) {
@@ -978,7 +1003,11 @@ static int stm32_venc_init(const struct device *dev)
 	data->in_fmt.width = VENC_DEFAULT_WIDTH;
 	data->in_fmt.height = VENC_DEFAULT_HEIGHT;
 	data->in_fmt.pixelformat = VENC_DEFAULT_IN_FMT;
-	data->in_fmt.pitch = data->in_fmt.width;
+	err = video_estimate_fmt_size(&data->in_fmt);
+	if (err < 0) {
+		LOG_ERR("input default format pitch/size estimation failed.");
+		return err;
+	}
 
 	/* default output */
 	data->out_fmt.width = VENC_DEFAULT_WIDTH;
