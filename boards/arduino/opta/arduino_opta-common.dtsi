@@ -98,6 +98,11 @@
 	status = "okay";
 };
 
+&clk_hsi48 {
+	/* HSI48 is the RNG kernel clock, also required for USB on the M7 */
+	status = "okay";
+};
+
 &rng {
 	status = "okay";
 };
