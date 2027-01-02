@@ -15,6 +15,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include <zephyr/kernel.h>
+#include <zephyr/sys/atomic.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -144,6 +145,15 @@ struct virtq_receive_callback_entry {
 	 * argument passed to the callback function
 	 */
 	void *opaque;
+	/**
+	 * used length in bytes captured when the device returns this chain
+	 */
+	uint32_t used_len;
+	/**
+	 * next completed chain head while processing a used ring batch,
+	 * UINT16_MAX terminates the list
+	 */
+	uint16_t completed_next;
 };
 
 /**
@@ -202,6 +212,14 @@ struct virtq {
 	uint16_t free_desc_n;
 
 	/**
+	 * bitmap tracking submitted-but-unreturned chain heads, one bit per
+	 * descriptor. Set when a chain is published to the available ring and
+	 * cleared when it is returned, so used ring entries that do not name a
+	 * chain currently awaiting completion can be rejected
+	 */
+	atomic_t *in_flight;
+
+	/**
 	 * array with callbacks invoked after receiving buffers back from the device
 	 */
 	struct virtq_receive_callback_entry *recv_cbs;
@@ -245,7 +263,8 @@ struct virtq {
 		     "virtqueue size must be 0 or a power of two not greater than 32768");         \
 	static uint8_t __aligned(16) name##_ring[VIRTQ_RING_AREA_SIZE(_max_num)];                  \
 	static struct virtq_receive_callback_entry name##_recv_cbs[MAX(_max_num, 1)];              \
-	static stack_data_t name##_free_desc[MAX(_max_num, 1)]
+	static stack_data_t name##_free_desc[MAX(_max_num, 1)];                                    \
+	static ATOMIC_DEFINE(name##_in_flight, MAX(_max_num, 1))
 
 /**
  * @brief initializer of a virtqueue
@@ -260,6 +279,7 @@ struct virtq {
 		.max_num = (_max_num),                                                             \
 		.desc = (struct virtq_desc *)name##_ring,                                          \
 		.free_desc_buf = name##_free_desc,                                                 \
+		.in_flight = name##_in_flight,                                                     \
 		.recv_cbs = name##_recv_cbs,                                                       \
 	}
 

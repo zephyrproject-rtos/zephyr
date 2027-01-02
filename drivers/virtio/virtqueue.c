@@ -7,6 +7,7 @@
 #include <zephyr/drivers/virtio/virtqueue.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
+#include <zephyr/sys/atomic.h>
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/sys/barrier.h>
 #include <zephyr/sys/util.h>
@@ -60,6 +61,7 @@ int virtq_create(struct virtq *v, size_t max_size)
 		.used = (struct virtq_used *)(ring_area + VIRTQ_USED_RING_OFFSET(size)),
 		.free_desc_buf = v->free_desc_buf,
 		.free_desc_n = size,
+		.in_flight = v->in_flight,
 		.recv_cbs = v->recv_cbs,
 	};
 
@@ -71,6 +73,7 @@ int virtq_create(struct virtq *v, size_t max_size)
 	 */
 	memset(ring_area, 0, VIRTQ_RING_AREA_SIZE(size));
 	memset(v->recv_cbs, 0, size * sizeof(*v->recv_cbs));
+	memset(v->in_flight, 0, ATOMIC_BITMAP_SIZE(size) * sizeof(*v->in_flight));
 
 	k_stack_init(&v->free_desc_stack, v->free_desc_buf, size);
 	for (uint16_t i = 0; i < size; i++) {
@@ -161,6 +164,8 @@ int virtq_add_buffer_chain(
 
 	k_spinlock_key_t key = k_spin_lock(&v->lock);
 
+	v->recv_cbs[head].completed_next = UINT16_MAX;
+	atomic_set_bit(v->in_flight, head);
 	virtq_add_available(v, head);
 	k_spin_unlock(&v->lock, key);
 
@@ -185,7 +190,13 @@ int virtq_get_free_desc(struct virtq *v, uint16_t *desc_idx, k_timeout_t timeout
 
 void virtq_add_free_desc(struct virtq *v, uint16_t desc_idx)
 {
-	k_stack_push(&v->free_desc_stack, desc_idx);
+	int ret = k_stack_push(&v->free_desc_stack, desc_idx);
+
+	if (ret != 0) {
+		LOG_ERR("free descriptor stack full, dropping descriptor %u", desc_idx);
+		return;
+	}
+
 	K_SPINLOCK(&v->lock) {
 		v->free_desc_n++;
 	}
