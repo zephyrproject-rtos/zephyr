@@ -244,29 +244,32 @@ struct bt_le_ext_adv *bt_hci_adv_lookup_handle(uint8_t handle)
 #endif /* CONFIG_BT_BROADCASTER */
 #endif /* defined(CONFIG_BT_EXT_ADV) */
 
-void bt_le_ext_adv_foreach(void (*func)(struct bt_le_ext_adv *adv, void *data),
-			   void *data)
+void bt_adv_foreach(bool (*func)(struct bt_le_ext_adv *adv, void *data), void *data)
 {
 #if defined(CONFIG_BT_EXT_ADV)
 	for (size_t i = 0; i < ARRAY_SIZE(adv_pool); i++) {
 		if (atomic_test_bit(adv_pool[i].flags, BT_ADV_CREATED)) {
-			func(&adv_pool[i], data);
+			if (!func(&adv_pool[i], data)) {
+				return;
+			}
 		}
 	}
 #else
-	func(&bt_dev.adv, data);
+	(void)func(&bt_dev.adv, data);
 #endif /* defined(CONFIG_BT_EXT_ADV) */
 }
 
-static void clear_ext_adv_instance(struct bt_le_ext_adv *adv, void *data)
+static bool clear_ext_adv_instance(struct bt_le_ext_adv *adv, void *data)
 {
 	bt_le_lim_adv_cancel_timeout(adv);
 	memset(adv, 0, sizeof(*adv));
+
+	return true;
 }
 
 void bt_adv_reset_adv_pool(void)
 {
-	bt_le_ext_adv_foreach(clear_ext_adv_instance, NULL);
+	bt_adv_foreach(clear_ext_adv_instance, NULL);
 	(void)memset(&bt_dev.adv, 0, sizeof(bt_dev.adv));
 }
 
@@ -977,20 +980,24 @@ static bool adv_is_high_duty_dir(const struct bt_le_ext_adv *adv)
 	       (adv->options & BT_LE_ADV_OPT_DIR_MODE_LOW_DUTY) == 0U;
 }
 
-static void high_duty_dir_enabled(struct bt_le_ext_adv *adv, void *data)
+static bool high_duty_dir_enabled(struct bt_le_ext_adv *adv, void *data)
 {
 	struct bt_le_ext_adv **found = data;
 
 	if (atomic_test_bit(adv->flags, BT_ADV_ENABLED) && adv_is_high_duty_dir(adv)) {
 		*found = adv;
+
+		return false;
 	}
+
+	return true;
 }
 
 static struct bt_le_ext_adv *adv_high_duty_dir_lookup(void)
 {
 	struct bt_le_ext_adv *adv = NULL;
 
-	bt_le_ext_adv_foreach(high_duty_dir_enabled, &adv);
+	bt_adv_foreach(high_duty_dir_enabled, &adv);
 
 	return adv;
 }
