@@ -772,6 +772,17 @@ CM33-NS image boots the CM55 on reset):
    west flash -d build_multicore_55
    west flash -d build_multicore_33
 
+Memory Map
+**********
+
+The memory layout, the protection setup with and without TF-M, and the steps to relocate memory
+regions are described in :ref:`kit_pse84_eval_memory_map`.
+
+.. toctree::
+   :hidden:
+
+   memory_map
+
 References
 **********
 
