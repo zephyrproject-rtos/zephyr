@@ -317,7 +317,7 @@ static inline uint32_t spi_pl022_calc_prescale(const uint32_t pclk, const uint32
 
 	/* prescale only can take even number */
 	for (prescale = CPSDVR_MIN; prescale < CPSDVR_MAX; prescale += 2) {
-		if (pclk < (prescale + 2) * CPSDVR_MAX * baud) {
+		if ((uint64_t)pclk <= (uint64_t)prescale * (SCR_MAX + 1) * baud) {
 			break;
 		}
 	}
@@ -331,7 +331,7 @@ static inline uint32_t spi_pl022_calc_postdiv(const uint32_t pclk,
 	uint32_t postdiv;
 
 	for (postdiv = SCR_MAX + 1; postdiv > SCR_MIN + 1; --postdiv) {
-		if (pclk / (prescale * (postdiv - 1)) > baud) {
+		if ((uint64_t)pclk > (uint64_t)prescale * (postdiv - 1) * baud) {
 			break;
 		}
 	}
