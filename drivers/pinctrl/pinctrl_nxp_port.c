@@ -15,10 +15,28 @@
 
 LOG_MODULE_REGISTER(pinctrl_nxp_port, CONFIG_PINCTRL_LOG_LEVEL);
 
+<<<<<<< HEAD
 #define PORT_ADDR_OR_NULL(label) \
 	COND_CODE_1(DT_NODE_HAS_STATUS(DT_NODELABEL(label), okay), \
 	((PORT_Type *)DT_REG_ADDR(DT_NODELABEL(label))), \
 	(NULL))
+=======
+/* Port register addresses. */
+static PORT_Type *const ports[] = {
+	(PORT_Type *)DT_REG_ADDR(DT_NODELABEL(porta)),
+	(PORT_Type *)DT_REG_ADDR(DT_NODELABEL(portb)),
+	(PORT_Type *)DT_REG_ADDR(DT_NODELABEL(portc)),
+#if DT_NUM_INST_STATUS_OKAY(DT_DRV_COMPAT) > 3
+	(PORT_Type *)DT_REG_ADDR(DT_NODELABEL(portd)),
+#endif
+#if DT_NUM_INST_STATUS_OKAY(DT_DRV_COMPAT) > 4
+	(PORT_Type *)DT_REG_ADDR(DT_NODELABEL(porte)),
+#endif
+#if DT_NUM_INST_STATUS_OKAY(DT_DRV_COMPAT) > 5
+	(PORT_Type *)DT_REG_ADDR(DT_NODELABEL(portf)),
+#endif
+};
+>>>>>>> 2e9bba9fbe7 (drivers: pinctrl: nxp_port: Make ports const and propagate error)
 
 #define PIN(mux) (((mux) & 0xFC00000) >> 22)
 #define PORT(mux) (((mux) & 0xF0000000) >> 28)
@@ -115,6 +133,10 @@ static int pinctrl_mcux_init(const struct device *dev)
 	 */
 	err = pinctrl_mcux_clock_on(dev);
 	if (err) {
+<<<<<<< HEAD
+=======
+		LOG_ERR("failed to enable clock (err %d)", err);
+>>>>>>> 2e9bba9fbe7 (drivers: pinctrl: nxp_port: Make ports const and propagate error)
 		return err;
 	}
 
