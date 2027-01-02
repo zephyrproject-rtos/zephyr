@@ -14,6 +14,8 @@
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(uart_pipe);
 
+#include <errno.h>
+
 #include <zephyr/kernel.h>
 
 #include <zephyr/drivers/uart.h>
@@ -28,6 +30,7 @@ static uint8_t *recv_buf;
 static size_t recv_buf_len;
 static uart_pipe_recv_cb app_cb;
 static size_t recv_off;
+static bool paused;
 
 static void uart_pipe_rx(const struct device *dev)
 {
@@ -58,6 +61,15 @@ static void uart_pipe_isr(const struct device *dev, void *user_data)
 {
 	ARG_UNUSED(user_data);
 
+	/* Paused with reception enabled but without a callback of its own
+	 * (see uart_pipe_pause()): leave the data in the UART for whoever
+	 * uses it, and stop the interrupt from firing again.
+	 */
+	if (paused) {
+		uart_irq_rx_disable(dev);
+		return;
+	}
+
 	uart_irq_update(dev);
 
 	if (uart_irq_rx_ready(dev)) {
@@ -67,6 +79,10 @@ static void uart_pipe_isr(const struct device *dev, void *user_data)
 
 int uart_pipe_send(const uint8_t *data, int len)
 {
+	if (paused) {
+		return -EBUSY;
+	}
+
 	LOG_HEXDUMP_DBG(data, len, "TX");
 
 	while (len--)  {
@@ -102,4 +118,33 @@ void uart_pipe_register(uint8_t *buf, size_t len, uart_pipe_recv_cb cb)
 	if (device_is_ready(uart_pipe_dev)) {
 		uart_pipe_setup(uart_pipe_dev);
 	}
+}
+
+int uart_pipe_pause(void)
+{
+	if (!device_is_ready(uart_pipe_dev)) {
+		return -ENODEV;
+	}
+
+	paused = true;
+	uart_irq_rx_disable(uart_pipe_dev);
+	uart_irq_tx_disable(uart_pipe_dev);
+
+	return 0;
+}
+
+int uart_pipe_resume(void)
+{
+	if (!device_is_ready(uart_pipe_dev)) {
+		return -ENODEV;
+	}
+
+	if (app_cb == NULL) {
+		return -EINVAL;
+	}
+
+	uart_pipe_setup(uart_pipe_dev);
+	paused = false;
+
+	return 0;
 }
