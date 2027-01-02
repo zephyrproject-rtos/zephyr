@@ -400,6 +400,14 @@ static void dump_threads_metadata(void)
 }
 #endif /* CONFIG_DEBUG_COREDUMP_THREADS_METADATA */
 
+__weak void coredump_pre_dump_hook(unsigned int reason, const struct arch_esf *esf,
+				   struct k_thread *thread)
+{
+	ARG_UNUSED(reason);
+	ARG_UNUSED(esf);
+	ARG_UNUSED(thread);
+}
+
 void coredump(unsigned int reason, const struct arch_esf *esf,
 	      struct k_thread *thread)
 {
@@ -435,6 +443,8 @@ void coredump(unsigned int reason, const struct arch_esf *esf,
 	 */
 	arch_coredump_freeze_other_cpus();
 #endif
+
+	coredump_pre_dump_hook(reason, esf, thread);
 
 	dump_header(reason);
 
