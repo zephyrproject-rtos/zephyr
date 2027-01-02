@@ -8,6 +8,7 @@
 #include <zephyr/drivers/bluetooth.h>
 #include <zephyr/kernel.h>
 #include <zephyr/sys/byteorder.h>
+#include <zephyr/sys/minmax.h>
 
 #include <sl_btctrl_linklayer.h>
 #include <sl_hci_common_transport.h>
@@ -140,19 +141,27 @@ static bool efr_hci_is_evt_discardable(const struct bt_hci_evt_hdr *hdr, const u
 	}
 }
 
-static struct net_buf *efr_hci_recv_evt(const uint8_t *data, const uint16_t len)
+static struct net_buf *efr_hci_recv_evt(const uint8_t *data, uint16_t len)
 {
 	struct net_buf *buf;
 	bool discardable;
 	size_t buf_tailroom;
 	const struct bt_hci_evt_hdr *hdr = (void *)data;
 	const uint8_t *params = &data[sizeof(*hdr)];
-	const int16_t params_len = len - sizeof(*hdr);
+	int16_t params_len;
 
 	if (len < sizeof(*hdr)) {
 		LOG_ERR("Event header is missing");
 		return NULL;
 	}
+
+	/* When the Controller has no memory left for the data of LE Set Extended Advertising Data,
+	 * it passes the Command Complete event followed by the end of that data. Drop the octets
+	 * after the event: an application that forwards the buffer to a Host over UART would send
+	 * them too, and the Host would read them where it expects the next HCI packet.
+	 */
+	len = min(len, sizeof(*hdr) + hdr->len);
+	params_len = len - sizeof(*hdr);
 
 	discardable = efr_hci_is_evt_discardable(hdr, params, params_len);
 	buf = bt_buf_get_evt(hdr->evt, discardable, discardable ? K_NO_WAIT : K_FOREVER);
