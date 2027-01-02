@@ -1,0 +1,31 @@
+# SPDX-FileCopyrightText: Copyright Michael Hope <michaelh@juju.nz>
+# SPDX-License-Identifier: Apache-2.0
+
+common:
+  timeout: 5
+  platform_allow:
+    - bluepillplus_ch32v203
+  integration_platforms:
+    - bluepillplus_ch32v203
+
+tests:
+  drivers.clock.wch_clock_configuration.ch32v20x_30x_core.hsi_8:
+    extra_dtc_overlay_files:
+      - boards/clear_clocks.overlay
+      - boards/hsi_8.overlay
+  drivers.clock.wch_clock_configuration.ch32v20x_30x_core.hse_8:
+    extra_dtc_overlay_files:
+      - boards/clear_clocks.overlay
+      - boards/hse_8.overlay
+  drivers.clock.wch_clock_configuration.ch32v20x_30x_core.pll_hse_144_hb1:
+    extra_dtc_overlay_files:
+      - boards/clear_clocks.overlay
+      - boards/pll_hse_144_hb1.overlay
+  drivers.clock.wch_clock_configuration.ch32v20x_30x_core.pll_hse_144_hb2_pb1_2_pb2_4:
+    extra_dtc_overlay_files:
+      - boards/clear_clocks.overlay
+      - boards/pll_hse_144_hb2_pb1_2_pb2_4.overlay
+  drivers.clock.wch_clock_configuration.ch32v20x_30x_core.pll_hsi_72_hb2_pb1_4_pb2_16:
+    extra_dtc_overlay_files:
+      - boards/clear_clocks.overlay
+      - boards/pll_hsi_72_hb2_pb1_4_pb2_16.overlay
