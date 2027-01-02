@@ -98,14 +98,16 @@ if(CONFIG_CYW20829B1_BT_FW_TX10)
   set(blob_hcd_file ${hal_blobs_dir}/COMPONENT_CYW20829B1/COMPONENT_BTFW-TX10/bt_firmware.hcd)
 endif()
 
-# CYW55513 Discrete Module
-if(CONFIG_CYW55513IUBG_SM)
-  set(blob_hcd_file  ${hal_blobs_dir}/COMPONENT_CYW55513/COMPONENT_BTFW/bt_firmware.hcd)
+# CYW55513 Discrete / SOM / EVK Modules
+if(CONFIG_CYW55513IUBG_SM
+   OR CONFIG_CYW55513_MOD_PSE84_SOM
+   OR CONFIG_CYW955513SDM2WLIPA_SM)
+  set(blob_hcd_file ${hal_blobs_dir}/COMPONENT_CYW55513/COMPONENT_BTFW/bt_firmware.hcd)
 endif()
 
 # CYW55513 Murata 2FY Module
-if(CONFIG_CYW55513_MURATA_2FY)
-  set(blob_hcd_file  ${hal_blobs_dir}/COMPONENT_CYW55513/COMPONENT_BTFW_MURATA-2FY/bt_firmware.hcd)
+if(CONFIG_CYW55513_MURATA_2FY OR CONFIG_CYW55513_MURATA_2FY_SM)
+  set(blob_hcd_file ${hal_blobs_dir}/COMPONENT_CYW55513/COMPONENT_BTFW_MURATA-2FY/bt_firmware.hcd)
 endif()
 
 # use user provided FIRMWARE HCD file (path must be defined in CONFIG_AIROC_CUSTOM_FIRMWARE_HCD_BLOB)
