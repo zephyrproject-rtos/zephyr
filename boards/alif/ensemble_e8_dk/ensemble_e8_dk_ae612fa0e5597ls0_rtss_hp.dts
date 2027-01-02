@@ -28,3 +28,11 @@
 	pinctrl-names = "default";
 	status = "okay";
 };
+
+&refclk_cntbase1 {
+	status = "okay";
+};
+
+&s32k_cntbase1 {
+	status = "okay";
+};

@@ -128,3 +128,17 @@
 		};
 	};
 };
+
+/*
+ * CNTControlBase is secure. Firmware enables the counter before this
+ * image starts, and a non-secure access aborts. Keep CNTCTLBase only.
+ */
+&refclk_tmr {
+	reg = <0x1a220000 0x1000>;
+	reg-names = "ctl";
+};
+
+&s32kclk_tmr {
+	reg = <0x1a420000 0x1000>;
+	reg-names = "ctl";
+};

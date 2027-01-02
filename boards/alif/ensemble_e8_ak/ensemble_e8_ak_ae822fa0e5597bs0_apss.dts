@@ -29,3 +29,7 @@
 	pinctrl-names = "default";
 	status = "okay";
 };
+
+&refclk_cntbase2 {
+	status = "okay";
+};

@@ -199,3 +199,34 @@
 	interrupt-parent = <&gic>;
 	interrupts = <GIC_SPI 27 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
 };
+
+/* REFCLK_TMR frames 0-3, then S32KCLK_TMR frames 0-1. */
+&refclk_cntbase0 {
+	interrupt-parent = <&gic>;
+	interrupts = <GIC_SPI 2 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+};
+
+&refclk_cntbase1 {
+	interrupt-parent = <&gic>;
+	interrupts = <GIC_SPI 33 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+};
+
+&refclk_cntbase2 {
+	interrupt-parent = <&gic>;
+	interrupts = <GIC_SPI 34 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+};
+
+&refclk_cntbase3 {
+	interrupt-parent = <&gic>;
+	interrupts = <GIC_SPI 35 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+};
+
+&s32k_cntbase0 {
+	interrupt-parent = <&gic>;
+	interrupts = <GIC_SPI 3 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+};
+
+&s32k_cntbase1 {
+	interrupt-parent = <&gic>;
+	interrupts = <GIC_SPI 36 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+};
