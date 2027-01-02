@@ -257,6 +257,18 @@ int codec_tx(const uint8_t *data, uint32_t len)
 	}
 
 	err = k_mem_slab_alloc(&tx_mem_slab, &mem_block, K_NO_WAIT);
+	if (err == -ENOMEM) {
+		/* An errored stream may still hold all TX blocks. */
+		int ret = i2s_trigger(i2s_codec_tx, I2S_DIR_TX, I2S_TRIGGER_PREPARE);
+
+		if (ret == 0) {
+			err = k_mem_slab_alloc(&tx_mem_slab, &mem_block, K_NO_WAIT);
+		} else if (ret != -EIO) {
+			err = ret;
+		} else {
+			/* Leave err code `-ENOMEM` */
+		}
+	}
 	if (err < 0) {
 		printk("Failed to allocate TX block: %d\n", err);
 		return err;
@@ -273,6 +285,12 @@ int codec_tx(const uint8_t *data, uint32_t len)
 	}
 
 	err = i2s_write(i2s_codec_tx, mem_block, BLOCK_SIZE);
+	if (err == -EIO) {
+		err = i2s_trigger(i2s_codec_tx, I2S_DIR_TX, I2S_TRIGGER_PREPARE);
+		if (err == 0) {
+			err = i2s_write(i2s_codec_tx, mem_block, BLOCK_SIZE);
+		}
+	}
 	if (err < 0) {
 		k_mem_slab_free(&tx_mem_slab, mem_block);
 		printk("Failed to write block: %d\n", err);
