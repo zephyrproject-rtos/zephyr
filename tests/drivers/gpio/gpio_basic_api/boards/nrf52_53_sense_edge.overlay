@@ -4,6 +4,10 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+&gpio0 {
+	sense-edge-mask = <0xc0>;
+};
+
 &gpio1 {
 	sense-edge-mask = <0x6>;
 };

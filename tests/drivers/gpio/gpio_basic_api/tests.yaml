@@ -30,8 +30,7 @@ tests:
       - nrf5340dk/nrf5340/cpunet
     integration_platforms:
       - nrf52840dk/nrf52840
-    extra_args: "DTC_OVERLAY_FILE=boards/nrf52840dk_nrf52840.overlay;\
-                 boards/nrf52840dk_nrf52840_sense_edge.overlay"
+    extra_args: "EXTRA_DTC_OVERLAY_FILE=boards/nrf52_53_sense_edge.overlay"
 
   drivers.gpio.nrf_sense_edge.bsim:
     platform_allow:
@@ -42,7 +41,7 @@ tests:
     integration_platforms:
       - nrf52_bsim
     extra_args: "DTC_OVERLAY_FILE=boards/nrf52840dk_nrf52840.overlay;\
-                 boards/nrf52840dk_nrf52840_sense_edge.overlay"
+                 boards/nrf52_53_sense_edge.overlay"
     harness_config: {} # The GPIO loopback is set programmatically at runtime in the test
 
   drivers.gpio.nrf_sense_edge.nrf54l:
