@@ -170,6 +170,24 @@
 	pinctrl-0 = <&pinmux_lpspi1>;
 	pinctrl-names = "default";
 	status = "okay";
+
+	mx25r6435fm2il0: flash@0 {
+		compatible = "jedec,spi-nor";
+		reg = <0>;
+		jedec-id = [c2 28 17];
+		wp-gpios = <&gpioc 0 GPIO_ACTIVE_LOW>;
+		size = <DT_SIZE_M(64)>;
+		has-dpd;
+		dpd-wakeup-sequence = <30000 20 35000>;
+		t-enter-dpd = <10000>;
+		/* 8 MHz for low power mode */
+		spi-max-frequency = <DT_FREQ_M(8)>;
+		spi-cs-setup-delay-ns = <5>;
+		spi-cs-hold-delay-ns = <5>;
+		spi-interframe-delay-ns = <125>;
+		/* This is the default (reset) mode for this flash. */
+		mxicy,mx25r-power-mode = "low-power";
+	};
 };
 
 &flexcan0 {

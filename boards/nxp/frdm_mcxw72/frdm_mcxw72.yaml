@@ -12,6 +12,7 @@ supported:
   - can
   - counter
   - dma
+  - flash
   - gpio
   - flexio
   - i2c
