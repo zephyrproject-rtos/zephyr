@@ -807,12 +807,16 @@ static inline void *usbd_class_get_private(const struct usbd_class_data *const c
 /**
  * @brief Add common USB descriptor
  *
- * Add common descriptor like string or BOS Device Capability.
+ * Add common descriptor like string or BOS Device Capability. Adding a
+ * descriptor again to the same device has no effect. All of them are removed
+ * by usbd_shutdown().
  *
  * @param[in] uds_ctx Pointer to USB device support context
  * @param[in] dn      Pointer to USB descriptor node
  *
- * @return 0 on success, other values on fail.
+ * @retval 0 on success, or if this device has the descriptor already
+ * @retval -EALREADY if the descriptor belongs to another device
+ * @return other negative values on fail.
  */
 int usbd_add_descriptor(struct usbd_context *uds_ctx,
 			struct usbd_desc_node *dn);

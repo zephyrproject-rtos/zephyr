@@ -572,7 +572,7 @@ static int usbd_hid_init(struct usbd_class_data *const c_data)
 	atomic_set_bit(&ddata->state, HID_DEV_CLASS_INITIALIZED);
 	LOG_DBG("HID class %s init", c_data->name);
 
-	if (dcfg->if_desc_data != NULL && desc->if0.iInterface == 0) {
+	if (dcfg->if_desc_data != NULL) {
 		if (usbd_add_descriptor(uds_ctx, dcfg->if_desc_data)) {
 			LOG_ERR("Failed to add interface string descriptor");
 		} else {

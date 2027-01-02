@@ -117,6 +117,20 @@ int usbd_desc_remove_all(struct usbd_context *const uds_ctx)
 	return 0;
 }
 
+static bool desc_is_added(struct usbd_context *const uds_ctx,
+			  const struct usbd_desc_node *const desc_nd)
+{
+	struct usbd_desc_node *tmp_nd;
+
+	SYS_DLIST_FOR_EACH_CONTAINER(&uds_ctx->descriptors, tmp_nd, node) {
+		if (tmp_nd == desc_nd) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
 int usbd_add_descriptor(struct usbd_context *const uds_ctx,
 			struct usbd_desc_node *const desc_nd)
 {
@@ -144,7 +158,8 @@ int usbd_add_descriptor(struct usbd_context *const uds_ctx,
 	}
 
 	if (sys_dnode_is_linked(&desc_nd->node)) {
-		ret = -EALREADY;
+		/* Classes are initialized, and add theirs, once per speed */
+		ret = desc_is_added(uds_ctx, desc_nd) ? 0 : -EALREADY;
 		goto add_descriptor_error;
 	}
 
