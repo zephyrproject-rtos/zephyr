@@ -20,6 +20,7 @@ tests:
       - frdm_mcxa344
   drivers.opamp.build.stm32_opamp:
     platform_allow:
+      - b_u585i_iot02a
       - nucleo_g474re
   drivers.opamp.build.am13_pga:
     platform_allow:
