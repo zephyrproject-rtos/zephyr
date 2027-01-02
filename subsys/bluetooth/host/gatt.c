@@ -3439,9 +3439,7 @@ static int gatt_indicate(struct bt_conn *conn, uint16_t handle,
 	 * notifications and indications to such a client until it becomes
 	 * change-aware.
 	 */
-	if (!(params->func && (params->func == sc_indicate_rsp ||
-	    params->func == sc_restore_rsp)) &&
-	    !bt_gatt_change_aware(conn, false)) {
+	if (params->attr != &_1_gatt_svc.attrs[2] && !bt_gatt_change_aware(conn, false)) {
 		return -EAGAIN;
 	}
 #endif
