@@ -85,7 +85,7 @@ typedef int (*ps2_enable_callback_t)(const struct device *dev);
 __subsystem struct ps2_driver_api {
 	/** @driver_ops_mandatory @copybrief ps2_config() */
 	ps2_config_t config;
-	/** @driver_ops_mandatory @copybrief ps2_read() */
+	/** @driver_ops_optional @copybrief ps2_read() */
 	ps2_read_t read;
 	/** @driver_ops_mandatory @copybrief ps2_write() */
 	ps2_write_t write;
@@ -135,13 +135,21 @@ static inline int z_impl_ps2_write(const struct device *dev, uint8_t value)
  * @param dev Pointer to the device structure for the driver instance.
  * @param value Pointer used for reading the PS/2 device.
  *
- * @return 0 on success, negative errno value on failure.
+ * @retval 0 on success.
+ * @retval -ENOSYS if the driver does not implement reading.
+ * @retval <0 other negative errno value on failure.
  */
 __syscall int ps2_read(const struct device *dev,  uint8_t *value);
 
 static inline int z_impl_ps2_read(const struct device *dev, uint8_t *value)
 {
-	return DEVICE_API_GET(ps2, dev)->read(dev, value);
+	const struct ps2_driver_api *api = DEVICE_API_GET(ps2, dev);
+
+	if (api->read == NULL) {
+		return -ENOSYS;
+	}
+
+	return api->read(dev, value);
 }
 
 /**
