@@ -524,7 +524,7 @@ DEVICE_API(counter, nxp_mrt_api) = {
 	PM_DEVICE_DT_INST_DEFINE(n, nxp_mrt_pm_action);                                            \
                                                                                                    \
 	/* Init parent device in order to handle ISR and init. */                                  \
-	DEVICE_DT_INST_DEFINE(n, &nxp_mrt_init, PM_DEVICE_DT_INST_GET(n), NULL,                    \
+	DEVICE_DT_INST_DEFINE(n, nxp_mrt_init, PM_DEVICE_DT_INST_GET(n), NULL,                     \
 			      &nxp_mrt_##n##_config, POST_KERNEL, CONFIG_COUNTER_INIT_PRIORITY,    \
 			      NULL);
 

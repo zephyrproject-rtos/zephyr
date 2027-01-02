@@ -634,7 +634,7 @@ static DEVICE_API(counter, mcux_lptmr_driver_api) = {
 										\
 	PM_DEVICE_DT_INST_DEFINE(n, mcux_lptmr_pm_action);			\
 										\
-	DEVICE_DT_INST_DEFINE(n, &mcux_lptmr_init, PM_DEVICE_DT_INST_GET(n),	\
+	DEVICE_DT_INST_DEFINE(n, mcux_lptmr_init, PM_DEVICE_DT_INST_GET(n),	\
 		&mcux_lptmr_data_##n,						\
 		&mcux_lptmr_config_##n,						\
 		POST_KERNEL, CONFIG_COUNTER_INIT_PRIORITY,			\

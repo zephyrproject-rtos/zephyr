@@ -699,7 +699,7 @@ static DEVICE_API(counter, mcux_rtc_jdp_driver_api) = {
 			},                                                             \
 	};                                                                     \
 	PM_DEVICE_DT_INST_DEFINE(n, mcux_rtc_jdp_pm_action);                  \
-	DEVICE_DT_INST_DEFINE(n, &mcux_rtc_jdp_init, PM_DEVICE_DT_INST_GET(n), \
+	DEVICE_DT_INST_DEFINE(n, mcux_rtc_jdp_init, PM_DEVICE_DT_INST_GET(n),  \
 				&mcux_rtc_jdp_data_##n,                                    \
 				&mcux_rtc_jdp_config_##n.info, POST_KERNEL,                \
 				CONFIG_COUNTER_INIT_PRIORITY, &mcux_rtc_jdp_driver_api);   \

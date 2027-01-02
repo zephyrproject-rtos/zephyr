@@ -773,7 +773,7 @@ static DEVICE_API(counter, mcux_ctimer_driver_api) = {
 	};                     \
 	PM_DEVICE_DT_INST_DEFINE(id, mcux_lpc_ctimer_pm_action);                                   \
 	static struct mcux_lpc_ctimer_data mcux_lpc_ctimer_data_##id;                              \
-	DEVICE_DT_INST_DEFINE(id, &mcux_lpc_ctimer_init, PM_DEVICE_DT_INST_GET(id),                \
+	DEVICE_DT_INST_DEFINE(id, mcux_lpc_ctimer_init, PM_DEVICE_DT_INST_GET(id),                 \
 			      &mcux_lpc_ctimer_data_##id,                                          \
 			      &mcux_lpc_ctimer_config_##id, POST_KERNEL,                           \
 			      CONFIG_COUNTER_INIT_PRIORITY, &mcux_ctimer_driver_api);              \

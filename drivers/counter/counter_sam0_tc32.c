@@ -430,7 +430,7 @@ static DEVICE_API(counter, counter_sam0_tc32_driver_api) = {
 	static struct counter_sam0_tc32_data counter_sam0_tc32_dev_data_##n;	\
 										\
 	DEVICE_DT_INST_DEFINE(n,						\
-			    &counter_sam0_tc32_initialize,			\
+			    counter_sam0_tc32_initialize,			\
 			    NULL,						\
 			    &counter_sam0_tc32_dev_data_##n,			\
 			    &counter_sam0_tc32_dev_config_##n,			\

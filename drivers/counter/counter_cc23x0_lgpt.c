@@ -349,7 +349,7 @@ static DEVICE_API(counter, cc23x0_lgpt_api) = {
 	static struct counter_cc23x0_lgpt_data cc23x0_lgpt_data_##inst;				\
 												\
 	DEVICE_DT_INST_DEFINE(inst,								\
-			      &counter_cc23x0_lgpt_init##inst,					\
+			      counter_cc23x0_lgpt_init##inst,					\
 			      PM_DEVICE_DT_INST_GET(inst),					\
 			      &cc23x0_lgpt_data_##inst,						\
 			      &cc23x0_lgpt_config_##inst,					\

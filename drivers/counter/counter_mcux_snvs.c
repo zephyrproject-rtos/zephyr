@@ -379,7 +379,7 @@ static const struct mcux_snvs_config mcux_snvs_config_0 = {
 #endif
 };
 
-DEVICE_DT_INST_DEFINE(0, &mcux_snvs_init, NULL,
+DEVICE_DT_INST_DEFINE(0, mcux_snvs_init, NULL,
 		      &mcux_snvs_data_0,
 		      &mcux_snvs_config_0,
 		      POST_KERNEL, CONFIG_COUNTER_INIT_PRIORITY,

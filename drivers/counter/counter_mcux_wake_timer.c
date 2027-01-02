@@ -541,7 +541,7 @@ static DEVICE_API(counter, mcux_wake_timer_driver_api) = {
 		.irq_config_func = mcux_wake_timer_irq_config_##n,			\
 	};										\
 											\
-	DEVICE_DT_INST_DEFINE(n, &mcux_wake_timer_init, NULL,				\
+	DEVICE_DT_INST_DEFINE(n, mcux_wake_timer_init, NULL,				\
 			      &mcux_wake_timer_data_##n,				\
 			      &mcux_wake_timer_config_##n,				\
 			      POST_KERNEL, CONFIG_COUNTER_INIT_PRIORITY,		\

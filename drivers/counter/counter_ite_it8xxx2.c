@@ -349,7 +349,7 @@ static DEVICE_API(counter, counter_it8xxx2_driver_api) = {
                                                                                                    \
 	static struct counter_it8xxx2_data counter_it8xxx2_data_##n;                               \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(n, &counter_it8xxx2_init, NULL, &counter_it8xxx2_data_##n,           \
+	DEVICE_DT_INST_DEFINE(n, counter_it8xxx2_init, NULL, &counter_it8xxx2_data_##n,            \
 			      &counter_it8xxx2_config_##n, POST_KERNEL,                            \
 			      CONFIG_COUNTER_INIT_PRIORITY, &counter_it8xxx2_driver_api);
 

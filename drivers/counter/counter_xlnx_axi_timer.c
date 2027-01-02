@@ -339,7 +339,7 @@ static DEVICE_API(counter, xlnx_axi_timer_driver_api) = {
 									\
 	static struct xlnx_axi_timer_data xlnx_axi_timer_data_##n;	\
 									\
-	DEVICE_DT_INST_DEFINE(n, &xlnx_axi_timer_init,			\
+	DEVICE_DT_INST_DEFINE(n, xlnx_axi_timer_init,			\
 			NULL,						\
 			&xlnx_axi_timer_data_##n,			\
 			&xlnx_axi_timer_config_##n,			\

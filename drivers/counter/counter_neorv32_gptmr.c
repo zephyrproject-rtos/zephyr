@@ -270,7 +270,7 @@ static DEVICE_API(counter, neorv32_gptmr_driver_api) = {
 		.irq_config_func = neorv32_gptmr_config_func_##n,                                  \
 	};                                                                                         \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(n, &neorv32_gptmr_init, NULL, &neorv32_gptmr_data_##n,               \
+	DEVICE_DT_INST_DEFINE(n, neorv32_gptmr_init, NULL, &neorv32_gptmr_data_##n,                \
 			      &neorv32_gptmr_config_##n, POST_KERNEL,                              \
 			      CONFIG_COUNTER_INIT_PRIORITY, &neorv32_gptmr_driver_api);
 
