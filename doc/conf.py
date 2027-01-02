@@ -160,25 +160,27 @@ CMAKE_DOCS_URL = "https://cmake.org/cmake/help/latest"
 WEST_DOCS_URL = "https://docs.zephyrproject.org/west/latest"
 
 
-def _inventory_reachable(url: str) -> bool:
-    """Check that an intersphinx inventory can be fetched."""
+def _inventory_path(url: str, name: str) -> str | None:
+    """Fetch an intersphinx inventory once for Sphinx to read locally."""
     try:
-        with urlopen(f"{url}/objects.inv", timeout=10):
-            return True
+        with urlopen(f"{url}/objects.inv", timeout=10) as response:
+            inventory = response.read()
+        path = ZEPHYR_BUILD.parent / "intersphinx" / f"{name}.inv"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(inventory)
+        return str(path)
     except Exception as err:
         print(f"NOTE: {url} is unreachable ({err}), its references will not be linked")
-        return False
+        return None
 
 
-# Fetching an inventory is best effort: a doc set that cannot be reached (site
-# down, build without network access) is left out of the mapping, so that the
-# references into it degrade to plain text instead of failing the build under
-# -W, the same way a reference to an unknown Kconfig option does.
+# Fetching an inventory is best effort. A doc set that cannot be reached is
+# left out of the mapping. Use the downloaded copy to avoid a second request
+# failing after the reachability check passed.
 intersphinx_mapping = {}
-if _inventory_reachable(CMAKE_DOCS_URL):
-    intersphinx_mapping["cmake"] = (CMAKE_DOCS_URL, None)
-if _inventory_reachable(WEST_DOCS_URL):
-    intersphinx_mapping["west"] = (WEST_DOCS_URL, None)
+for name, url in (("cmake", CMAKE_DOCS_URL), ("west", WEST_DOCS_URL)):
+    if inventory := _inventory_path(url, name):
+        intersphinx_mapping[name] = (url, inventory)
 
 nitpick_ignore = [
     # ignore C standard identifiers (they are not defined in Zephyr docs)
