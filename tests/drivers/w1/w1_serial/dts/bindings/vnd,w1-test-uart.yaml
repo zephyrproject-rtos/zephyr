@@ -1,0 +1,8 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: Test UART for 1-Wire speed configuration
+
+compatible: "vnd,w1-test-uart"
+
+include: uart-controller.yaml

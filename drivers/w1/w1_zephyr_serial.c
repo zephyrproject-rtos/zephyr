@@ -213,23 +213,26 @@ static int w1_serial_configure(const struct device *dev, enum w1_settings_type t
 {
 	const struct w1_serial_config *cfg = dev->config;
 	struct w1_serial_data *data = dev->data;
+	struct uart_config uart_cfg = data->uart_cfg;
 	int ret = 0;
-	bool temp;
+	bool overdrive;
 
 	switch (type) {
 	case W1_SETTING_SPEED:
-		temp = (bool)value;
-		if (temp == data->overdrive_active) {
+		overdrive = (bool)value;
+		if (overdrive == data->overdrive_active) {
 			break;
 		}
 
-		data->overdrive_active = temp;
-		data->uart_cfg.baudrate =
-			data->overdrive_active ? cfg->od_data_baud : W1_SERIAL_STD_DATA_BAUD;
-		if (uart_configure(cfg->uart_dev, &data->uart_cfg) != 0) {
+		uart_cfg.baudrate = overdrive ? cfg->od_data_baud : W1_SERIAL_STD_DATA_BAUD;
+		if (uart_configure(cfg->uart_dev, &uart_cfg) != 0) {
 			LOG_ERR("Failed set baud rate for data transfer");
 			ret = -EIO;
+			break;
 		}
+
+		data->uart_cfg = uart_cfg;
+		data->overdrive_active = overdrive;
 		break;
 	default:
 		ret = -ENOTSUP;
