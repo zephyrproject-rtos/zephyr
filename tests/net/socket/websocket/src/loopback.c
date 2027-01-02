@@ -752,6 +752,44 @@ ZTEST(net_websocket_loopback, test_app_close_full_window)
 		      CONFIG_NET_TCP_MAX_RECV_WINDOW_SIZE);
 }
 
+/* The receive window of the peer is full, so a CLOSE frame with a zero timeout
+ * does not go out. It does not count as sent: when the peer reads again,
+ * websocket_disconnect() must send the CLOSE frame.
+ */
+ZTEST(net_websocket_loopback, test_app_close_not_sent_disconnect_sends_close)
+{
+	static uint8_t payload[122];
+	int ws;
+	int ret;
+
+	/* Eight frames, each with 2 header and 4 mask bytes */
+	BUILD_ASSERT(CONFIG_NET_TCP_MAX_RECV_WINDOW_SIZE == 8 * (2 + 4 + sizeof(payload)));
+
+	ws = ws_connect(SRV_STALL);
+	zassert_true(ws >= 0, "websocket_connect() failed (%d)", ws);
+
+	for (int i = 0; i < 8; i++) {
+		ret = websocket_send_msg(ws, payload, sizeof(payload), WEBSOCKET_OPCODE_DATA_BINARY,
+					 true, true, SEND_TIMEOUT_MS);
+		zassert_equal(ret, sizeof(payload), "send %d failed (%d)", i, ret);
+		k_msleep(20);
+	}
+
+	ret = websocket_send_msg(ws, NULL, 0, WEBSOCKET_OPCODE_CLOSE, true, true, 0);
+	zassert_equal(ret, -EAGAIN, "CLOSE send to a full window returned %d", ret);
+
+	k_sem_give(&srv_release);
+
+	ret = websocket_disconnect(ws);
+	zassert_equal(ret, 0, "websocket_disconnect() failed (%d)", ret);
+
+	client_close();
+	srv_stop();
+
+	zassert_equal(srv_final_close_frames, 1, "client sent %d final CLOSE frames, expected 1",
+		      srv_final_close_frames);
+}
+
 /* A masked frame carrying SEND_CHUNK_LEN bytes: 2 byte header, 4 byte mask */
 #define SEND_FRAME_LEN (2 + 4 + SEND_CHUNK_LEN)
 
