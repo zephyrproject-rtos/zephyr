@@ -1,0 +1,6 @@
+board:
+  name: tang_nano_4k
+  full_name: TangNano 4K
+  vendor: sipeed
+  socs:
+  - name: litex_gw1ns4c_emcu

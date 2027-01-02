@@ -1,0 +1,90 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Sahaj Sarup
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <mem.h>
+#include <arm/armv7-m.dtsi>
+
+/ {
+	cpus {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		cpu0: cpu@0 {
+			compatible = "arm,cortex-m3";
+			reg = <0>;
+			device_type = "cpu";
+		};
+	};
+
+	soc {
+		flash0: flash@0 {
+			compatible = "soc-nv-flash";
+			reg = <0x00000000 DT_SIZE_K(32)>;
+		};
+
+		sram0: memory@20000000 {
+			compatible = "mmio-sram";
+			reg = <0x20000000 DT_SIZE_K(16)>;
+		};
+
+		ctrl0: soc_controller@a0000000 {
+			compatible = "litex,soc-controller";
+			reg = <0xa0000000 0x4>,
+			      <0xa0000004 0x4>,
+			      <0xa0000008 0x4>;
+			reg-names = "reset",
+				    "scratch",
+				    "bus_errors";
+			status = "disabled";
+		};
+
+		timer0: timer@a0001800 {
+			compatible = "litex,timer0";
+			reg = <0xa0001800 0x4>,
+			      <0xa0001804 0x4>,
+			      <0xa0001808 0x4>,
+			      <0xa000180c 0x4>,
+			      <0xa0001810 0x4>,
+			      <0xa0001814 0x4>,
+			      <0xa0001818 0x4>,
+			      <0xa000181c 0x4>;
+			reg-names = "load",
+				    "reload",
+				    "en",
+				    "update_value",
+				    "value",
+				    "ev_status",
+				    "ev_pending",
+				    "ev_enable";
+			status = "disabled";
+		};
+
+		uart0: serial@a0002000 {
+			compatible = "litex,uart";
+			reg = <0xa0002000 0x4>,
+			      <0xa0002004 0x4>,
+			      <0xa0002008 0x4>,
+			      <0xa000200c 0x4>,
+			      <0xa0002010 0x4>,
+			      <0xa0002014 0x4>,
+			      <0xa0002018 0x4>,
+			      <0xa000201c 0x4>;
+			reg-names = "rxtx",
+				    "txfull",
+				    "rxempty",
+				    "ev_status",
+				    "ev_pending",
+				    "ev_enable",
+				    "txempty",
+				    "rxfull";
+			status = "disabled";
+		};
+	};
+};
+
+&nvic {
+	arm,num-irq-priority-bits = <3>;
+};
