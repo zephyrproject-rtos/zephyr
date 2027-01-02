@@ -210,6 +210,18 @@ void z_sched_halt_thread_locked(struct k_thread *thread, uint8_t new_state, k_sp
 void z_sched_unpend_all_locked(_wait_q_t *wait_q);
 
 /**
+ * @brief Finish the k_poll() cleanup of a dead thread.
+ *
+ * Unregisters the k_poll() events that an SMP self-halt left registered, or
+ * waits for another context doing so. Only defined with CONFIG_POLL.
+ *
+ * @param thread Thread marked dead.
+ * @param can_pend True to pend while another context does the cleanup,
+ *                 false to spin.
+ */
+void z_thread_poll_cleanup_finish(struct k_thread *thread, bool can_pend);
+
+/**
  * @brief Remove a thread from the run queue (scheduler spinlock must be held).
  *
  * Called by sleep.c to unready the current thread before arming its wakeup

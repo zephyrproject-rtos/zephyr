@@ -623,6 +623,50 @@ static inline void unpend_all(_wait_q_t *wait_q)
 
 void z_sched_unpend_all_locked(_wait_q_t *wait_q) ALIAS_OF(unpend_all);
 
+#ifdef CONFIG_POLL
+void z_thread_poll_cleanup_finish(struct k_thread *thread, bool can_pend)
+{
+	k_spinlock_key_t key = z_sched_spinlock_lock();
+
+	/* The SMP self-halt path leaves the k_poll() events of the dead
+	 * thread registered. Any context that needs the thread fully
+	 * terminated finishes this, so that it does not depend on one
+	 * context that may itself be aborted.
+	 */
+	while (z_poll_thread_has_events(thread)) {
+		if (!z_is_thread_aborting(thread)) {
+			/* Take over, holding off joiners and other callers.
+			 * Interrupts stay masked so that this context cannot
+			 * be preempted, nor halted, before it is done.
+			 */
+			thread->base.thread_state |= _THREAD_ABORTING;
+			z_sched_spinlock_release();
+			z_poll_thread_abort(thread);
+			(void)z_sched_spinlock_lock();
+			thread->base.thread_state &= ~_THREAD_ABORTING;
+			unpend_all(&thread->join_queue);
+			break;
+		}
+
+		/* Another context is unregistering the events */
+		if (can_pend) {
+			add_to_waitq_locked(_current, &thread->join_queue);
+			(void)z_swap_locked(key);
+		} else {
+			z_sched_spinlock_unlock(key);
+
+			unsigned int irq_key = arch_irq_lock();
+
+			arch_spin_relax(); /* Requires interrupts be masked */
+			arch_irq_unlock(irq_key);
+		}
+		key = z_sched_spinlock_lock();
+	}
+
+	reschedule_locked(key);
+}
+#endif /* CONFIG_POLL */
+
 /**
  * @brief Dequeues the specified thread
  *
@@ -687,6 +731,29 @@ static void halt_thread(struct k_thread *thread, uint8_t new_state, k_spinlock_k
 					(void)z_sched_spinlock_lock();
 				} while (z_try_abort_thread_timeout(thread) == -EAGAIN);
 			}
+			/* Unregister the events of a k_poll() the thread
+			 * died in, before joiners may free its storage. The
+			 * poll lock is taken before the scheduler lock, so
+			 * drop it, keeping interrupts masked and the halt
+			 * flagged as in progress as above. The thread is
+			 * dead and cannot change its poller state.
+			 *
+			 * The NULL key next_up() self-halt path cannot drop
+			 * the lock and leaves the events registered: the
+			 * aborting thread in z_smp_halt_remote() and every
+			 * joiner, before k_thread_join() returns, finish
+			 * the cleanup with z_thread_poll_cleanup_finish().
+			 */
+#ifdef CONFIG_POLL
+			if ((key != NULL) && z_poll_thread_has_events(thread)) {
+				if (CONFIG_MP_MAX_NUM_CPUS > 1) {
+					thread->base.thread_state |= _THREAD_ABORTING;
+				}
+				z_sched_spinlock_release();
+				z_poll_thread_abort(thread);
+				(void)z_sched_spinlock_lock();
+			}
+#endif /* CONFIG_POLL */
 			unpend_all(&thread->join_queue);
 
 			/* Edge case: aborting _current from within an
