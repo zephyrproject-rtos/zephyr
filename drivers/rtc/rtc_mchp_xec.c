@@ -309,13 +309,27 @@ static int rtc_xec_set_alarm_time(const struct device *dev, uint16_t alarm_id, u
 	struct rtc_xec_config const *cfg = dev->config;
 	struct rtc_regs *regs = cfg->regs;
 
-	if (time_data == NULL) {
-		LOG_ERR("RTC time_data pointer is null");
+	if ((alarm_mask & ~RTC_MCHP_ALARM_SUPPORTED_MASK) != 0) {
+		LOG_ERR("Invalid RTC alarm mask");
 		return -EINVAL;
 	}
 
-	if ((alarm_mask & ~RTC_MCHP_ALARM_SUPPORTED_MASK) != 0) {
-		LOG_ERR("Invalid RTC alarm mask");
+	/* A mask of 0 disables the alarm; time_data may be NULL */
+	if (alarm_mask == 0U) {
+		k_sem_take(&data->sem, K_FOREVER);
+
+		rtc_dis_alrm_intr(regs, MCHP_RTC_REGB_ALRM_INTR_EN);
+		/* Reading Register C clears its alarm flag */
+		(void)sys_read8(cfg->base + MCHP_RTC_REGC_OFFSET);
+		data->alrm_pending = false;
+
+		k_sem_give(&data->sem);
+
+		return 0;
+	}
+
+	if (time_data == NULL) {
+		LOG_ERR("RTC time_data pointer is null");
 		return -EINVAL;
 	}
 
@@ -343,6 +357,8 @@ static int rtc_xec_set_alarm_time(const struct device *dev, uint16_t alarm_id, u
 		regs->HRS_ALRM = MCHP_RTC_ALRM_DONT_CARE;
 	}
 
+	/* Flush any stale latched alarm flag before re-enabling the interrupt. */
+	(void)sys_read8(cfg->base + MCHP_RTC_REGC_OFFSET);
 	rtc_en_alrm_intr(regs, MCHP_RTC_REGB_ALRM_INTR_EN);
 	data->alrm_pending = true;
 
@@ -454,6 +470,8 @@ static int rtc_xec_init(const struct device *dev)
 	uint8_t flags = (MCHP_RTC_REGB_PRDIC_INTR_EN | MCHP_RTC_REGB_ALRM_INTR_EN |
 			 MCHP_RTC_REGB_UPDT_END_INTR_EN);
 	rtc_dis_alrm_intr(cfg->regs, flags);
+	/* Reading REGC clears any stale interrupt flags */
+	(void)sys_read8(cfg->base + MCHP_RTC_REGC_OFFSET);
 	rtc_enable_vci(cfg->regs, true);
 	rtc_enable(cfg->regs, true);
 
