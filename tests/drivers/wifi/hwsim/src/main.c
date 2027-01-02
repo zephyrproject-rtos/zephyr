@@ -923,3 +923,18 @@ ZTEST(hwsim, test_17_connect_invalid_params)
 	ret = net_mgmt(NET_REQUEST_WIFI_CONNECT, iface_sta, &params, sizeof(params));
 	zexpect_equal(ret, -EINVAL, "connect with an unsupported security returned %d", ret);
 }
+
+/*
+ * The connect API does not range check ssid_protection, wpa_supplicant does. A
+ * setting it answers with FAIL must fail the request.
+ */
+ZTEST(hwsim, test_18_connect_setting_rejected)
+{
+	struct wifi_connect_req_params params = default_ap_params;
+	int ret;
+
+	params.ssid_protection = 2U;
+
+	ret = net_mgmt(NET_REQUEST_WIFI_CONNECT, iface_sta, &params, sizeof(params));
+	zexpect_equal(ret, -EIO, "connect with a rejected setting returned %d", ret);
+}
