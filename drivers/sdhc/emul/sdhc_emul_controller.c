@@ -43,6 +43,7 @@ struct sdhc_emul_ctlr_config {
 	bool enhanced_strobe;
 	bool voltage_330;
 	bool voltage_180;
+	bool spi_mode;
 };
 
 /*
@@ -180,7 +181,7 @@ static int sdhc_emul_ctlr_get_host_props(const struct device *dev,
 	props->hs200_support = cfg->hs200;
 	props->hs400_support = cfg->hs400;
 	props->hs400_enhanced_strobe_support = cfg->enhanced_strobe;
-	props->is_spi = false;
+	props->is_spi = cfg->spi_mode;
 
 	return 0;
 }
@@ -254,10 +255,12 @@ static DEVICE_API(sdhc, sdhc_emul_ctlr_api) = {
 	.disable_interrupt = sdhc_emul_ctlr_disable_interrupt,
 };
 
+/* Children other than card emulators, such as an SD disk, are not on the emul bus */
 #define EMUL_LINK_AND_COMMA(node_id)                                        \
-	{                                                                   \
-		.dev = DEVICE_DT_GET(node_id),                              \
-	},
+	IF_ENABLED(DT_NODE_HAS_COMPAT(node_id, zephyr_sdhc_emul_card),      \
+		   ({                                                       \
+			.dev = DEVICE_DT_GET(node_id),                      \
+		   },))
 
 #define SDHC_EMUL_CTLR_INIT(n)                                                          \
 	static const struct emul_link_for_bus sdhc_emuls_##n[] = {                       \
@@ -277,6 +280,7 @@ static DEVICE_API(sdhc, sdhc_emul_ctlr_api) = {
 		.enhanced_strobe = DT_INST_PROP(n, mmc_hs400_enhanced_strobe),          \
 		.voltage_330     = DT_INST_PROP(n, voltage_330),                        \
 		.voltage_180     = DT_INST_PROP(n, voltage_180),                        \
+		.spi_mode        = DT_INST_PROP(n, spi_mode),                           \
 	};                                                                              \
 	static struct sdhc_emul_ctlr_data sdhc_emul_ctlr_data_##n;                      \
 	DEVICE_DT_INST_DEFINE(n, sdhc_emul_ctlr_init, NULL,                             \

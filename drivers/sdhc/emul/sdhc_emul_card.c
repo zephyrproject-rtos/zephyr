@@ -42,6 +42,7 @@ struct sdhc_emul_card_cfg {
 	uint8_t inject_cmd;
 	uint8_t sdio_fn_cnt;
 	bool card_present;
+	bool spi_mode;
 	uint32_t host_ocr;
 };
 
@@ -184,6 +185,7 @@ static int sdhc_emul_card_init(const struct emul *target, const struct device *p
 	data->card.card_present = cfg->card_present;
 	data->card.ocr = cfg->host_ocr;
 	data->card.state = SDHC_STATE_IDLE;
+	data->card.is_spi = cfg->spi_mode;
 
 	sdhc_emul_core_build_cid(&data->card, 1);
 	sdhc_emul_core_build_csd(&data->card);
@@ -213,6 +215,10 @@ static int sdhc_emul_card_dev_init(const struct device *dev)
 	 DT_INST_PROP_OR(n, sector_size, 512))
 
 #define SDHC_EMUL_CARD_DEFINE(n)                                                        \
+	BUILD_ASSERT(!DT_PROP(DT_INST_BUS(n), spi_mode) ||                              \
+		     DT_INST_ENUM_IDX_OR(n, card_type, SDHC_EMUL_TYPE_SDHC)             \
+			<= SDHC_EMUL_TYPE_SDXC,                                         \
+		     "spi-mode requires an sd, sdhc or sdxc card-type");                \
 	static uint8_t sdhc_emul_card_storage_##n                                       \
 		[SDHC_EMUL_CARD_STORAGE_SIZE(n)] __aligned(4);                          \
 	static struct sdhc_emul_card_data sdhc_emul_card_data_##n = {                   \
@@ -225,6 +231,7 @@ static int sdhc_emul_card_dev_init(const struct device *dev)
 		.inject_cmd = DT_INST_PROP_OR(n, inject_error_cmd, 255),                \
 		.sdio_fn_cnt = DT_INST_PROP_OR(n, sdio_func_count, 1),                 \
 		.card_present = DT_INST_NODE_HAS_PROP(n, card_inserted),                \
+		.spi_mode = DT_PROP(DT_INST_BUS(n), spi_mode),                          \
 		.host_ocr = DT_INST_PROP_OR(n, host_ocr, 0x00FF8000),                  \
 	};                                                                              \
 	DEVICE_DT_INST_DEFINE(n, sdhc_emul_card_dev_init, NULL,                         \
