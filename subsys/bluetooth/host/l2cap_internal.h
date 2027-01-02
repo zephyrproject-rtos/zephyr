@@ -194,6 +194,9 @@ const char *bt_l2cap_chan_state_str(bt_l2cap_chan_state_t state);
  */
 void bt_l2cap_security_changed(struct bt_conn *conn, uint8_t hci_status);
 
+/* Release the channels that wait for a security start that has failed */
+void bt_l2cap_security_start_failed(struct bt_conn *conn);
+
 /* Prepare an L2CAP PDU to be sent over a connection */
 struct net_buf *bt_l2cap_create_pdu_timeout(struct net_buf_pool *pool,
 					    size_t reserve,
