@@ -1,0 +1,28 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config ADC_ADS92X4R
+	bool "TI ADS9224R/ADS9234R ADC driver"
+	default y
+	depends on DT_HAS_TI_ADS9224R_ENABLED || DT_HAS_TI_ADS9234R_ENABLED
+	select SPI
+	select GPIO
+	help
+	  Enable the driver for the TI ADS9224R (16-bit) and ADS9234R (14-bit)
+	  dual, simultaneous-sampling SAR ADCs.
+
+if ADC_ADS92X4R
+
+config ADC_ADS92X4R_ACQUISITION_THREAD_STACK_SIZE
+	int "Stack size for the ADC data acquisition thread"
+	default 512
+	help
+	  Size of the stack used for the internal data acquisition thread.
+
+config ADC_ADS92X4R_ACQUISITION_THREAD_PRIO
+	int "Priority for the ADC data acquisition thread"
+	default 0
+	help
+	  Priority level for the internal data acquisition thread.
+
+endif # ADC_ADS92X4R

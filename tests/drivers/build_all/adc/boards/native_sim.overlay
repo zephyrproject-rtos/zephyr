@@ -770,6 +770,25 @@
 				#io-channel-cells = <1>;
 				convst-gpios = <&test_gpio 0 0>;
 			};
+
+			test_spi_ads9224r: ads9224r@3e {
+				compatible = "ti,ads9224r";
+				reg = <0x3e>;
+				spi-max-frequency = <0>;
+				#io-channel-cells = <1>;
+				convst-gpios = <&test_gpio 0 0>;
+				reset-gpios = <&test_gpio 0 0>;
+				ready-gpios = <&test_gpio 0 0>;
+				ti,refby2-offset;
+			};
+
+			test_spi_ads9234r: ads9234r@3f {
+				compatible = "ti,ads9234r";
+				reg = <0x3f>;
+				spi-max-frequency = <0>;
+				#io-channel-cells = <1>;
+				convst-gpios = <&test_gpio 0 0>;
+			};
 		};
 
 		test_gpio: gpio@deadbeef {
