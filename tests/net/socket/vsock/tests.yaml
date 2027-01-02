@@ -1,0 +1,8 @@
+common:
+  tags:
+    - net
+    - socket
+  integration_platforms:
+    - native_sim
+tests:
+  net.socket.vsock: {}

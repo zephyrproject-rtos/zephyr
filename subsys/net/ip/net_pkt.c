@@ -70,7 +70,8 @@ BUILD_ASSERT(CONFIG_NET_BUF_DATA_SIZE >= 96);
 #if defined(CONFIG_NET_ETHERNET_BRIDGE) || \
 	defined(CONFIG_NET_L2_ETHERNET) || \
 	defined(CONFIG_NET_L2_IEEE802154) || \
-	defined(CONFIG_NET_L2_CUSTOM_IEEE802154)
+	defined(CONFIG_NET_L2_CUSTOM_IEEE802154) || \
+	defined(CONFIG_NET_SOCKETS_VSOCK)
 #define MAX_IP_PROTO_LEN 0
 #else
 #error "Some packet protocol (e.g. IPv6, IPv4, ETH, IEEE 802.15.4) needs to be selected."

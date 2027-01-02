@@ -327,4 +327,6 @@ config HEAP_MEM_POOL_ADD_SIZE_NET_NATIVE_SOCKETS_GETADDRINFO
 
 endif # NET_NATIVE_OFFLOADED_SOCKETS
 
+rsource "Kconfig.virtio_vsock"
+
 endif # NET_DRIVERS

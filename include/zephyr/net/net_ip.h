@@ -49,6 +49,7 @@ extern "C" {
 #define NET_PF_NET_MGMT 5            /**< Network management info.      */
 #define NET_PF_LOCAL    6            /**< Inter-process communication   */
 #define NET_PF_UNIX     NET_PF_LOCAL /**< Inter-process communication   */
+#define NET_PF_VSOCK    7            /**< VM sockets.                   */
 
 /* Address families. */
 #define NET_AF_UNSPEC      NET_PF_UNSPEC   /**< Unspecified address family.   */
@@ -59,6 +60,7 @@ extern "C" {
 #define NET_AF_NET_MGMT    NET_PF_NET_MGMT /**< Network management info.      */
 #define NET_AF_LOCAL       NET_PF_LOCAL    /**< Inter-process communication   */
 #define NET_AF_UNIX        NET_PF_UNIX     /**< Inter-process communication   */
+#define NET_AF_VSOCK       NET_PF_VSOCK    /**< VM sockets.                   */
 
 /** Protocol numbers from IANA/BSD */
 enum net_ip_protocol {
@@ -242,6 +244,16 @@ struct net_sockaddr_nm {
 	uint64_t nm_mask;
 };
 
+/** Socket address struct for VM sockets (NET_AF_VSOCK). */
+struct net_sockaddr_vm {
+	net_sa_family_t svm_family; /**< Always NET_AF_VSOCK */
+	uint16_t svm_reserved1;     /**< Reserved, set to zero */
+	uint32_t svm_port;          /**< Port number */
+	uint32_t svm_cid;           /**< Context identifier */
+	uint8_t svm_flags;          /**< Flags, set to zero */
+	uint8_t svm_zero[3];        /**< Padding, set to zero */
+};
+
 /** @cond INTERNAL_HIDDEN */
 
 /** Socket address struct for IPv6 where address is a pointer */
@@ -414,6 +426,11 @@ struct net_linger {
 #undef NET_SOCKADDR_PTR_MAX_SIZE
 #define NET_SOCKADDR_MAX_SIZE (sizeof(struct net_sockaddr_in))
 #define NET_SOCKADDR_PTR_MAX_SIZE (sizeof(struct net_sockaddr_in_ptr))
+#endif
+
+#if defined(CONFIG_NET_SOCKETS_VSOCK) && defined(CONFIG_NET_IPV4)
+#undef NET_SOCKADDR_MAX_SIZE
+#define NET_SOCKADDR_MAX_SIZE (sizeof(struct net_sockaddr_vm))
 #endif
 
 #if defined(CONFIG_NET_SOCKETS_PACKET)
@@ -2424,6 +2441,8 @@ static inline size_t net_family2size(net_sa_family_t family)
 		return sizeof(struct net_sockaddr_can);
 	case NET_AF_NET_MGMT:
 		return sizeof(struct net_sockaddr_nm);
+	case NET_AF_VSOCK:
+		return sizeof(struct net_sockaddr_vm);
 	default:
 		return 0;
 	}
