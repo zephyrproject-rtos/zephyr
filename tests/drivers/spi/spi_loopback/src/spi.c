@@ -634,6 +634,16 @@ ZTEST(spi_loopback, test_spi_complete_large_transfers)
 			"Large Buffer contents are different");
 }
 
+/* test a transmit-only transfer longer than one dma descriptor */
+ZTEST(spi_loopback, test_spi_large_transfer_null_rx_buf_set)
+{
+	struct spi_dt_spec *spec = loopback_specs[spec_idx];
+	const struct spi_buf_set tx = spi_loopback_setup_xfer(tx_bufs_pool, 1,
+							      large_buffer_tx, BUF3_SIZE);
+
+	spi_loopback_transceive(spec, &tx, NULL, 2);
+}
+
 ZTEST(spi_loopback, test_spi_null_tx_buf_set)
 {
 	struct spi_dt_spec *spec = loopback_specs[spec_idx];
