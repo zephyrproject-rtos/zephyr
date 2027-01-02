@@ -1,7 +1,13 @@
+common:
+  min_ram: 16
+  tags:
+    - net
+    - npf
+  depends_on: netif
+  extra_configs:
+    - arch:posix:CONFIG_SPIN_VALIDATE=y
 tests:
-  net.pkt_filter:
-    min_ram: 16
-    tags:
-      - net
-      - npf
-    depends_on: netif
+  net.pkt_filter: {}
+  net.pkt_filter.no_arp:
+    extra_configs:
+      - CONFIG_NET_ARP=n

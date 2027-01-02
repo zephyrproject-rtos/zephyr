@@ -707,6 +707,17 @@ extern npf_test_fn_t npf_rate_limit_over;
  * other interface, such as the loopback, PPP or OpenThread one, neither the
  * match nor the unmatch variant of a condition is true.
  *
+ * The send rules are applied to most packets before the Ethernet L2 builds
+ * their header. Only the frame of a raw packet socket and a frame that a
+ * bridge forwards have it already. For any other packet the conditions use
+ * what the L2 will write into the header: the type of the packet, a VLAN
+ * header if the packet is tagged, its link layer source address, and the
+ * destination that the L2 maps a multicast or a broadcast packet to or that
+ * the packet already has. An IPv4 unicast packet gets its destination from
+ * ARP only after the send rules, so with ARP enabled neither variant of a
+ * destination condition is true for it, and neither variant of any condition is true for
+ * a packet without a type, which the L2 does not send.
+ *
  * @since 3.0
  * @version 0.8.0
  * @{
@@ -725,6 +736,12 @@ extern npf_test_fn_t npf_eth_src_addr_match;
 extern npf_test_fn_t npf_eth_src_addr_unmatch;
 extern npf_test_fn_t npf_eth_dst_addr_match;
 extern npf_test_fn_t npf_eth_dst_addr_unmatch;
+
+/* Store in the packet what the Ethernet conditions of the send rules need
+ * from the interface and VLAN state. Those lookups take a mutex, so they
+ * cannot be done while the rules are applied with the rule list lock held.
+ */
+void npf_eth_send_prepare(struct net_pkt *pkt);
 
 /** @endcond */
 
