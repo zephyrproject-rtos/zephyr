@@ -1,0 +1,19 @@
+# Copyright 2026 NXP
+# SPDX-License-Identifier: Apache-2.0
+
+config VIDEO_NXP_MIPI_CSI2RX_RAMBUS
+	bool "NXP Rambus MIPI CSI-2 receiver video bridge"
+	default y
+	depends on DT_HAS_NXP_MIPI_CSI2RX_RAMBUS_ENABLED
+	select CLOCK_CONTROL
+	help
+	  Enable the Rambus MIPI CSI-2 receiver IP.
+	  Lane rates up to 1.5 Gbit/s are supported with D-PHY timings supplied
+	  by devicetree for the configured escape clock.
+
+config VIDEO_NXP_MIPI_CSI2RX_RAMBUS_INIT_PRIORITY
+	int "Rambus CSI-2 receiver initialization priority"
+	default 59
+	depends on VIDEO_NXP_MIPI_CSI2RX_RAMBUS
+	help
+	  Initialize the receiver before the downstream video capture device.

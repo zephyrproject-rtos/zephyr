@@ -38,6 +38,11 @@ tests:
   drivers.video.mcux_smartdma.build:
     platform_allow:
       - frdm_mcxn947/mcxn947/cpu0
+  drivers.video.nxp_mipi_csi2rx_rambus.build:
+    platform_allow:
+      - mimxrt2660_evk/mimxrt2663/cm85
+    extra_args:
+      - DTC_OVERLAY_FILE="nxp_mipi_csi2rx_rambus.overlay"
   drivers.video.mcux_flexio.build:
     platform_allow:
       - mimxrt700_evk/mimxrt798s/cm33_cpu0
