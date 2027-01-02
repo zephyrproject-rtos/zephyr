@@ -22,6 +22,7 @@ config DMA_RENESAS_RZA2M_DMA
 	default y
 	depends on DT_HAS_RENESAS_RZA2M_DMA_ENABLED
 	select SYS_MEM_BLOCKS
+	select NOCACHE_MEMORY if ARCH_HAS_NOCACHE_MEMORY_SUPPORT
 	help
 	  Enable Renesas RZA2M DMA Driver.
 
