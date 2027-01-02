@@ -3,6 +3,7 @@ tests:
     tags:
       - pm
     platform_allow:
+      - mimxrt2660_evk/mimxrt2663/cm85
       - native_sim
     integration_platforms:
       - native_sim
