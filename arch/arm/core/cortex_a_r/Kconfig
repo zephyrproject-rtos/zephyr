@@ -109,10 +109,11 @@ config AARCH32_ARMV8_A_MONITOR_INIT
 	  Non-Secure state.
 
 config ARMV7_A_NS
-	bool "ARMv7-A Non-Secure state (Non-secure world of TrustZone)"
-	depends on ARMV7_A
+	bool "A-profile AArch32 Non-Secure state (Non-secure world of TrustZone)"
+	depends on ARM_A_PROFILE_AARCH32
 	help
-	  Zephyr is running in ARM TrustZone Non-Secure state on an ARMv7-A core.
+	  Zephyr is running in ARM TrustZone Non-Secure state on an ARMv7-A core,
+	  or on an ARMv8-A core in the AArch32 execution state.
 
 config ARMV7_EXCEPTION_STACK_SIZE
 	int "Undefined Instruction and Abort stack size (in bytes)"
