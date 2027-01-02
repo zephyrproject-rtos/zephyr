@@ -44,6 +44,10 @@
 	clock-frequency = <DT_FREQ_M(32)>;
 };
 
+&clk_lsi {
+	clock-frequency = <DT_FREQ_K(32)>;
+};
+
 &pll {
 	mul = <15>;
 };

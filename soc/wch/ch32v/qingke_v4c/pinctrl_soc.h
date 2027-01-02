@@ -28,7 +28,7 @@ typedef struct ch32v208_pinctrl_soc_pin pinctrl_soc_pin_t;
 		.config = DT_PROP_BY_IDX(node_id, prop, idx),                                      \
 		.bias_pull_up = DT_PROP(node_id, bias_pull_up),                                    \
 		.bias_pull_down = DT_PROP(node_id, bias_pull_down),                                \
-		.drive_open_drain = DT_PROP(node_id, drive_open_drain),                            \
+		.drive_open_drain = DT_PROP_OR(node_id, drive_open_drain, 0),                      \
 		.drive_push_pull = DT_PROP(node_id, drive_push_pull),                              \
 		.output_high = DT_PROP(node_id, output_high),                                      \
 		.output_low = DT_PROP(node_id, output_low),                                        \

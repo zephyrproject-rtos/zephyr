@@ -1,0 +1,17 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Chen Ren
+# SPDX-License-Identifier: Apache-2.0
+
+type: mcu
+arch: riscv
+ram: 20
+flash: 62
+toolchain:
+  - zephyr
+supported:
+  - gpio
+  - uart
+testing:
+  ignore_tags:
+    - net
+    - bluetooth
+    - mcumgr

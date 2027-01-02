@@ -1,0 +1,12 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Chen Ren
+# SPDX-License-Identifier: Apache-2.0
+
+tests:
+  drivers.flash.ch32x035:
+    tags:
+      - drivers
+      - flash
+    platform_allow:
+      - ch32x035evt/ch32x035
+    integration_platforms:
+      - ch32x035evt/ch32x035
