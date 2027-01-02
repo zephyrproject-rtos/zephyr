@@ -6,6 +6,15 @@ zephyr_include_directories(.)
 # Let SystemInit() be called in place of soc_reset_hook() by default.
 zephyr_linker_symbol(SYMBOL soc_reset_hook EXPR "@SystemInit@")
 
+# Keep option settings in code flash. On parts with renesas,ofs-memory
+# nodes, only OSIS is outside code flash. Other parts use a separate
+# configuration area for all option settings.
+if(CONFIG_DT_HAS_RENESAS_OFS_MEMORY_ENABLED)
+  set_property(GLOBAL APPEND PROPERTY extra_bin_remove_sections ".option_setting_osis")
+else()
+  set_property(GLOBAL APPEND PROPERTY extra_bin_remove_sections ".option_setting_*")
+endif()
+
 # CMake linker generator path (used by IAR and, when enabled, for GCC).
 if(CONFIG_CMAKE_LINKER_GENERATOR)
   if(CONFIG_USE_RA_FSP_DTC)
