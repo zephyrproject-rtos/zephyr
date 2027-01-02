@@ -24,6 +24,7 @@
 	aliases {
 		die-temp0 = &vc_thermal;
 		sdhc0 = &sdhost;
+		sdhc1 = &emmc;
 	};
 
 	reserved-memory {
@@ -59,6 +60,21 @@
 	pinctrl-names = "default";
 	pinctrl-0 = <&uart1_gpio14>;
 	current-speed = <115200>;
+	status = "okay";
+};
+
+&dma {
+	status = "okay";
+};
+
+/*
+ * The firmware boots with the controller on the microSD slot pins, which
+ * go back to the SDHost before it is routed to the wireless chip.
+ */
+&emmc {
+	pinctrl-names = "default", "release";
+	pinctrl-0 = <&emmc_gpio34>;
+	pinctrl-1 = <&sdhost_gpio48>;
 	status = "okay";
 };
 
