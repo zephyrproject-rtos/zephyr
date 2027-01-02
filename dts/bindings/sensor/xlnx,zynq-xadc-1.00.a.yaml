@@ -19,3 +19,17 @@ properties:
     description: |
       Phandle to the System Level Control Registers (SLCR) node, used to make
       sure that the PCAP clock that drives the XADC interface is enabled.
+
+  xlnx,channels:
+    type: array
+    description: |
+      External analog inputs to convert: 0 to 15 select VAUX0 to VAUX15 and 16
+      selects the dedicated VP/VN pair. The driver then programs the XADC
+      sequencer. When the property is absent the sequencer is left untouched.
+      The PL design has to route the VAUX inputs to the package pins.
+
+  xlnx,bipolar-channels:
+    type: array
+    description: |
+      Subset of xlnx,channels measured as bipolar (differential, -0.5 to 0.5 V)
+      inputs. All other channels are unipolar (0 to 1 V).
