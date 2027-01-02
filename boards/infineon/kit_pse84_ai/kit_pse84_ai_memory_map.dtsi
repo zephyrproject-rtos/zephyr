@@ -133,7 +133,7 @@
 			#address-cells = <1>;
 			#size-cells = <1>;
 			write-block-size = <16>;
-			erase-block-size = <65536>;
+			erase-block-size = <DT_SIZE_K(256)>;
 
 			partitions {
 				ranges;
@@ -162,7 +162,7 @@
 			#address-cells = <1>;
 			#size-cells = <1>;
 			write-block-size = <16>;
-			erase-block-size = <65536>;
+			erase-block-size = <DT_SIZE_K(256)>;
 
 			partitions {
 				ranges;
