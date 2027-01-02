@@ -1,7 +1,9 @@
+# prj.conf turns on CONFIG_DYNAMIC_INTERRUPTS, which platforms using a
+# switch-case software ISR table cannot provide, so every scenario except
+# arch.interrupt.isr_table_switch filters on it. It is not a common filter
+# because twister ANDs that into every scenario, including the one that
+# turns it off.
 common:
-  # prj.conf turns on CONFIG_DYNAMIC_INTERRUPTS, which platforms using a
-  # switch-case software ISR table cannot provide.
-  filter: CONFIG_DYNAMIC_INTERRUPTS
   tags:
     - kernel
     - interrupt
@@ -12,14 +14,16 @@ tests:
       # No trigger_irq implementation for the BCM2836 L1 + BCM2835 ARMC
       # interrupt controller pair in interrupt_util.h yet.
       - rpi_zero_2w
-    filter: not CONFIG_TRUSTED_EXECUTION_NONSECURE
+    filter: CONFIG_DYNAMIC_INTERRUPTS and not CONFIG_TRUSTED_EXECUTION_NONSECURE
   arch.interrupt.qemu_cortex_m0:
     platform_allow: qemu_cortex_m0
-    filter: not CONFIG_TRUSTED_EXECUTION_NONSECURE
+    filter: CONFIG_DYNAMIC_INTERRUPTS and not CONFIG_TRUSTED_EXECUTION_NONSECURE
     extra_configs:
       - CONFIG_QEMU_ICOUNT=y
   arch.interrupt.minimallibc:
-    filter: not CONFIG_TRUSTED_EXECUTION_NONSECURE and CONFIG_MINIMAL_LIBC_SUPPORTED
+    filter: >
+      CONFIG_DYNAMIC_INTERRUPTS and not CONFIG_TRUSTED_EXECUTION_NONSECURE
+      and CONFIG_MINIMAL_LIBC_SUPPORTED
     platform_exclude:
       - qemu_cortex_m0
       # No trigger_irq implementation for the BCM2836 L1 + BCM2835 ARMC
@@ -30,7 +34,9 @@ tests:
     extra_configs:
       - CONFIG_MINIMAL_LIBC=y
   arch.interrupt.qemu_cortex_m0.minimallibc:
-    filter: not CONFIG_TRUSTED_EXECUTION_NONSECURE and CONFIG_MINIMAL_LIBC_SUPPORTED
+    filter: >
+      CONFIG_DYNAMIC_INTERRUPTS and not CONFIG_TRUSTED_EXECUTION_NONSECURE
+      and CONFIG_MINIMAL_LIBC_SUPPORTED
     platform_allow: qemu_cortex_m0
     tags:
       - libc
@@ -39,9 +45,28 @@ tests:
       - CONFIG_MINIMAL_LIBC=y
   arch.interrupt.riscv_nested:
     arch_allow: riscv
-    filter: CONFIG_RISCV_HAS_NESTED_INTERRUPTS
+    filter: CONFIG_DYNAMIC_INTERRUPTS and CONFIG_RISCV_HAS_NESTED_INTERRUPTS
     extra_configs:
       - CONFIG_RISCV_NESTED_INTERRUPTS=y
+  arch.interrupt.isr_table_switch:
+    platform_key:
+      - arch
+    platform_exclude:
+      - qemu_cortex_m0
+      # No trigger_irq implementation for the BCM2836 L1 + BCM2835 ARMC
+      # interrupt controller pair in interrupt_util.h yet.
+      - rpi_zero_2w
+    filter: >
+      not CONFIG_TRUSTED_EXECUTION_NONSECURE and CONFIG_GEN_SW_ISR_TABLE_SWITCH
+      and not CONFIG_SOC_FAMILY_ITE_EC
+    extra_configs:
+      - CONFIG_DYNAMIC_INTERRUPTS=n
+      - CONFIG_GEN_SW_ISR_TABLE_SWITCH=y
+    # nested_irq.c only hardcodes IRQ lines for qemu_cortex_m3, and its
+    # fallback detects them at run time through CONFIG_DYNAMIC_INTERRUPTS,
+    # which this scenario disables. Any other Cortex-M skips test_nested_isr.
+    integration_platforms:
+      - qemu_cortex_m3
   arch.shared_interrupt:
     platform_exclude:
       # excluded because of failures during test_prevent_interruption
@@ -78,8 +103,8 @@ tests:
     # shared interrupt test requires two independent triggerable IRQ lines.
     # Writing MIP does not pend Espressif CPU interrupt lines.
     filter: >
-      not CONFIG_TRUSTED_EXECUTION_NONSECURE and not CONFIG_RISCV_S_MODE
-      and not CONFIG_SOC_FAMILY_ESPRESSIF
+      CONFIG_DYNAMIC_INTERRUPTS and not CONFIG_TRUSTED_EXECUTION_NONSECURE
+      and not CONFIG_RISCV_S_MODE and not CONFIG_SOC_FAMILY_ESPRESSIF
   arch.shared_interrupt.lto: &shared-interrupt-lto
     platform_exclude:
       # excluded because of failures during test_prevent_interruption
@@ -124,7 +149,8 @@ tests:
     # shared interrupt test requires two independent triggerable IRQ lines.
     # Writing MIP does not pend Espressif CPU interrupt lines.
     filter: >
-      not CONFIG_TRUSTED_EXECUTION_NONSECURE and CONFIG_ISR_TABLES_LOCAL_DECLARATION_SUPPORTED
+      CONFIG_DYNAMIC_INTERRUPTS and not CONFIG_TRUSTED_EXECUTION_NONSECURE
+      and CONFIG_ISR_TABLES_LOCAL_DECLARATION_SUPPORTED
       and not CONFIG_CODE_DATA_RELOCATION and not CONFIG_RISCV_S_MODE
       and not CONFIG_SOC_FAMILY_ESPRESSIF
   arch.shared_interrupt.lto.speed:
@@ -136,13 +162,13 @@ tests:
       - CONFIG_LTO=y
       - CONFIG_SPEED_OPTIMIZATIONS=y
   arch.interrupt.multilevel:
-    filter: CONFIG_MULTI_LEVEL_INTERRUPTS
+    filter: CONFIG_DYNAMIC_INTERRUPTS and CONFIG_MULTI_LEVEL_INTERRUPTS
     extra_args:
       - EXTRA_DTC_OVERLAY_FILE="multilevel_irq.overlay"
     extra_configs:
       - CONFIG_TEST_MULTILEVEL_IRQ=y
   arch.interrupt.multilevel_l3:
-    filter: CONFIG_MULTI_LEVEL_INTERRUPTS
+    filter: CONFIG_DYNAMIC_INTERRUPTS and CONFIG_MULTI_LEVEL_INTERRUPTS
     extra_args:
       - EXTRA_DTC_OVERLAY_FILE="multilevel_irq.overlay"
     extra_configs:
