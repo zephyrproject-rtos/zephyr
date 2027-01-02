@@ -79,6 +79,19 @@ Kernel
   ``*(".noinit.*kheap_buf__system_heap*")``. Calls to ``zephyr_code_relocate()`` that name the old
   file must use the new one.
 
+* :kconfig:option:`CONFIG_ASSERT_ON_ERRORS` and :kconfig:option:`CONFIG_NO_RUNTIME_CHECKS` can no
+  longer be selected together with :kconfig:option:`CONFIG_USERSPACE`. Both remove the argument
+  checks that system calls rely on to reject invalid arguments from user threads. A configuration
+  that sets one of them with user mode enabled now gets a Kconfig warning and is built with the
+  default :kconfig:option:`CONFIG_RUNTIME_ERROR_CHECKS`. Remove the setting from such
+  configurations.
+
+* :kconfig:option:`CONFIG_ASSERT_ON_ERRORS` now requires :kconfig:option:`CONFIG_ASSERT` and a
+  ``DEFAULT`` assert module that is not ``Off``. Without them the option removed the checks of
+  ``CHECKIF()`` instead of asserting them. Such a configuration now gets a Kconfig warning and is
+  built with :kconfig:option:`CONFIG_RUNTIME_ERROR_CHECKS`. To remove the checks on purpose, select
+  :kconfig:option:`CONFIG_NO_RUNTIME_CHECKS`.
+
 Boards
 ******
 

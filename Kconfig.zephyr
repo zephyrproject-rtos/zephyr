@@ -683,11 +683,15 @@ choice
 
 config ASSERT_ON_ERRORS
 	bool "Assert on all errors"
+	depends on !USERSPACE
+	depends on ASSERT && !ASSERT_MODULE_DEFAULT_LEVEL_OFF
 	help
-	  Assert on errors covered with the CHECKIF() macro.
+	  Assert on errors covered with the CHECKIF() macro. The assertions
+	  belong to the DEFAULT assert module.
 
 config NO_RUNTIME_CHECKS
 	bool "No runtime error checks"
+	depends on !USERSPACE
 	help
 	  Do not do any runtime checks or asserts when using the CHECKIF() macro.
 
@@ -695,7 +699,9 @@ config RUNTIME_ERROR_CHECKS
 	bool "Runtime error checks"
 	help
 	  Always perform runtime checks covered with the CHECKIF() macro. This
-	  option is the default and the only option used during testing.
+	  option is the default and the only option used during testing. It is
+	  the only option available with CONFIG_USERSPACE, as system calls rely
+	  on these checks to reject invalid arguments from user threads.
 
 endchoice
 
