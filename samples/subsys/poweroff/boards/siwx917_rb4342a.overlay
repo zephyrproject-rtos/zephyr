@@ -1,0 +1,20 @@
+/*
+ * Copyright (c) 2026 Silicon Laboratories Inc.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	aliases {
+		rtc = &rtc0;
+		sw0 = &button0;
+	};
+};
+
+&rtc0 {
+	wakeup-ctrls = <&wuc0 SIWX91X_WUC_RTC_ALARM>;
+	status = "okay";
+};
+
+&button0 {
+	gpios = <&uulpgpio 2 GPIO_ACTIVE_LOW>;
+};
