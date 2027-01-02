@@ -263,9 +263,6 @@ function renderKconfigEntry(entry) {
     permalink.href = '#' + entry.name;
     title.appendChild(permalink);
 
-    const permalinkText = document.createTextNode('\uf0c1');
-    permalink.appendChild(permalinkText);
-
     /* details */
     const details = document.createElement('dd');
     container.append(details);
