@@ -719,15 +719,18 @@ static int spi_stm32_shift_fifo(SPI_TypeDef *spi, struct spi_stm32_data *data)
 	uint32_t transfer_dir = ll_get_transfer_direction(spi);
 
 	if (transfer_dir == STM32_SPI_FULL_DUPLEX) {
-		if (LL_SPI_IsActiveFlag_DXP(spi) && data->tx_len != 0U && data->rx_len != 0U) {
-			/* Complete data packet is available and complete data packet can be sent.
-			 * First read the RxFIFO until threshold is reached then fill the TxFIFO
+		if (LL_SPI_IsActiveFlag_DXP(spi)) {
+			/* First read the RxFIFO until threshold is reached then fill the TxFIFO
 			 * until threshold is reached or all data for the transfer are sent.
 			 * The order is important to prevent overruns. This allows using the FIFOs
 			 * to their full capacity.
 			 */
-			spi_stm32_read_fifo(spi, data);
-			spi_stm32_send_fifo(spi, data);
+			if (data->rx_len != 0U) {
+				spi_stm32_read_fifo(spi, data);
+			}
+			if (data->tx_len != 0U) {
+				spi_stm32_send_fifo(spi, data);
+			}
 		}
 	} else if (transfer_dir == STM32_SPI_HALF_DUPLEX_RX) {
 		if (ll_rx_is_not_empty(spi) && data->rx_len != 0U) {
@@ -1032,6 +1035,23 @@ static int spi_dma_start(const struct device *dev, uint32_t transfer_dir, bool e
 }
 #endif /* CONFIG_SPI_STM32_DMA */
 
+#if DT_HAS_COMPAT_STATUS_OKAY(st_stm32h7_spi)
+static void spi_stm32_fill_tx_fifo(const struct device *dev)
+{
+	const struct spi_stm32_config *cfg = dev->config;
+	struct spi_stm32_data *data = dev->data;
+	SPI_TypeDef *spi = cfg->spi;
+
+	const uint8_t dfs = bits2bytes(data->ctx.config->operation);
+	const uint8_t fifo_size_frames = MAX(cfg->fifo_size / dfs, 1U);
+	const uint8_t fifos_to_load = DIV_ROUND_UP(
+		MIN(fifo_size_frames, data->tx_len), data->fifo_threshold);
+	for (uint8_t i = 0; i < fifos_to_load; ++i) {
+		spi_stm32_send_fifo(spi, data);
+	}
+}
+#endif /* DT_HAS_COMPAT_STATUS_OKAY(st_stm32h7_spi) */
+
 static void spi_stm32_msg_start(const struct device *dev, bool is_rx_empty)
 {
 	const struct spi_stm32_config *cfg = dev->config;
@@ -1085,11 +1105,11 @@ static void spi_stm32_msg_start(const struct device *dev, bool is_rx_empty)
 			if (ll_get_transfer_size(spi) != 0U) {
 #if DT_HAS_COMPAT_STATUS_OKAY(st_stm32h7_spi)
 				/* H7 with FIFO full-duplex:
-				 * Fill the TX FIFO with as many frames as possible,
-				 * up to the FIFO threshold. The DXP ISR will keep the
+				 * Fill the TX FIFO completely, with as many frames as possible,
+				 * up to the FIFO size. The DXP ISR will keep the
 				 * FIFO full until all data is sent.
 				 */
-				spi_stm32_send_fifo(spi, data);
+				spi_stm32_fill_tx_fifo(dev);
 				ll_enable_int_dxp(spi);
 #endif /* DT_HAS_COMPAT_STATUS_OKAY(st_stm32h7_spi) */
 			} else {
@@ -1122,14 +1142,11 @@ static void spi_stm32_msg_start(const struct device *dev, bool is_rx_empty)
 	} else {
 #if DT_HAS_COMPAT_STATUS_OKAY(st_stm32h7_spi)
 		if (transfer_dir == STM32_SPI_FULL_DUPLEX &&
-		    LL_SPI_GetMode(spi) == LL_SPI_MODE_MASTER &&
-		    ll_get_transfer_size(spi) != 0U) {
-			/* Polling mode: send the first frame so that only DXP and EOT are
-			 * checked next.
+		    LL_SPI_GetMode(spi) == LL_SPI_MODE_MASTER && ll_get_transfer_size(spi) != 0U) {
+			/* Polling mode: fill the TX FIFO completely so that only DXP and EOT are
+			 * checked next and there is no idle time in-between the FIFO transfers.
 			 */
-			struct spi_stm32_data *data = dev->data;
-
-			spi_stm32_send_fifo(spi, data);
+			spi_stm32_fill_tx_fifo(dev);
 		}
 #endif /* DT_HAS_COMPAT_STATUS_OKAY(st_stm32h7_spi) */
 	}
