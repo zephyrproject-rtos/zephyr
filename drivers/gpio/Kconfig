@@ -14,6 +14,15 @@ module = GPIO
 module-str = gpio
 source "subsys/logging/Kconfig.template.log_config"
 
+config LIBRARY_DRIVERS_GPIO_INTERFACE
+	bool "Build the GPIO drivers in the target that links them"
+	help
+	  Make drivers__gpio a CMake INTERFACE library, so the GPIO driver
+	  sources compile in the target that links it, app if none does. The
+	  application may then build them in one translation unit with other
+	  sources, for example with the CMake UNITY_GROUP source property, so
+	  calls through the GPIO API can be inlined at the call site.
+
 config GPIO_SHELL
 	bool "GPIO Shell"
 	depends on SHELL

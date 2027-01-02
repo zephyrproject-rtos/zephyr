@@ -678,6 +678,18 @@ endmacro()
    Create a Zephyr library with an explicitly given name.  This sets the
    :cmake:variable:`ZEPHYR_CURRENT_LIBRARY` variable to the given name.
 
+   If the Kconfig option ``LIBRARY_<NAME>_INTERFACE`` is enabled, the
+   library is created as an ``INTERFACE`` library. ``<NAME>`` is the library
+   name in upper case, with ``__`` replaced by ``_``, for example
+   ``LIBRARY_DRIVERS_GPIO_INTERFACE`` for ``drivers__gpio``. Its
+   sources, compile definitions, include directories and options then apply
+   to the one target that links it, where the application may combine the
+   sources with others into one translation unit, for example with the
+   ``UNITY_GROUP`` source property. The application links the library with
+   ``target_link_libraries(<target> PRIVATE <name>)``. If no target links it,
+   ``app`` does. Linking it from more than one target is an error, since its
+   sources would compile once per target.
+
 #]=======================================================================]
 macro(zephyr_library_named name)
   zephyr_check_no_arguments(zephyr_library_named ${ARGN})
@@ -685,11 +697,20 @@ macro(zephyr_library_named name)
   # This is a macro because we need add_library() to be executed
   # within the scope of the caller.
   set(ZEPHYR_CURRENT_LIBRARY ${name})
-  add_library(${name} STATIC "")
 
-  zephyr_append_cmake_library(${name})
-
-  target_link_libraries(${name} PUBLIC zephyr_interface)
+  string(MAKE_C_IDENTIFIER "${name}" zephyr_library_symbol)
+  string(REPLACE "__" "_" zephyr_library_symbol "${zephyr_library_symbol}")
+  string(TOUPPER "${zephyr_library_symbol}" zephyr_library_symbol)
+  if(CONFIG_LIBRARY_${zephyr_library_symbol}_INTERFACE)
+    add_library(${name} INTERFACE)
+    set_property(GLOBAL APPEND PROPERTY ZEPHYR_SOURCE_INTERFACE_LIBS ${name})
+    target_link_libraries(${name} INTERFACE zephyr_interface)
+  else()
+    add_library(${name} STATIC "")
+    zephyr_append_cmake_library(${name})
+    target_link_libraries(${name} PUBLIC zephyr_interface)
+  endif()
+  unset(zephyr_library_symbol)
 endmacro()
 
 #[=======================================================================[.rst:
@@ -753,6 +774,82 @@ function(zephyr_link_interface interface)
   target_link_libraries(${interface} INTERFACE zephyr_interface)
 endfunction()
 
+# Set <var> to the scope the zephyr_library_* functions use on the current
+# library: <scope> normally, INTERFACE when it is an INTERFACE library.
+function(zephyr_library_scope scope var)
+  get_target_property(type ${ZEPHYR_CURRENT_LIBRARY} TYPE)
+  if(type STREQUAL "INTERFACE_LIBRARY")
+    set(${var} INTERFACE PARENT_SCOPE)
+  else()
+    set(${var} ${scope} PARENT_SCOPE)
+  endif()
+endfunction()
+
+# Check that each Zephyr INTERFACE library is linked by exactly one target,
+# so its sources compile once, and link it into app if no target links it.
+# Called deferred from kernel.cmake after the application CMakeLists.txt.
+function(zephyr_source_interface_libs_link)
+  get_property(libs GLOBAL PROPERTY ZEPHYR_SOURCE_INTERFACE_LIBS)
+  if(NOT libs)
+    return()
+  endif()
+
+  set(targets)
+  set(dirs ${CMAKE_SOURCE_DIR})
+  while(dirs)
+    list(POP_FRONT dirs dir)
+    get_property(dir_targets DIRECTORY ${dir} PROPERTY BUILDSYSTEM_TARGETS)
+    get_property(subdirs DIRECTORY ${dir} PROPERTY SUBDIRECTORIES)
+    list(APPEND targets ${dir_targets})
+    list(APPEND dirs ${subdirs})
+  endwhile()
+
+  foreach(lib ${libs})
+    set(users)
+    foreach(target ${targets})
+      get_target_property(type ${target} TYPE)
+      if(type STREQUAL "UTILITY")
+        continue()
+      endif()
+
+      # A link that propagates passes the sources on to every consumer of
+      # the target. Only another Zephyr INTERFACE library may do that, as it
+      # has one consumer itself.
+      get_target_property(interface_links ${target} INTERFACE_LINK_LIBRARIES)
+      if(lib IN_LIST interface_links)
+        if(type STREQUAL "INTERFACE_LIBRARY" AND target IN_LIST libs)
+          list(APPEND users ${target})
+          continue()
+        endif()
+        message(FATAL_ERROR "${target} must link ${lib} PRIVATE: the sources of "
+                            "an INTERFACE library compile in every target it reaches")
+      endif()
+
+      if(NOT type STREQUAL "INTERFACE_LIBRARY")
+        get_target_property(links ${target} LINK_LIBRARIES)
+        if(lib IN_LIST links)
+          list(APPEND users ${target})
+        endif()
+      endif()
+    endforeach()
+
+    list(LENGTH users count)
+    if(count EQUAL 0)
+      target_link_libraries(app PRIVATE ${lib})
+    elseif(count GREATER 1)
+      message(FATAL_ERROR "${lib} is an INTERFACE library linked by ${users}: "
+                          "its sources must compile in one target only")
+    else()
+      # The target may be one the application created, which does not wait
+      # for the generated headers like the Zephyr libraries do.
+      get_target_property(type ${users} TYPE)
+      if(NOT type STREQUAL "INTERFACE_LIBRARY")
+        add_dependencies(${users} zephyr_generated_headers)
+      endif()
+    endif()
+  endforeach()
+endfunction()
+
 #
 # zephyr_library versions of normal CMake target_<func> functions
 # Note, paths passed to this function must be relative in order
@@ -767,7 +864,8 @@ endfunction()
 
 #]=======================================================================]
 function(zephyr_library_sources source)
-  target_sources(${ZEPHYR_CURRENT_LIBRARY} PRIVATE ${source} ${ARGN})
+  zephyr_library_scope(PRIVATE scope)
+  target_sources(${ZEPHYR_CURRENT_LIBRARY} ${scope} ${source} ${ARGN})
 endfunction()
 
 #[=======================================================================[.rst:
@@ -777,7 +875,8 @@ endfunction()
 
 #]=======================================================================]
 function(zephyr_library_include_directories)
-  target_include_directories(${ZEPHYR_CURRENT_LIBRARY} PRIVATE ${ARGN})
+  zephyr_library_scope(PRIVATE scope)
+  target_include_directories(${ZEPHYR_CURRENT_LIBRARY} ${scope} ${ARGN})
 endfunction()
 
 #[=======================================================================[.rst:
@@ -788,7 +887,8 @@ endfunction()
 
 #]=======================================================================]
 function(zephyr_library_link_libraries item)
-  target_link_libraries(${ZEPHYR_CURRENT_LIBRARY} PUBLIC ${item} ${ARGN})
+  zephyr_library_scope(PUBLIC scope)
+  target_link_libraries(${ZEPHYR_CURRENT_LIBRARY} ${scope} ${item} ${ARGN})
 endfunction()
 
 #[=======================================================================[.rst:
@@ -799,7 +899,8 @@ endfunction()
 
 #]=======================================================================]
 function(zephyr_library_compile_definitions item)
-  target_compile_definitions(${ZEPHYR_CURRENT_LIBRARY} PRIVATE ${item} ${ARGN})
+  zephyr_library_scope(PRIVATE scope)
+  target_compile_definitions(${ZEPHYR_CURRENT_LIBRARY} ${scope} ${item} ${ARGN})
 endfunction()
 
 #[=======================================================================[.rst:
@@ -830,7 +931,8 @@ function(zephyr_library_compile_options item)
     target_compile_options(${lib_name} INTERFACE ${item} ${ARGN})
   endif()
 
-  target_link_libraries(${ZEPHYR_CURRENT_LIBRARY} PRIVATE ${lib_name})
+  zephyr_library_scope(PRIVATE scope)
+  target_link_libraries(${ZEPHYR_CURRENT_LIBRARY} ${scope} ${lib_name})
 endfunction()
 
 #[=======================================================================[.rst:
@@ -918,6 +1020,11 @@ endfunction()
    :c:macro:`K_APPMEM_PARTITION_DEFINE` in source code.
 #]=======================================================================]
 function(zephyr_library_app_memory partition)
+  get_target_property(type ${ZEPHYR_CURRENT_LIBRARY} TYPE)
+  if(type STREQUAL "INTERFACE_LIBRARY")
+    message(FATAL_ERROR "zephyr_library_app_memory(): ${ZEPHYR_CURRENT_LIBRARY} "
+                        "is an INTERFACE library and has no archive to place")
+  endif()
   set_property(TARGET zephyr_property_target
                APPEND PROPERTY COMPILE_OPTIONS
                "-l" $<TARGET_FILE_NAME:${ZEPHYR_CURRENT_LIBRARY}> "${partition}")
@@ -2036,6 +2143,14 @@ function(zephyr_code_relocate)
     message(FATAL_ERROR "zephyr_code_relocate() requires a LOCATION argument")
   endif()
   if(CODE_REL_LIBRARY)
+    if(TARGET ${CODE_REL_LIBRARY})
+      get_target_property(type ${CODE_REL_LIBRARY} TYPE)
+    endif()
+    if(type STREQUAL "INTERFACE_LIBRARY")
+      message(FATAL_ERROR "zephyr_code_relocate(): ${CODE_REL_LIBRARY} is an "
+                          "INTERFACE library, relocate the target that links it")
+    endif()
+
     # Use cmake generator expression to convert library to file list,
     # supporting relative and absolute paths
     set(genex_src_dir "$<TARGET_PROPERTY:${CODE_REL_LIBRARY},SOURCE_DIR>")
