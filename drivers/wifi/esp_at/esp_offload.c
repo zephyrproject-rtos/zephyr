@@ -568,7 +568,7 @@ static int esp_send(struct net_pkt *pkt,
 static int cmd_ciprecvdata_parse(struct esp_socket *sock,
 				 struct net_buf *buf, uint16_t len,
 				 int *data_offset, int *data_len, char *ip_str,
-				 int *port)
+				 size_t ip_str_size, int *port)
 {
 	char cmd_buf[CIPRECVDATA_CMD_MAX_LEN + 1];
 	char *endptr;
@@ -587,11 +587,20 @@ static int cmd_ciprecvdata_parse(struct esp_socket *sock,
 	*data_len = strtol(&cmd_buf[len], &endptr, 10);
 
 #if defined(CONFIG_WIFI_ESP_AT_CIPDINFO_USE) && !defined(CONFIG_WIFI_ESP_AT_VERSION_1_7)
+	if (*endptr == '\0') {
+		return (match_len < CIPRECVDATA_CMD_MAX_LEN) ? -EAGAIN : -EBADMSG;
+	}
+
 	char *strstart = endptr + 1;
 	char *strend = strchr(strstart, ',');
 
-	if (strstart == NULL || strend == NULL) {
-		return -EAGAIN;
+	if (strend == NULL) {
+		return (match_len < CIPRECVDATA_CMD_MAX_LEN) ? -EAGAIN : -EBADMSG;
+	}
+
+	if ((size_t)(strend - strstart) >= ip_str_size) {
+		LOG_ERR("Invalid cmd: %s", cmd_buf);
+		return -EBADMSG;
 	}
 
 	memcpy(ip_str, strstart, strend - strstart);
@@ -599,6 +608,7 @@ static int cmd_ciprecvdata_parse(struct esp_socket *sock,
 	*port = strtol(strend + 1, &endptr, 10);
 #else
 	ARG_UNUSED(ip_str);
+	ARG_UNUSED(ip_str_size);
 	ARG_UNUSED(port);
 #endif
 
@@ -647,16 +657,18 @@ MODEM_CMD_DIRECT_DEFINE(on_cmd_ciprecvdata)
 	int port = 0;
 
 	err = cmd_ciprecvdata_parse(sock, data->rx_buf, len, &data_offset,
-				    &data_len, raw_remote_ip, &port);
+				    &data_len, raw_remote_ip,
+				    NET_INET_ADDRSTRLEN + 2, &port);
 #else
 	err = cmd_ciprecvdata_parse(sock, data->rx_buf, len, &data_offset,
-				    &data_len, NULL, NULL);
+				    &data_len, NULL, 0, NULL);
 #endif
 	if (err) {
 		if (err == -EAGAIN) {
 			goto socket_unref;
 		}
 
+		err = len;
 		goto socket_unref;
 	}
 
@@ -681,7 +693,7 @@ MODEM_CMD_DIRECT_DEFINE(on_cmd_ciprecvdata)
 
 	if (net_addr_pton(NET_AF_INET, remote_ip_addr, &recv_addr->sin_addr) < 0) {
 		LOG_ERR("Invalid src addr %s", remote_ip_addr);
-		err = -EIO;
+		err = data_offset + data_len;
 		goto socket_unref;
 	}
 #endif
