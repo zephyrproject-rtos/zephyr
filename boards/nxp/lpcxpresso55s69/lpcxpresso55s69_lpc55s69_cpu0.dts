@@ -10,6 +10,8 @@
 #include "lpcxpresso55s69.dtsi"
 #include <zephyr/dt-bindings/pwm/pwm.h>
 #include <zephyr/dt-bindings/input/input-event-codes.h>
+#include <freq.h>
+#include <zephyr/dt-bindings/clock-management/clock-management.h>
 
 / {
 	compatible = "nxp,lpc55xxx", "nxp,lpc";
@@ -78,6 +80,56 @@
 			status = "okay";
 		};
 	};
+
+	clock_domains: clock-domains {
+		sys_clk_domain: sys-clk-domain {
+			compatible = "clock-domain";
+			#clock-state-cells = <1>;
+
+			/* 144 MHz setpoint for CPU core clock */
+			sys_clk_144mhz: sys_clk_144mhz {
+				compatible = "clock-state";
+				clocks = <&ahbclkdiv 1 &fro_12m 1 &mainclkselb 0 &mainclksela 0
+					  &xtal32m 1 &clk_in_en 1 &pll1clksel 1
+					  &pll1_pdec 2 &pll1 8 144 0 55 31
+					  &pll1_directo 0 &pll1_bypass 0
+					  &mainclkselb 2>;
+			};
+		};
+
+		frohfdiv_domain: frohfdiv-domain {
+			compatible = "clock-domain";
+			#clock-state-cells = <1>;
+
+			/* FROHF clock domain */
+			frohfdiv_96m: frohfdiv_96m {
+				compatible = "clock-state";
+				clocks = <&frohfdiv 1>;
+			};
+		};
+
+		fc0_domain: fc0-domain {
+			compatible = "clock-domain";
+			#clock-state-cells = <1>;
+
+			/* 96 MHz setpoint for Flexcomm0 clock using FROHF */
+			fxcom0_96mhz: fxcom0_96mhz {
+				compatible = "clock-state";
+				clocks = <&fcclksel0 3>;
+			};
+		};
+
+		fc2_domain: fc2-domain {
+			compatible = "clock-domain";
+			#clock-state-cells = <1>;
+
+			/* 96 MHz setpoint for Flexcomm0 clock using FROHF */
+			fxcom2_96mhz: fxcom2_96mhz {
+				compatible = "clock-state";
+				clocks = <&fcclksel2 3>;
+			};
+		};
+	};
 };
 
 /*
@@ -113,7 +165,19 @@
 };
 
 &flexcomm0 {
+	clock-request-0 = <&fc0_domain CLK_STATE_0 &frohfdiv_domain CLK_STATE_0>;
+	clock-request-names = "default";
 	status = "okay";
+};
+
+&cpu0 {
+	clock-request-0 = <&sys_clk_domain CLK_STATE_0>;
+	clock-request-names = "default";
+};
+
+&flexcomm2 {
+	clock-request-0 = <&fc2_domain CLK_STATE_0 &frohfdiv_domain CLK_STATE_0>;
+	clock-request-names = "default";
 };
 
 &flexcomm4 {

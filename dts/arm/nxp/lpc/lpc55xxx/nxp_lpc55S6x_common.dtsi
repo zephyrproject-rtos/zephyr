@@ -29,12 +29,14 @@
 		#address-cells = <1>;
 		#size-cells = <0>;
 
-		cpu@0 {
+		cpu0: cpu@0 {
 			compatible = "arm,cortex-m33f";
 			reg = <0>;
 			#address-cells = <1>;
 			#size-cells = <1>;
 			cpu-power-states = <&sleep>;
+			clock-outputs = <&system_clock>;
+			clock-output-names = "default";
 
 			mpu: mpu@e000ed90 {
 				compatible = "arm,armv8m-mpu";
@@ -377,6 +379,8 @@
 		resets = <&reset NXP_SYSCON_RESET(1, 11)>;
 		dmas = <&dma0 4>, <&dma0 5>;
 		dma-names = "rx", "tx";
+		clock-outputs = <&fxcom0_clock>;
+		clock-output-names = "default";
 		status = "disabled";
 	};
 
@@ -388,6 +392,8 @@
 		resets = <&reset NXP_SYSCON_RESET(1, 12)>;
 		dmas = <&dma0 6>, <&dma0 7>;
 		dma-names = "rx", "tx";
+		clock-outputs = <&fxcom1_clock>;
+		clock-output-names = "default";
 		status = "disabled";
 	};
 
@@ -399,6 +405,8 @@
 		resets = <&reset NXP_SYSCON_RESET(1, 13)>;
 		dmas = <&dma0 10>, <&dma0 11>;
 		dma-names = "rx", "tx";
+		clock-outputs = <&fxcom2_clock>;
+		clock-output-names = "default";
 		status = "disabled";
 	};
 
@@ -410,6 +418,8 @@
 		resets = <&reset NXP_SYSCON_RESET(1, 14)>;
 		dmas = <&dma0 8>, <&dma0 9>;
 		dma-names = "rx", "tx";
+		clock-outputs = <&fxcom3_clock>;
+		clock-output-names = "default";
 		status = "disabled";
 	};
 
@@ -421,6 +431,8 @@
 		resets = <&reset NXP_SYSCON_RESET(1, 15)>;
 		dmas = <&dma0 12>, <&dma0 13>;
 		dma-names = "rx", "tx";
+		clock-outputs = <&fxcom4_clock>;
+		clock-output-names = "default";
 		status = "disabled";
 	};
 
@@ -478,6 +490,8 @@
 		resets = <&reset NXP_SYSCON_RESET(1, 16)>;
 		dmas = <&dma0 14>, <&dma0 15>;
 		dma-names = "rx", "tx";
+		clock-outputs = <&fxcom5_clock>;
+		clock-output-names = "default";
 		status = "disabled";
 	};
 
@@ -489,6 +503,8 @@
 		resets = <&reset NXP_SYSCON_RESET(1, 17)>;
 		dmas = <&dma0 16>, <&dma0 17>;
 		dma-names = "rx", "tx";
+		clock-outputs = <&fxcom6_clock>;
+		clock-output-names = "default";
 		status = "disabled";
 	};
 
@@ -500,6 +516,8 @@
 		resets = <&reset NXP_SYSCON_RESET(1, 18)>;
 		dmas = <&dma0 18>, <&dma0 19>;
 		dma-names = "rx", "tx";
+		clock-outputs = <&fxcom7_clock>;
+		clock-output-names = "default";
 		status = "disabled";
 	};
 
@@ -593,3 +611,5 @@
 &nvic {
 	arm,num-irq-priority-bits = <3>;
 };
+
+#include "nxp_lpc55Sxx_clocks.dtsi"
