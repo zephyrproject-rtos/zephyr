@@ -25,4 +25,20 @@ config ATOMIC_OPERATIONS_C
 	  do not have support for atomic operations in their instruction
 	  set, or haven't been implemented yet during bring-up, and also
 	  the compiler does not have support for the atomic __sync_* builtins.
+
+config ATOMIC_OPERATIONS_C_ARCH
+	bool
+	depends on ATOMIC_OPERATIONS_C
+	help
+	  Combination of ATOMIC_OPERATIONS_C and ATOMIC_OPERATIONS_ARCH.
+	  The architecture implements the actual atomic APIs and Zephyr
+	  provides userspace wrappers from ATOMIC_OPERATIONS_C. Use this
+	  if your platform:
+	  - Does not have built-in atomic instructions.
+	  - Needs architecture-specific atomic implementation with kernel
+	    privileges
+	  - Needs Zephyr userspace applications to work with the atomic
+	    implementation.
+	  IMPORTANT: The architecture atomics implementation must be
+	  complete and fully working with SMP if CONFIG_SMP is enabled.
 endmenu
