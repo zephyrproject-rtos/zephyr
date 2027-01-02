@@ -300,7 +300,7 @@ manifest:
       revision: 48bbd3eacd36e99a57317a0a4867002e0b09e183
       path: modules/lib/liblc3
     - name: libmctp
-      revision: b6be45dfc5c67c43c3a5e12589ae3845ea00ab5e
+      revision: pull/4/head
       path: modules/lib/libmctp
     - name: libmetal
       revision: e425e3bc3670aada8801886f0ad7c87956aecdee

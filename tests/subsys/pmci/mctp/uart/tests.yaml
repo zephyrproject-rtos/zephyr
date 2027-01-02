@@ -8,3 +8,19 @@ tests:
       - uart
     harness_config:
       fixture: uart_loopback
+  pmci.mctp.uart.ping_pong.emul:
+    platform_allow:
+      - native_sim
+      - native_sim/native/64
+    integration_platforms:
+      - native_sim/native/64
+    extra_args:
+      - EXTRA_DTC_OVERLAY_FILE=uart_emul_loopback.overlay
+    extra_configs:
+      - CONFIG_EMUL=y
+      # Like an interrupt on hardware, UART events must not be preempted by
+      # the test thread, which tears down MCTP once a reply arrives
+      - CONFIG_UART_EMUL_WORK_Q_PRIORITY=-2
+    tags:
+      - mctp
+      - uart
