@@ -44,6 +44,9 @@ LOG_MODULE_REGISTER(intc_plic, CONFIG_LOG_DEFAULT_LEVEL);
 #define CONTEXT_ENABLE_SIZE 0x80
 #define CONTEXT_PENDING_BASE 0x1000
 
+/* Context of a CPU that the PLIC cannot interrupt */
+#define NO_CONTEXT UINT32_MAX
+
 /*
  * Trigger type is mentioned, but not defined in the RISCV PLIC specs.
  * However, it is defined and supported by at least the Andes & Telink datasheet, and supported
@@ -79,6 +82,13 @@ typedef uint32_t plic_cpumask_t;
 #endif /* CONFIG_PLIC_IRQ_AFFINITY */
 
 typedef void (*riscv_plic_irq_config_func_t)(void);
+
+/* Hart and context of an interrupts-extended entry */
+struct plic_hart_context {
+	uint32_t hartid;
+	uint32_t context;
+};
+
 struct plic_config {
 	mem_addr_t prio;
 	mem_addr_t irq_en;
@@ -97,7 +107,9 @@ struct plic_config {
 	uint32_t irq;
 	riscv_plic_irq_config_func_t irq_config_func;
 	const struct _isr_table_entry *isr_table;
-	const uint32_t *const hart_context;
+	/* Context of each hart that has one on the interrupt line of the handler */
+	const struct plic_hart_context *hart_context;
+	size_t hart_context_len;
 };
 
 struct plic_stats {
@@ -107,6 +119,8 @@ struct plic_stats {
 
 struct plic_data {
 	struct k_spinlock lock;
+	/* Context of each CPU, found from its hart ID when the driver starts, or NO_CONTEXT */
+	uint32_t cpu_context[CONFIG_MP_MAX_NUM_CPUS];
 
 #ifdef CONFIG_PLIC_SHELL_IRQ_COUNT
 	struct plic_stats stats;
@@ -138,11 +152,23 @@ static inline uint32_t get_plic_enabled_size(const struct device *dev)
 	return local_irq_to_reg_index(config->nr_irqs) + 1;
 }
 
-static ALWAYS_INLINE uint32_t get_hart_context(const struct device *dev, uint32_t hartid)
+/* Hart ID of a CPU */
+static inline uint32_t get_cpu_hartid(uint32_t cpu_num)
 {
-	const struct plic_config *config = dev->config;
+#if CONFIG_MP_MAX_NUM_CPUS > 1
+	return (uint32_t)_kernel.cpus[cpu_num].arch.hartid;
+#else
+	ARG_UNUSED(cpu_num);
 
-	return config->hart_context[hartid];
+	return arch_proc_id();
+#endif
+}
+
+static ALWAYS_INLINE uint32_t get_cpu_context(const struct device *dev, uint32_t cpu_num)
+{
+	const struct plic_data *data = dev->data;
+
+	return data->cpu_context[cpu_num];
 }
 
 static ALWAYS_INLINE uint32_t get_irq_cpumask(const struct device *dev, uint32_t local_irq)
@@ -162,16 +188,11 @@ static ALWAYS_INLINE uint32_t get_irq_cpumask(const struct device *dev, uint32_t
 static inline mem_addr_t get_context_en_addr(const struct device *dev, uint32_t cpu_num)
 {
 	const struct plic_config *config = dev->config;
-	uint32_t hartid;
+
 	/*
 	 * We want to return the irq_en address for the context of given hart.
 	 */
-#if CONFIG_MP_MAX_NUM_CPUS > 1
-	hartid = _kernel.cpus[cpu_num].arch.hartid;
-#else
-	hartid = arch_proc_id();
-#endif
-	return config->irq_en + get_hart_context(dev, hartid) * CONTEXT_ENABLE_SIZE;
+	return config->irq_en + get_cpu_context(dev, cpu_num) * CONTEXT_ENABLE_SIZE;
 }
 
 static inline mem_addr_t get_claim_complete_addr(const struct device *dev)
@@ -182,21 +203,15 @@ static inline mem_addr_t get_claim_complete_addr(const struct device *dev)
 	 * We want to return the claim complete addr for the hart's context.
 	 */
 
-	return config->reg + get_hart_context(dev, arch_proc_id()) * CONTEXT_SIZE + CONTEXT_CLAIM;
+	return config->reg + get_cpu_context(dev, arch_curr_cpu()->id) * CONTEXT_SIZE +
+	       CONTEXT_CLAIM;
 }
 
 static inline mem_addr_t get_threshold_priority_addr(const struct device *dev, uint32_t cpu_num)
 {
 	const struct plic_config *config = dev->config;
-	uint32_t hartid;
 
-#if CONFIG_MP_MAX_NUM_CPUS > 1
-	hartid = _kernel.cpus[cpu_num].arch.hartid;
-#else
-	hartid = arch_proc_id();
-#endif
-
-	return config->reg + (get_hart_context(dev, hartid) * CONTEXT_SIZE);
+	return config->reg + (get_cpu_context(dev, cpu_num) * CONTEXT_SIZE);
 }
 
 #ifdef CONFIG_PLIC_SUPPORTS_SOFT_INTERRUPT
@@ -253,10 +268,14 @@ static void plic_irq_enable_set_state(uint32_t irq, bool enable)
 	const uint32_t local_irq = irq_from_level_2(irq);
 
 	for (uint32_t cpu_num = 0; cpu_num < arch_num_cpus(); cpu_num++) {
-		mem_addr_t en_addr =
-			get_context_en_addr(dev, cpu_num) + local_irq_to_reg_offset(local_irq);
+		mem_addr_t en_addr;
 		uint32_t en_value;
 
+		if (get_cpu_context(dev, cpu_num) == NO_CONTEXT) {
+			continue;
+		}
+
+		en_addr = get_context_en_addr(dev, cpu_num) + local_irq_to_reg_offset(local_irq);
 		en_value = sys_read32(en_addr);
 		WRITE_BIT(en_value, local_irq & PLIC_REG_MASK,
 			  enable ? (get_irq_cpumask(dev, local_irq) & BIT(cpu_num)) != 0 : false);
@@ -281,9 +300,19 @@ static void plic_complete_interrupt(const struct device *dev, uint32_t local_irq
 {
 	struct plic_data *data = dev->data;
 	k_spinlock_key_t key = k_spin_lock(&data->lock);
+	uint32_t cpu_num = arch_curr_cpu()->id;
+
+	/*
+	 * A CPU without a context has no interrupt to complete. Check it with the lock held, as
+	 * the caller can move to another CPU before that.
+	 */
+	if (get_cpu_context(dev, cpu_num) == NO_CONTEXT) {
+		k_spin_unlock(&data->lock, key);
+		return;
+	}
+
 	mem_addr_t claim_complete_addr = get_claim_complete_addr(dev);
-	mem_addr_t en_addr =
-		get_context_en_addr(dev, arch_curr_cpu()->id) + local_irq_to_reg_offset(local_irq);
+	mem_addr_t en_addr = get_context_en_addr(dev, cpu_num) + local_irq_to_reg_offset(local_irq);
 	uint32_t en_value = sys_read32(en_addr);
 	uint32_t en_bit = BIT(local_irq & PLIC_REG_MASK);
 
@@ -357,11 +386,19 @@ static int local_irq_is_enabled(const struct device *dev, uint32_t local_irq)
 {
 	uint32_t bit_position = local_irq & PLIC_REG_MASK;
 	int is_enabled = IS_ENABLED(CONFIG_PLIC_IRQ_AFFINITY) ? 0 : 1;
+	bool has_context = false;
 
 	for (uint32_t cpu_num = 0; cpu_num < arch_num_cpus(); cpu_num++) {
-		mem_addr_t en_addr =
-			get_context_en_addr(dev, cpu_num) + local_irq_to_reg_offset(local_irq);
-		uint32_t en_value = sys_read32(en_addr);
+		mem_addr_t en_addr;
+		uint32_t en_value;
+
+		if (get_cpu_context(dev, cpu_num) == NO_CONTEXT) {
+			continue;
+		}
+
+		has_context = true;
+		en_addr = get_context_en_addr(dev, cpu_num) + local_irq_to_reg_offset(local_irq);
+		en_value = sys_read32(en_addr);
 
 		if (IS_ENABLED(CONFIG_PLIC_IRQ_AFFINITY)) {
 			is_enabled |= !!(en_value & BIT(bit_position));
@@ -370,7 +407,8 @@ static int local_irq_is_enabled(const struct device *dev, uint32_t local_irq)
 		}
 	}
 
-	return is_enabled;
+	/* An interrupt that no CPU can get is not enabled */
+	return has_context ? is_enabled : 0;
 }
 
 /**
@@ -473,6 +511,19 @@ void z_riscv_log_saved_info(unsigned long cause)
 }
 
 #ifdef CONFIG_PLIC_IRQ_AFFINITY
+/* Check if a CPU mask has a CPU that the PLIC can interrupt */
+static bool cpumask_has_context(const struct device *dev, uint32_t cpumask)
+{
+	for (uint32_t cpu_num = 0; cpu_num < arch_num_cpus(); cpu_num++) {
+		if (((cpumask & BIT(cpu_num)) != 0U) &&
+		    (get_cpu_context(dev, cpu_num) != NO_CONTEXT)) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
 /**
  * @brief Set riscv PLIC-specific interrupt enable by cpu bitmask
  *
@@ -494,6 +545,11 @@ int riscv_plic_irq_set_affinity(uint32_t irq, uint32_t cpumask)
 
 	if ((cpumask & ~BIT_MASK(arch_num_cpus())) != 0) {
 		__ASSERT(false, "cpumask: 0x%X", cpumask);
+		return -EINVAL;
+	}
+
+	/* Applying such a mask would disable the IRQ on every CPU */
+	if ((cpumask != 0U) && !cpumask_has_context(dev, cpumask)) {
 		return -EINVAL;
 	}
 
@@ -553,11 +609,19 @@ static void plic_irq_handler(const struct device *dev)
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
 	const struct plic_config *config = dev->config;
-	mem_addr_t claim_complete_addr = get_claim_complete_addr(dev);
 	const struct _isr_table_entry *ite;
 	uint32_t cpu_id = arch_curr_cpu()->id;
+
+	/*
+	 * When the interrupt line is shared, another device can raise it on a CPU that has no
+	 * context on this PLIC, and so nothing to claim.
+	 */
+	if (get_cpu_context(dev, cpu_id) == NO_CONTEXT) {
+		return;
+	}
+
 	/* Get the IRQ number generating the interrupt */
-	const uint32_t local_irq = sys_read32(claim_complete_addr);
+	const uint32_t local_irq = sys_read32(get_claim_complete_addr(dev));
 
 #ifdef CONFIG_PLIC_SHELL_IRQ_COUNT
 	uint16_t *cpu_count = get_irq_hit_count_cpu(dev, cpu_id, local_irq);
@@ -673,6 +737,7 @@ static int plic_init(const struct device *dev)
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
 	const struct plic_config *config = dev->config;
+	struct plic_data *data = dev->data;
 	mem_addr_t en_addr, thres_prio_addr;
 #if !defined(CONFIG_PLIC_WARM_BOOT)
 	mem_addr_t prio_addr = config->prio;
@@ -680,6 +745,23 @@ static int plic_init(const struct device *dev)
 
 	/* Iterate through each of the contexts, HART + PRIV */
 	for (uint32_t cpu_num = 0; cpu_num < arch_num_cpus(); cpu_num++) {
+		uint32_t hartid = get_cpu_hartid(cpu_num);
+		size_t entry = 0;
+
+		while ((entry < config->hart_context_len) &&
+		       (config->hart_context[entry].hartid != hartid)) {
+			entry++;
+		}
+
+		if (entry == config->hart_context_len) {
+			/* Never fall back to a context that belongs to another hart */
+			data->cpu_context[cpu_num] = NO_CONTEXT;
+			LOG_WRN("%s has no context for hart 0x%x", dev->name, hartid);
+			continue;
+		}
+
+		data->cpu_context[cpu_num] = config->hart_context[entry].context;
+
 		en_addr = get_context_en_addr(dev, cpu_num);
 		thres_prio_addr = get_threshold_priority_addr(dev, cpu_num);
 
@@ -853,12 +935,22 @@ static int cmd_affinity_set(const struct shell *sh, size_t argc, char **argv)
 
 	if (local_irq != 0) {
 		irq = local_irq_to_irq(dev, local_irq);
-		riscv_plic_irq_set_affinity(irq, mask);
+		rc = riscv_plic_irq_set_affinity(irq, mask);
+		if (rc != 0) {
+			shell_error(sh, "Failed to set IRQ %d affinity to 0x%X: %d", local_irq,
+				    mask, rc);
+			return rc;
+		}
 		shell_print(sh, "IRQ %d affinity set to 0x%X", local_irq, mask);
 	} else {
 		for (local_irq = 1; local_irq < config->nr_irqs; local_irq++) {
 			irq = local_irq_to_irq(dev, local_irq);
-			riscv_plic_irq_set_affinity(irq, mask);
+			rc = riscv_plic_irq_set_affinity(irq, mask);
+			if (rc != 0) {
+				shell_error(sh, "Failed to set IRQ %d affinity to 0x%X: %d",
+					    local_irq, mask, rc);
+				return rc;
+			}
 		}
 		shell_print(sh, "All IRQ affinity set to 0x%X", mask);
 	}
@@ -1027,18 +1119,21 @@ SHELL_CMD_REGISTER(plic, &plic_cmds, "PLIC shell commands", NULL);
 	}
 
 /*
- * Context of each hart, indexed by hart ID. A hart without a context on @p hart_irq, such as
- * the monitor core of the FU540 in S-mode, leaves its slot unset. @p hart_irq is an argument
- * because PLIC_HART_IRQ() uses LISTIFY(), which does not expand inside another LISTIFY().
+ * Hart and context of each `interrupts-extended` entry on @p hart_irq: the position of an entry
+ * is the number of its context. A hart without a context on @p hart_irq, such as the monitor
+ * core of the FU540 in S-mode, has no entry. @p hart_irq is an argument because PLIC_HART_IRQ()
+ * uses LISTIFY(), which does not expand inside another LISTIFY().
  */
 #define HART_CONTEXTS(i, n, hart_irq)                                                              \
 	IF_ENABLED(IS_EQ(DT_INST_IRQN_BY_IDX(n, i), hart_irq),                                     \
-		   ([PLIC_HART_ID_BY_IDX(n, i)] = i,))
+		   ({PLIC_HART_ID_BY_IDX(n, i), i},))
 #define PLIC_HART_CONTEXT_DECLARE(n)                                                               \
-	INTC_PLIC_STATIC const uint32_t plic_hart_contexts_##n[DT_CHILD_NUM(DT_PATH(cpus))] = {    \
+	INTC_PLIC_STATIC const struct plic_hart_context plic_hart_contexts_##n[] = {               \
 		LISTIFY(DT_INST_NUM_IRQS(n), HART_CONTEXTS, (), n, PLIC_HART_IRQ(n))}
 
 #define PLIC_INTC_CONFIG_INIT(n)                                                                   \
+	BUILD_ASSERT(DT_INST_IRQ_BY_IDX(n, 0, irq) != UINT32_MAX,                                  \
+		     "the first interrupts-extended entry must be an existing context");           \
 	PLIC_INTC_IRQ_FUNC_DECLARE(n);                                                             \
 	PLIC_HART_CONTEXT_DECLARE(n);                                                              \
 	static const struct plic_config plic_config_##n = {                                        \
@@ -1056,6 +1151,7 @@ SHELL_CMD_REGISTER(plic, &plic_cmds, "PLIC shell commands", NULL);
 		.irq_config_func = plic_irq_config_func_##n,                                       \
 		.isr_table = &_sw_isr_table[INTC_INST_ISR_TBL_OFFSET(n)],                          \
 		.hart_context = plic_hart_contexts_##n,                                            \
+		.hart_context_len = ARRAY_SIZE(plic_hart_contexts_##n),                            \
 	};                                                                                         \
 	PLIC_INTC_IRQ_FUNC_DEFINE(n)
 
