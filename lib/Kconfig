@@ -11,6 +11,8 @@ menu "Additional libraries"
 
 source "lib/hash/Kconfig"
 
+source "lib/h5/Kconfig"
+
 source "lib/heap/Kconfig"
 
 source "lib/mem_blocks/Kconfig"

@@ -258,7 +258,12 @@ Libraries / Subsystems
 
   * The memref API provides reference counted memory allocations that can have several
     simultaneous owners (see :ref:`memref`).
+* Micro Core
 
+  * The experimental :ref:`micro_core` service transfers acknowledged payloads over
+    application-provided byte streams. It uses shared H:5 framing, payload CRC, link setup,
+    bounded retries and duplicate suppression. A two-board UART sample shows the transport
+    and resynchronization.
 * Networking
 
   * ARP: the number of packets queued for an unresolved neighbour is now bounded by

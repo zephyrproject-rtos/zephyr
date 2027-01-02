@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+mainmenu "H:5 codec test"
+
+source "Kconfig.zephyr"
+
+config TEST_H5_CODEC
+	bool
+	default y
+	select H5_CODEC
