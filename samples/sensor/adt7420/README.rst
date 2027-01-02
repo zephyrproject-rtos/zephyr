@@ -41,12 +41,12 @@ Building and Running
 This project outputs sensor data to the console. It requires an ADT7420
 sensor. It should work with any platform featuring a I2C peripheral interface.
 It does not work on QEMU.
-In this example below the :zephyr:board:`nrf52dk` board is used.
-
+The sample uses the sensor the ``ambient-temp0`` alias points to. The
+:zephyr:board:`adi_eval_adin1110ebz` has an ADT7420 on board:
 
 .. zephyr-app-commands::
    :zephyr-app: samples/sensor/adt7420
-   :board: nrf52dk/nrf52832
+   :board: adi_eval_adin1110ebz
    :goals: build flash
 
 Sample Output

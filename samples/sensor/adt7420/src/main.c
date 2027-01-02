@@ -12,7 +12,7 @@
 
 #define DELAY_WITHOUT_TRIGGER K_SECONDS(1)
 
-#define DEVICE_NODE DT_ALIAS(temp_sensor)
+#define DEVICE_NODE DT_ALIAS(ambient_temp0)
 
 #define UCEL_PER_CEL 1000000
 #define UCEL_PER_MCEL 1000
