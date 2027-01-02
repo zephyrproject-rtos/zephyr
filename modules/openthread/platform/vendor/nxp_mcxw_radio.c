@@ -36,25 +36,21 @@
 #if USE_NBU
 void PLATFORM_RemoteActiveReq(void);
 void PLATFORM_RemoteActiveRel(void);
-#else /* USE_NBU */
-#define PLATFORM_RemoteActiveReq(void)
-#define PLATFORM_RemoteActiveRel(void)
 #endif /* USE_NBU */
 
 #if CONFIG_OPENTHREAD_CSL_RECEIVER
 
 #define CMP_OVHD (4 * IEEE802154_SYMBOL_TIME_US) /* 2 LPTRM (32 kHz) ticks */
 
-static bool_t csl_rx = FALSE;
-
 static void set_csl_sample_time(void);
-static void start_csl_receiver(void);
-static void stop_csl_receiver(void);
-
-#else /* CONFIG_OPENTHREAD_CSL_RECEIVER */
-#define start_csl_receiver(void)
-#define stop_csl_receiver(void)
 #endif /* CONFIG_OPENTHREAD_CSL_RECEIVER */
+
+#if USE_NBU
+static bool_t phy_clock_on = FALSE;
+#endif
+
+static void start_phy_clock_and_set_sample_time(void);
+static void stop_phy_clock(void);
 
 #define TX_ENCRYPT_DELAY_SYM 200
 
@@ -78,7 +74,7 @@ static void stop_csl_receiver(void);
 #define IEEE802154_CCA_LEN_SYM           (8)
 #define IEEE802154_PHY_SHR_LEN_SYM       (10)
 #define IEEE802154_IMM_ACK_WAIT_SYM      (54)
-#define IEEE802154_ENH_ACK_WAIT_SYM      (90)
+#define IEEE802154_ENH_ACK_WAIT_SYM      (106)
 
 #define PHY_TMR_MAX_VALUE                (gPhyTimeMask_c)
 /* clang-format on */
@@ -132,8 +128,10 @@ static bool_t radio_ed_scan_done = FALSE;
 static bool_t is_tx_poll = FALSE;
 static bool_t is_rx_after_poll = FALSE;
 static bool_t rx_after_poll_done = FALSE;
-static bool_t is_radio_event = FALSE;
 static otError radio_tx_status;
+
+static uint8_t main_channel;
+static bool_t restore_main_channel = FALSE;
 
 static otRadioFrame radio_tx_frame;
 static uint8_t radio_tx_data[sizeof(macToPdDataMessage_t) + OT_RADIO_FRAME_MAX_SIZE];
@@ -363,7 +361,7 @@ otError otPlatRadioDisable(otInstance *aInstance)
 
 	/* disable rx on idle */
 	otPlatRadioSetRxOnWhenIdle(aInstance, false);
-	stop_csl_receiver();
+	stop_phy_clock();
 
 #if !USE_NBU
 	PHY_Disable();
@@ -391,7 +389,7 @@ otError otPlatRadioSleep(otInstance *aInstance)
 			(radio_state != OT_RADIO_STATE_DISABLED)),
 			status = OT_ERROR_INVALID_STATE);
 
-	stop_csl_receiver();
+	stop_phy_clock();
 
 	if (is_rx_after_poll) {
 		is_rx_after_poll = FALSE;
@@ -458,6 +456,8 @@ otError otPlatRadioReceive(otInstance *aInstance, uint8_t aChannel)
 	otEXPECT(!rx_after_poll_done);
 
 	radio_state = OT_RADIO_STATE_RECEIVE;
+
+	restore_main_channel = FALSE;
 
 	rf_set_channel(aChannel);
 
@@ -592,6 +592,8 @@ otRadioFrame *otPlatRadioGetTransmitBuffer(otInstance *aInstance)
 
 static void set_tx_req(pdDataReq_t *tx_req, otRadioFrame *aFrame)
 {
+	bool_t set_csl_phase = (radio_csl_period > 0);
+
 	rf_set_channel(aFrame->mChannel);
 
 	tx_req->psduLength = aFrame->mLength;
@@ -627,6 +629,10 @@ static void set_tx_req(pdDataReq_t *tx_req, otRadioFrame *aFrame)
 	tx_req->flags = 0;
 	tx_req->startTime = gPhySeqStartAsap_c;
 
+	if (radio_csl_period || aFrame->mInfo.mTxInfo.mTxDelay) {
+		start_phy_clock_and_set_sample_time();
+	}
+
 	if (aFrame->mInfo.mTxInfo.mTxDelay) {
 		tx_req->startTime = rf_adjust_tstamp_from_ot(
 			aFrame->mInfo.mTxInfo.mTxDelayBaseTime + aFrame->mInfo.mTxInfo.mTxDelay);
@@ -635,6 +641,8 @@ static void set_tx_req(pdDataReq_t *tx_req, otRadioFrame *aFrame)
 	}
 
 	if (otMacFrameIsSecurityEnabled(aFrame) && otMacFrameIsKeyIdMode1(aFrame)) {
+		set_csl_phase = FALSE;
+
 		if (!aFrame->mInfo.mTxInfo.mIsSecurityProcessed) {
 			tx_req->flags |= gPhyEncFrame;
 
@@ -649,29 +657,36 @@ static void set_tx_req(pdDataReq_t *tx_req, otRadioFrame *aFrame)
 				 * in that case.
 				 */
 				if (radio_csl_period) {
-					uint32_t hdrTimeUs;
-
-					start_csl_receiver();
-
-					/*
-					 * Add TX_ENCRYPT_DELAY_SYM symbols delay to allow
-					 * encryption to finish.
-					 */
-					tx_req->startTime =
-						PhyTime_ReadClock() + TX_ENCRYPT_DELAY_SYM;
-
-					hdrTimeUs =
-						otPlatTimeGet() + (TX_ENCRYPT_DELAY_SYM +
-								   IEEE802154_PHY_SHR_LEN_SYM) *
-									  IEEE802154_SYMBOL_TIME_US;
-					otMacFrameSetCslIe(aFrame, radio_csl_period,
-							   rf_compute_csl_phase(hdrTimeUs));
-
-					is_tx_poll = FALSE;
+					set_csl_phase = TRUE;
 				}
 #endif
 			}
 		}
+	}
+
+	if (set_csl_phase) {
+#if CONFIG_OPENTHREAD_CSL_RECEIVER
+		uint32_t hdrTimeUs;
+
+		if (aFrame->mInfo.mTxInfo.mTxDelay) {
+			hdrTimeUs = aFrame->mInfo.mTxInfo.mTxDelayBaseTime +
+				    aFrame->mInfo.mTxInfo.mTxDelay;
+		} else {
+			/*
+			 * Add TX_ENCRYPT_DELAY_SYM symbols delay to allow
+			 * encryption to finish.
+			 */
+			tx_req->startTime = PhyTime_ReadClock() + TX_ENCRYPT_DELAY_SYM;
+
+			hdrTimeUs = otPlatTimeGet() + (TX_ENCRYPT_DELAY_SYM +
+						       IEEE802154_PHY_SHR_LEN_SYM) *
+							      IEEE802154_SYMBOL_TIME_US;
+		}
+
+		otMacFrameSetCslIe(aFrame, radio_csl_period, rf_compute_csl_phase(hdrTimeUs));
+
+		is_tx_poll = FALSE;
+#endif
 	}
 }
 
@@ -697,6 +712,8 @@ otError otPlatRadioTransmit(otInstance *aInstance, otRadioFrame *aFrame)
 
 	tmp_state = radio_state;
 	radio_state = OT_RADIO_STATE_TRANSMIT;
+
+	restore_main_channel = FALSE;
 
 	phy_status = MAC_PD_SapHandler(msg, ot_phy_ctx);
 	if (phy_status == gPhySuccess_c) {
@@ -979,9 +996,15 @@ otError otPlatRadioReceiveAt(otInstance *aInstance, uint8_t aChannel, uint32_t a
 	macToPlmeMessage_t msg;
 	otError status = OT_ERROR_NONE;
 
-	otEXPECT_ACTION((radio_state == OT_RADIO_STATE_SLEEP), status = OT_ERROR_FAILED);
+	otEXPECT_ACTION((radio_state == OT_RADIO_STATE_SLEEP) ||
+			(radio_state == OT_RADIO_STATE_RECEIVE), status = OT_ERROR_FAILED);
 
-	start_csl_receiver();
+	if (is_rx_on_idle && (aChannel != radio_channel) && !restore_main_channel) {
+		restore_main_channel = TRUE;
+		main_channel = radio_channel;
+	}
+
+	start_phy_clock_and_set_sample_time();
 
 	rf_set_channel(aChannel);
 
@@ -1053,35 +1076,42 @@ static void set_csl_sample_time(void)
 
 	(void)MAC_PLME_SapHandler(&msg, ot_phy_ctx);
 }
+#endif /* CONFIG_OPENTHREAD_CSL_RECEIVER */
 
-static void start_csl_receiver(void)
+static void start_phy_clock_and_set_sample_time(void)
 {
-	if (radio_csl_period == 0) {
+#if USE_NBU
+	if (is_rx_on_idle && !rx_on_idle_disabled) {
 		return;
 	}
+
 	/*
-	 * NBU has to be awake during CSL receiver trx  so that conversion from
+	 * NBU has to be awake during CSL receiver trx so that conversion from
 	 * PHY timebase (NBU) to TMR timebase (host) is valid.
 	 */
-	if (!csl_rx) {
+	if (!phy_clock_on) {
 		PLATFORM_RemoteActiveReq();
 
-		csl_rx = TRUE;
+		phy_clock_on = TRUE;
 	}
+#endif
 
+#if CONFIG_OPENTHREAD_CSL_RECEIVER
 	/* sample time is converted to PHY time */
 	set_csl_sample_time();
+#endif
 }
 
-static void stop_csl_receiver(void)
+static void stop_phy_clock(void)
 {
-	if (csl_rx) {
+#if USE_NBU
+	if (phy_clock_on) {
 		PLATFORM_RemoteActiveRel();
 
-		csl_rx = FALSE;
+		phy_clock_on = FALSE;
 	}
+#endif
 }
-#endif /* CONFIG_OPENTHREAD_CSL_RECEIVER */
 
 /*
  * Compute the CSL Phase for the aTimeUs - i.e. the time from the aTimeUs
@@ -1153,6 +1183,16 @@ static void rf_set_tx_power(int8_t tx_power)
  */
 static uint64_t rf_adjust_tstamp_from_phy(uint64_t ts)
 {
+	if (!radio_csl_period && !is_rx_on_idle) {
+		/*
+		 * If NBU is not active, core 0 might hang when reading PHY clock.
+		 * For a router, the NBU is always active because it does rx while idle.
+		 * For SSED, the NBU is started before a trx request.
+		 * For SED, we don't need a precise timestamp.
+		 */
+		return otPlatTimeGet();
+	}
+
 	uint64_t now = PhyTime_ReadClock();
 	uint64_t delta;
 
@@ -1186,6 +1226,7 @@ static bool convert_ack(otRadioFrame *ack, pdDataCnf_t *cnf)
 	ack->mLength = cnf->ackLength;
 	ack->mInfo.mRxInfo.mLqi = cnf->ppduLinkQuality;
 	ack->mInfo.mRxInfo.mRssi = cnf->ppduRssi;
+	ack->mInfo.mRxInfo.mTimestamp = rf_adjust_tstamp_from_phy(cnf->timeStamp);
 	memcpy(ack->mPsdu, cnf->ackData, ack->mLength);
 
 	/*
@@ -1246,7 +1287,7 @@ phyStatus_t PD_OT_MAC_SapHandler(void *pMsg, instanceId_t instance)
 				/* ignore broadcast packets */
 				k_free(pMsg);
 
-				stop_csl_receiver();
+				stop_phy_clock();
 				return gPhySuccess_c;
 			}
 
@@ -1331,13 +1372,12 @@ phyStatus_t PD_OT_MAC_SapHandler(void *pMsg, instanceId_t instance)
 		}
 	}
 
-	stop_csl_receiver();
-
-	OSA_InterruptDisable();
-	if (!is_radio_event) {
-		is_radio_event = TRUE;
+	if (restore_main_channel) {
+		restore_main_channel = FALSE;
+		rf_set_channel(main_channel);
 	}
-	OSA_InterruptEnable();
+
+	stop_phy_clock();
 
 	otSysEventSignalPending();
 	return gPhySuccess_c;
@@ -1407,15 +1447,14 @@ phyStatus_t PLME_OT_MAC_SapHandler(void *pMsg, instanceId_t instance)
 		radio_state = OT_RADIO_STATE_SLEEP;
 	}
 
-	stop_csl_receiver();
+	if (restore_main_channel) {
+		restore_main_channel = FALSE;
+		rf_set_channel(main_channel);
+	}
+
+	stop_phy_clock();
 
 	if (radio_tx_done || radio_ed_scan_done) {
-		OSA_InterruptDisable();
-		if (!is_radio_event) {
-			is_radio_event = TRUE;
-		}
-		OSA_InterruptEnable();
-
 		otSysEventSignalPending();
 	}
 	return gPhySuccess_c;
@@ -1486,12 +1525,6 @@ static void radio_rx_process(otInstance *aInstance)
 
 void platformRadioProcess(otInstance *aInstance)
 {
-	OSA_InterruptDisable();
-	if (is_radio_event) {
-		is_radio_event = FALSE;
-	}
-	OSA_InterruptEnable();
-
 	if (radio_tx_done) {
 		if (radio_tx_frame.mPsdu[IEEE802154_FRM_CTL_LO_OFFSET] & IEEE802154_ACK_REQUEST) {
 			otPlatRadioTxDone(aInstance, &radio_tx_frame, &radio_rx_ack_frame,
