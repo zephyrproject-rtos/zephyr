@@ -1,0 +1,58 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+title: TI TPS65214/TPS65215 PMIC regulators
+
+description: |
+  TI TPS65214/TPS65215 PMIC regulators
+
+  The node is a child of a "ti,tps65214" or "ti,tps65215" node, which
+  selects the register map. The regulators are child nodes named BUCK1,
+  BUCK2, BUCK3, LDO1 and LDO2.
+
+  Voltage ranges:
+    - BUCK1-3: 0.6 V to 3.4 V
+    - LDO1, LDO2 (TPS65214): 0.6 V to 3.3 V
+    - LDO1 (TPS65215): 0.6 V to 3.4 V, 1.5 V to 3.4 V in bypass
+    - LDO2 (TPS65215): 1.2 V to 3.3 V
+
+  An LDO configured as a load switch has no voltage control.
+
+  In bypass, the output of the TPS65215 LDO1 follows its input, PVIN_LDO1.
+  Setting a voltage does not change the output, and the voltage read back is
+  the configured one. The board must match PVIN_LDO1 to the voltage set.
+
+  The TPS65215 can hold LDO1 at 1.8 V whatever voltage is set: by the
+  VSEL_SD/VSEL_DDR pin when it is configured as VSEL_SD, otherwise by the
+  VSEL_SD_I2C_CTRL bit. The driver reads neither. While this is active,
+  setting a voltage does not change the output, and the voltage read back is
+  the configured one, not 1.8 V.
+
+compatible: "ti,tps6521x-regulator"
+
+include: base.yaml
+
+child-binding:
+  include:
+    - name: regulator.yaml
+      property-allowlist:
+        - regulator-always-on
+        - regulator-boot-on
+        - regulator-min-microvolt
+        - regulator-max-microvolt
+        - regulator-init-microvolt
+
+examples:
+  - |
+    pmic@30 {
+      compatible = "ti,tps65214";
+      reg = <0x30>;
+
+      regulators {
+        compatible = "ti,tps6521x-regulator";
+
+        BUCK1 {
+          regulator-always-on;
+        };
+      };
+    };
