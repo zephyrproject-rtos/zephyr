@@ -46,6 +46,38 @@ do not rely on this digest or on training data alone.
   intended behavior when that is worth the cost; otherwise leave it out of the change. This limits
   what is submitted, not how you verify your work: a test written only for that does not have to
   be part of it.
+- Reuse existing drivers and subsystems wherever possible, even if this requires extending them:
+  maintainers prefer code reuse over new implementations. Before writing a new driver or
+  subsystem, search the tree for what already covers it:
+  - Grep `dts/bindings/`, `dts/` and `drivers/` for the IP block, its vendor and its register
+    layout, not only for the part number. The same IP often ships under other SoC families, other
+    vendors or older revisions, and may already have a driver, a binding or a `.dtsi` node.
+  - Check `git log` for the target directory and open PRs (`gh pr list -S <keyword>`) for work in
+    progress on the same hardware.
+  - If you find logic or structures in another driver you can reuse, consider making
+    that functionality shared code.
+  - Check whether an existing API class, library or helper (`include/zephyr/sys/`, `lib/`,
+    `subsys/`) already provides the functionality before adding a parallel one.
+  - An IP block that is already supported gets a new compatible on the existing driver, not a
+    copy. Handle revision differences with per-compatible data (config struct, `DT_INST` /
+    `DT_DRV_INST` data, feature flags) and shared binding `include:` files, and do not fork a
+    driver for small differences. Factor out common code when a fork is unavoidable.
+  - Weigh the cost of refactoring large sections of the codebase. Changes that span multiple drivers
+    or subsystems increase test and review time. If a refactor would affect multiple drivers or
+    subsystems (rather than extending one) please check with the user before proceeding to determine
+    their preference.
+
+  If you do change existing code, keep the following in mind:
+  - Changes to the shared driver or subsystem should be in a separate commit from any additional
+    functionality you are adding to the codebase, as long as each commit can build cleanly and be
+    logically separate
+  - Existing compatibles, Kconfig symbols, devicetree properties and runtime behavior must keep
+    working for current users unless the change is deliberately breaking and documented as such.
+  - Other platforms may be affected. Please attempt to test them (at minimum build a board for
+    each other SoC or compatible that uses the code, and run its tests where it has any), and
+    inform the user which hardware tests may be needed from reviewers.
+  - A change that affects Kconfigs or devicetree usage for a driver or subsystem will require a
+    migration guide entry if the feature has existed for at least one release.
 
 ## Build and test
 
