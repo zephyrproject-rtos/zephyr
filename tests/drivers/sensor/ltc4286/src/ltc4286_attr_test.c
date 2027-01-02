@@ -12,6 +12,7 @@
 #include <zephyr/drivers/sensor/ltc4286.h>
 #include <zephyr/ztest.h>
 
+#include "ltc4286.h"
 #include "ltc4286_emul.h"
 
 struct ltc4286_attrs_fixture {
@@ -123,23 +124,41 @@ ZTEST_F(ltc4286_attrs, test_threshold_current_attrs)
 		       sensor_value_to_double(&set_val), sensor_value_to_double(&get_val));
 }
 
-ZTEST_F(ltc4286_attrs, test_threshold_power_attrs)
+ZTEST(ltc4286_attrs, test_threshold_power_attrs)
 {
-	struct sensor_value set_val, get_val;
-	int ret;
+	/* 1 LSB with 10 mohm: 2.5 mW in the 25.6 V range, 10 mW in the 102.4 V range */
+	static const struct {
+		const struct device *dev;
+		const struct emul *mock;
+		uint16_t code;
+	} cases[] = {
+		{DEVICE_DT_GET(DT_NODELABEL(ltc4286_default_test)),
+		 EMUL_DT_GET(DT_NODELABEL(ltc4286_default_test)), 440},
+		{DEVICE_DT_GET(DT_NODELABEL(ltc4286_vrange_test)),
+		 EMUL_DT_GET(DT_NODELABEL(ltc4286_vrange_test)), 110},
+	};
+	const struct sensor_value set_val = {.val1 = 1, .val2 = 100000}; /* 1.1W */
 
-	set_val.val1 = 0;
-	set_val.val2 = 100000; /* 0.1W */
+	ARRAY_FOR_EACH_PTR(cases, c) {
+		struct sensor_value get_val;
+		uint16_t reg_val;
+		int ret;
 
-	ret = sensor_attr_set(fixture->dev, SENSOR_CHAN_POWER, SENSOR_ATTR_UPPER_THRESH, &set_val);
-	zassert_ok(ret, "Failed to set PIN upper threshold");
+		ret = sensor_attr_set(c->dev, SENSOR_CHAN_POWER, SENSOR_ATTR_UPPER_THRESH,
+				      &set_val);
+		zassert_ok(ret, "Failed to set PIN upper threshold");
 
-	ret = sensor_attr_get(fixture->dev, SENSOR_CHAN_POWER, SENSOR_ATTR_UPPER_THRESH, &get_val);
-	zassert_ok(ret, "Failed to get PIN upper threshold");
+		ret = ltc4286_emul_get_register(c->mock->data, LTC4286_CMD_PIN_UPPER_THRES_WARN,
+						&reg_val);
+		zassert_ok(ret, "Failed to read PIN upper threshold register");
+		zexpect_equal(reg_val, c->code, "PIN code: expected %u, got %u", c->code, reg_val);
 
-	zexpect_within(sensor_value_to_double(&set_val), sensor_value_to_double(&get_val), 0.01,
-		       "PIN upper threshold mismatch: expected %.3f, got %.3f",
-		       sensor_value_to_double(&set_val), sensor_value_to_double(&get_val));
+		ret = sensor_attr_get(c->dev, SENSOR_CHAN_POWER, SENSOR_ATTR_UPPER_THRESH,
+				      &get_val);
+		zassert_ok(ret, "Failed to get PIN upper threshold");
+		zexpect_equal(get_val.val1, set_val.val1, "PIN upper threshold val1 mismatch");
+		zexpect_equal(get_val.val2, set_val.val2, "PIN upper threshold val2 mismatch");
+	}
 }
 
 ZTEST_F(ltc4286_attrs, test_threshold_temperature_attrs)
