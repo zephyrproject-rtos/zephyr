@@ -88,8 +88,7 @@ ZTEST(video_common, test_video_frmival)
 
 	/* Test that every value of the frame interval enumerator can be applied */
 	for (fie.index = 0; video_enum_frmival(imager_dev, &fie) == 0; fie.index++) {
-		struct video_frmival q, a;
-		uint32_t min, max, step;
+		uint32_t q, a;
 
 		zexpect_equal_ptr(fie.format, &fmt, "the format should not be changed");
 		zexpect_true(fie.type == VIDEO_FRMIVAL_TYPE_STEPWISE ||
@@ -97,37 +96,24 @@ ZTEST(video_common, test_video_frmival)
 
 		switch (fie.type) {
 		case VIDEO_FRMIVAL_TYPE_STEPWISE:
-			/* Get everything under the same denominator */
-			q.denominator = fie.stepwise.min.denominator *
-					fie.stepwise.max.denominator *
-					fie.stepwise.step.denominator;
-			min = fie.stepwise.max.denominator * fie.stepwise.step.denominator *
-			      fie.stepwise.min.numerator;
-			max = fie.stepwise.min.denominator * fie.stepwise.step.denominator *
-			      fie.stepwise.max.numerator;
-			step = fie.stepwise.min.denominator * fie.stepwise.max.denominator *
-			       fie.stepwise.step.numerator;
-
 			/* Test every supported frame interval */
-			for (q.numerator = min; q.numerator <= max; q.numerator += step) {
+			for (uint32_t us = fie.stepwise.min; us <= fie.stepwise.max;
+			     us += fie.stepwise.step) {
+				q = us;
 				zexpect_ok(video_set_frmival(imager_dev, &q));
 				zexpect_ok(video_get_frmival(imager_dev, &a));
-				zexpect_equal(video_frmival_nsec(&q), video_frmival_nsec(&a),
-					      "query %u/%u (%u nsec) answer %u/%u (%u nsec, sw)",
-					      q.numerator, q.denominator, video_frmival_nsec(&q),
-					      a.numerator, a.denominator, video_frmival_nsec(&a));
+				zexpect_equal(q, a,
+					      "query %u us answer %u us", q, a);
 			}
 			break;
 		case VIDEO_FRMIVAL_TYPE_DISCRETE:
 			/* There is just one frame interval to test */
-			memcpy(&q, &fie.discrete, sizeof(q));
+			q = fie.discrete;
 			zexpect_ok(video_set_frmival(imager_dev, &q));
 			zexpect_ok(video_get_frmival(imager_dev, &a));
 
-			zexpect_equal(video_frmival_nsec(&fie.discrete), video_frmival_nsec(&a),
-				      "query %u/%u (%u nsec) answer %u/%u (%u nsec, discrete)",
-				      q.numerator, q.denominator, video_frmival_nsec(&q),
-				      a.numerator, a.denominator, video_frmival_nsec(&a));
+			zexpect_equal(fie.discrete, a,
+				      "query %u us answer %u us", q, a);
 			break;
 		}
 	}
@@ -135,19 +121,17 @@ ZTEST(video_common, test_video_frmival)
 
 ZTEST(video_common, test_video_frmival_zero)
 {
-	struct video_frmival before, after;
-	struct video_frmival zero_num = {.numerator = 0, .denominator = 30};
-	struct video_frmival zero_den = {.numerator = 1, .denominator = 0};
+	uint32_t before, after;
+	uint32_t zero = 0U;
 
 	zexpect_ok(video_get_frmival(imager_dev, &before));
 
-	/* A zero numerator or denominator has no frame rate and must be rejected */
-	zexpect_equal(video_set_frmival(imager_dev, &zero_num), -EINVAL);
-	zexpect_equal(video_set_frmival(imager_dev, &zero_den), -EINVAL);
+	/* A zero frame interval has no frame rate and must be rejected */
+	zexpect_equal(video_set_frmival(imager_dev, &zero), -EINVAL);
 
-	/* The rejected requests must not change the current frame interval */
+	/* The rejected request must not change the current frame interval */
 	zexpect_ok(video_get_frmival(imager_dev, &after));
-	zexpect_equal(video_frmival_nsec(&before), video_frmival_nsec(&after));
+	zexpect_equal(before, after);
 }
 
 ZTEST(video_common, test_video_ctrl)

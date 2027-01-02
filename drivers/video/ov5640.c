@@ -131,11 +131,10 @@ LOG_MODULE_REGISTER(video_ov5640, CONFIG_VIDEO_LOG_LEVEL);
 #define PLL_PRE_DIV   3
 #define MIPI_BIT_MODE 0x08
 
-/* Must be kept in ascending order */
-enum ov5640_frame_rate {
-	OV5640_15_FPS = 15,
-	OV5640_30_FPS = 30,
-	OV5640_60_FPS = 60,
+enum ov5640_frmival {
+	OV5640_15_FPS = DIV_ROUND_CLOSEST(USEC_PER_SEC, 15),
+	OV5640_30_FPS = DIV_ROUND_CLOSEST(USEC_PER_SEC, 30),
+	OV5640_60_FPS = DIV_ROUND_CLOSEST(USEC_PER_SEC, 60),
 };
 
 struct ov5640_config {
@@ -154,8 +153,8 @@ struct ov5640_config {
 	bool vsync_active;
 };
 
-struct ov5640_frmrate_config {
-	uint8_t frmrate;
+struct ov5640_frmival_config {
+	uint32_t frmival;
 	uint8_t pllCtrl1;
 	uint8_t pllCtrl2;
 	uint32_t pixelrate;
@@ -166,11 +165,11 @@ struct ov5640_mode_config {
 	uint16_t height;
 	uint16_t array_size_res_params;
 	const struct video_reg16 *res_params;
-	/* Sorted by increasing frame rate */
-	const struct ov5640_frmrate_config *frmrate_config;
-	uint16_t array_size_frmrate_config;
-	uint16_t max_frmrate;
-	uint16_t def_frmrate;
+	/* Sorted by increasing frame rate (decreasing frame interval) */
+	const struct ov5640_frmival_config *frmival_config;
+	uint16_t array_size_frmival_config;
+	uint32_t min_frmival;
+	uint32_t def_frmival;
 };
 
 enum ov5640_ctrl_idx {
@@ -192,7 +191,7 @@ enum ov5640_ctrl_idx {
 struct ov5640_data {
 	struct video_ctrl ctrls[OV5640_CTRL_COUNT];
 	struct video_format fmt;
-	uint16_t cur_frmrate;
+	uint32_t frmival;
 	const struct ov5640_mode_config *cur_mode;
 };
 
@@ -556,17 +555,29 @@ static const struct video_reg16 hd_res_params[] = {
 	{TIMING_X_INC, 49}, {TIMING_Y_INC, 49},
 };
 
-static const struct ov5640_frmrate_config csi2_hd_frmrate_params[] = {
-	{15, 0x21, 0x2A, 24000000}, {30, 0x21, 0x54, 48000000}, {60, 0x11, 0x54, 96000000}};
+static const struct ov5640_frmival_config csi2_hd_frmival_params[] = {
+	{OV5640_15_FPS, 0x21, 0x2A, 24000000},
+	{OV5640_30_FPS, 0x21, 0x54, 48000000},
+	{OV5640_60_FPS, 0x11, 0x54, 96000000},
+};
 
-static const struct ov5640_frmrate_config csi2_vga_frmrate_params[] = {
-	{15, 0x22, 0x38, 24000000}, {30, 0x14, 0x38, 24000000}, {60, 0x14, 0x70, 48000000}};
+static const struct ov5640_frmival_config csi2_vga_frmival_params[] = {
+	{OV5640_15_FPS, 0x22, 0x38, 24000000},
+	{OV5640_30_FPS, 0x14, 0x38, 24000000},
+	{OV5640_60_FPS, 0x14, 0x70, 48000000},
+};
 
-static const struct ov5640_frmrate_config csi2_qvga_frmrate_params[] = {
-	{15, 0x22, 0x30, 24000000}, {30, 0x14, 0x30, 24000000}, {60, 0x14, 0x60, 48000000}};
+static const struct ov5640_frmival_config csi2_qvga_frmival_params[] = {
+	{OV5640_15_FPS, 0x22, 0x30, 24000000},
+	{OV5640_30_FPS, 0x14, 0x30, 24000000},
+	{OV5640_60_FPS, 0x14, 0x60, 48000000},
+};
 
-static const struct ov5640_frmrate_config csi2_qqvga_frmrate_params[] = {
-	{15, 0x22, 0x30, 24000000}, {30, 0x14, 0x30, 24000000}, {60, 0x14, 0x60, 48000000}};
+static const struct ov5640_frmival_config csi2_qqvga_frmival_params[] = {
+	{OV5640_15_FPS, 0x22, 0x30, 24000000},
+	{OV5640_30_FPS, 0x14, 0x30, 24000000},
+	{OV5640_60_FPS, 0x14, 0x60, 48000000},
+};
 
 static const struct ov5640_mode_config csi2_modes[] = {
 	{
@@ -574,45 +585,49 @@ static const struct ov5640_mode_config csi2_modes[] = {
 		.height = 120,
 		.array_size_res_params = ARRAY_SIZE(qqvga_res_params),
 		.res_params = qqvga_res_params,
-		.frmrate_config = csi2_qqvga_frmrate_params,
-		.array_size_frmrate_config = ARRAY_SIZE(csi2_qqvga_frmrate_params),
-		.max_frmrate = OV5640_60_FPS,
-		.def_frmrate = OV5640_30_FPS,
+		.frmival_config = csi2_qqvga_frmival_params,
+		.array_size_frmival_config = ARRAY_SIZE(csi2_qqvga_frmival_params),
+		.min_frmival = OV5640_60_FPS,
+		.def_frmival = OV5640_30_FPS,
 	},
 	{
 		.width = 320,
 		.height = 240,
 		.array_size_res_params = ARRAY_SIZE(qvga_res_params),
 		.res_params = qvga_res_params,
-		.frmrate_config = csi2_qvga_frmrate_params,
-		.array_size_frmrate_config = ARRAY_SIZE(csi2_qvga_frmrate_params),
-		.max_frmrate = OV5640_60_FPS,
-		.def_frmrate = OV5640_30_FPS,
+		.frmival_config = csi2_qvga_frmival_params,
+		.array_size_frmival_config = ARRAY_SIZE(csi2_qvga_frmival_params),
+		.min_frmival = OV5640_60_FPS,
+		.def_frmival = OV5640_30_FPS,
 	},
 	{
 		.width = 640,
 		.height = 480,
 		.array_size_res_params = ARRAY_SIZE(vga_res_params),
 		.res_params = vga_res_params,
-		.frmrate_config = csi2_vga_frmrate_params,
-		.array_size_frmrate_config = ARRAY_SIZE(csi2_vga_frmrate_params),
-		.max_frmrate = OV5640_60_FPS,
-		.def_frmrate = OV5640_30_FPS,
+		.frmival_config = csi2_vga_frmival_params,
+		.array_size_frmival_config = ARRAY_SIZE(csi2_vga_frmival_params),
+		.min_frmival = OV5640_60_FPS,
+		.def_frmival = OV5640_30_FPS,
 	},
 	{
 		.width = 1280,
 		.height = 720,
 		.array_size_res_params = ARRAY_SIZE(hd_res_params),
 		.res_params = hd_res_params,
-		.frmrate_config = csi2_hd_frmrate_params,
-		.array_size_frmrate_config = ARRAY_SIZE(csi2_hd_frmrate_params),
-		.max_frmrate = OV5640_60_FPS,
-		.def_frmrate = OV5640_30_FPS,
-	}};
+		.frmival_config = csi2_hd_frmival_params,
+		.array_size_frmival_config = ARRAY_SIZE(csi2_hd_frmival_params),
+		.min_frmival = OV5640_60_FPS,
+		.def_frmival = OV5640_30_FPS,
+	},
+};
 
-static const struct ov5640_frmrate_config dvp_frmrate_params[] = {
+static const struct ov5640_frmival_config dvp_frmival_params[] = {
 	/* TODO - pixelrate value to be measured and fixed in DVP mode */
-	{15, 0x41, 0x60, 24000000}, {30, 0x21, 0x60, 48000000}, {60, 0x11, 0x60, 96000000}};
+	{OV5640_15_FPS, 0x41, 0x60, 24000000},
+	{OV5640_30_FPS, 0x21, 0x60, 48000000},
+	{OV5640_60_FPS, 0x11, 0x60, 96000000},
+};
 
 static const struct ov5640_mode_config dvp_modes[] = {
 	{
@@ -620,31 +635,32 @@ static const struct ov5640_mode_config dvp_modes[] = {
 		.height = 120,
 		.array_size_res_params = ARRAY_SIZE(qqvga_res_params),
 		.res_params = qqvga_res_params,
-		.frmrate_config = dvp_frmrate_params,
-		.array_size_frmrate_config = ARRAY_SIZE(dvp_frmrate_params),
-		.max_frmrate = OV5640_60_FPS,
-		.def_frmrate = OV5640_30_FPS,
+		.frmival_config = dvp_frmival_params,
+		.array_size_frmival_config = ARRAY_SIZE(dvp_frmival_params),
+		.min_frmival = OV5640_60_FPS,
+		.def_frmival = OV5640_30_FPS,
 	},
 	{
 		.width = 320,
 		.height = 240,
 		.array_size_res_params = ARRAY_SIZE(qvga_res_params),
 		.res_params = qvga_res_params,
-		.frmrate_config = dvp_frmrate_params,
-		.array_size_frmrate_config = ARRAY_SIZE(dvp_frmrate_params),
-		.max_frmrate = OV5640_60_FPS,
-		.def_frmrate = OV5640_30_FPS,
+		.frmival_config = dvp_frmival_params,
+		.array_size_frmival_config = ARRAY_SIZE(dvp_frmival_params),
+		.min_frmival = OV5640_60_FPS,
+		.def_frmival = OV5640_30_FPS,
 	},
 	{
 		.width = 480,
 		.height = 272,
 		.array_size_res_params = ARRAY_SIZE(wqvga_res_params),
 		.res_params = wqvga_res_params,
-		.frmrate_config = dvp_frmrate_params,
-		.array_size_frmrate_config = ARRAY_SIZE(dvp_frmrate_params),
-		.max_frmrate = OV5640_30_FPS,
-		.def_frmrate = OV5640_30_FPS,
-	}};
+		.frmival_config = dvp_frmival_params,
+		.array_size_frmival_config = ARRAY_SIZE(dvp_frmival_params),
+		.min_frmival = OV5640_30_FPS,
+		.def_frmival = OV5640_30_FPS,
+	},
+};
 
 #define OV5640_VIDEO_FORMAT_CAP(width, height, format)                                             \
 	{.pixelformat = (format),                                                                  \
@@ -705,33 +721,35 @@ static int ov5640_set_fmt_dvp(const struct ov5640_config *cfg)
 	return 0;
 }
 
-static int ov5640_set_frmival(const struct device *dev, struct video_frmival *frmival)
+static int ov5640_set_frmival(const struct device *dev, uint32_t *frmival)
 {
 	const struct ov5640_config *cfg = dev->config;
 	struct ov5640_data *drv_data = dev->data;
 	int ret;
 	uint8_t i, ind = 0;
-	uint32_t desired_frmrate, best_match = drv_data->cur_mode->frmrate_config[ind].frmrate;
+	uint32_t best_match = drv_data->cur_mode->frmival_config[ind].frmival;
 
-	desired_frmrate = DIV_ROUND_CLOSEST(frmival->denominator, frmival->numerator);
+	if (*frmival == 0U) {
+		return -EINVAL;
+	}
 
-	/* Find the supported frame rate closest to the desired one */
-	for (i = 0; i < drv_data->cur_mode->array_size_frmrate_config; i++) {
-		uint32_t frmrate = drv_data->cur_mode->frmrate_config[i].frmrate;
+	/* Find the supported frame interval closest to the desired one */
+	for (i = 0; i < drv_data->cur_mode->array_size_frmival_config; i++) {
+		uint32_t frmival_us = drv_data->cur_mode->frmival_config[i].frmival;
 
-		if (frmrate <= drv_data->cur_mode->max_frmrate &&
-		    ABS(desired_frmrate, frmrate) <= ABS(desired_frmrate, best_match)) {
-			best_match = frmrate;
+		if (frmival_us >= drv_data->cur_mode->min_frmival &&
+		    ABS(*frmival, frmival_us) <= ABS(*frmival, best_match)) {
+			best_match = frmival_us;
 			ind = i;
 		}
 	}
 
-	struct video_reg16 frmrate_params[] = {
-		{SC_PLL_CTRL1_REG, drv_data->cur_mode->frmrate_config[ind].pllCtrl1},
-		{SC_PLL_CTRL2_REG, drv_data->cur_mode->frmrate_config[ind].pllCtrl2},
+	struct video_reg16 frmival_params[] = {
+		{SC_PLL_CTRL1_REG, drv_data->cur_mode->frmival_config[ind].pllCtrl1},
+		{SC_PLL_CTRL2_REG, drv_data->cur_mode->frmival_config[ind].pllCtrl2},
 		{PCLK_PERIOD_REG, 0x0a}};
 
-	ret = video_write_cci_multiregs16(&cfg->i2c, frmrate_params, ARRAY_SIZE(frmrate_params));
+	ret = video_write_cci_multiregs16(&cfg->i2c, frmival_params, ARRAY_SIZE(frmival_params));
 	ret |= video_modify_cci_reg(&cfg->i2c, OV5640_REG8(SC_PLL_CTRL0_REG), 0x0f, MIPI_BIT_MODE);
 	ret |= video_modify_cci_reg(&cfg->i2c, OV5640_REG8(SC_PLL_CTRL3_REG), 0x1f,
 				    (LOG2CEIL(PLL_ROOT_DIV) << 4) | (PLL_PRE_DIV & 0x07));
@@ -740,19 +758,18 @@ static int ov5640_set_frmival(const struct device *dev, struct video_frmival *fr
 					    (LOG2CEIL(SCLK2X_DIV) & 0x03 << 2) |
 					    (LOG2CEIL(SCLK_DIV) & 0x03));
 
-	if (ret) {
+	if (ret != 0) {
 		LOG_ERR("Unable to set frame interval");
 		return ret;
 	}
 
-	drv_data->cur_frmrate = best_match;
+	drv_data->frmival = best_match;
 
 	/* Update pixerate control */
 	drv_data->ctrls[OV5640_CTRL_PIXEL_RATE].val64 =
-		drv_data->cur_mode->frmrate_config[ind].pixelrate;
+		drv_data->cur_mode->frmival_config[ind].pixelrate;
 
-	frmival->numerator = 1;
-	frmival->denominator = best_match;
+	*frmival = drv_data->frmival;
 
 	return 0;
 }
@@ -762,7 +779,7 @@ static int ov5640_set_fmt(const struct device *dev, struct video_format *fmt)
 	struct ov5640_data *drv_data = dev->data;
 	const struct ov5640_config *cfg = dev->config;
 	int ret, i;
-	struct video_frmival def_frmival;
+	uint32_t def_frmival;
 	const struct video_format_cap *fmts;
 	const struct ov5640_mode_config *modes;
 	size_t num_fmts;
@@ -865,8 +882,7 @@ static int ov5640_set_fmt(const struct device *dev, struct video_format *fmt)
 	}
 
 	/* Set frame rate */
-	def_frmival.denominator = drv_data->cur_mode->def_frmrate;
-	def_frmival.numerator = 1;
+	def_frmival = drv_data->cur_mode->def_frmival;
 
 	return ov5640_set_frmival(dev, &def_frmival);
 }
@@ -1156,12 +1172,11 @@ static int ov5640_get_volatile_ctrl(const struct device *dev, uint32_t id)
 	return 0;
 }
 
-static int ov5640_get_frmival(const struct device *dev, struct video_frmival *frmival)
+static int ov5640_get_frmival(const struct device *dev, uint32_t *frmival)
 {
 	struct ov5640_data *drv_data = dev->data;
 
-	frmival->numerator = 1;
-	frmival->denominator = drv_data->cur_frmrate;
+	*frmival = drv_data->frmival;
 
 	return 0;
 }
@@ -1171,8 +1186,7 @@ static int ov5640_enum_frmival(const struct device *dev, struct video_frmival_en
 	const struct ov5640_mode_config *modes;
 	size_t array_size_modes;
 	uint8_t i = 0;
-	uint16_t j;
-	uint32_t n = 0U;
+	uint32_t count = 0;
 
 	if (ov5640_is_dvp(dev)) {
 		modes = dvp_modes;
@@ -1193,24 +1207,22 @@ static int ov5640_enum_frmival(const struct device *dev, struct video_frmival_en
 		return -EINVAL;
 	}
 
-	/* Report the supported rates of the mode, highest first */
-	for (j = modes[i].array_size_frmrate_config; j > 0U; j--) {
-		uint32_t frmrate = modes[i].frmrate_config[j - 1U].frmrate;
+	/* Report the supported intervals of the mode, shortest (highest rate) first */
+	for (uint16_t j = modes[i].array_size_frmival_config; j > 0U; j--) {
+		uint32_t frmival_us = modes[i].frmival_config[j - 1U].frmival;
 
-		if (frmrate > modes[i].max_frmrate) {
+		if (frmival_us < modes[i].min_frmival) {
 			continue;
 		}
 
-		if (n == fie->index) {
+		if (count == fie->index) {
 			fie->type = VIDEO_FRMIVAL_TYPE_DISCRETE;
-			fie->discrete.numerator = 1;
-			fie->discrete.denominator = frmrate;
+			fie->discrete = frmival_us;
 			return 0;
 		}
 
-		n++;
+		count++;
 	}
-
 	return -EINVAL;
 }
 
@@ -1232,11 +1244,11 @@ static int ov5640_init_controls(const struct device *dev)
 	struct video_ctrl *ctrls = drv_data->ctrls;
 	int ret;
 
-	/* The frame rate tables are not constant expressions, so this range is set at runtime */
+	/* Frame interval tables are not constant expressions, so this range is set at runtime */
 	ctrls[OV5640_CTRL_PIXEL_RATE].range = (struct video_ctrl_range){
-		.min64 = csi2_qqvga_frmrate_params[0].pixelrate,
-		.max64 = csi2_hd_frmrate_params[ARRAY_SIZE(csi2_hd_frmrate_params) - 1].pixelrate,
-		.def64 = csi2_hd_frmrate_params[1].pixelrate,
+		.min64 = csi2_qqvga_frmival_params[0].pixelrate,
+		.max64 = csi2_hd_frmival_params[ARRAY_SIZE(csi2_hd_frmival_params) - 1].pixelrate,
+		.def64 = csi2_hd_frmival_params[1].pixelrate,
 	};
 
 	ret = video_register_ctrls(ctrls, ARRAY_SIZE(drv_data->ctrls), dev);
