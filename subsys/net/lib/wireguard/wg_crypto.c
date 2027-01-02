@@ -987,6 +987,14 @@ static bool wg_create_handshake_response(struct wg_iface_context *ctx,
 		goto out;
 	}
 
+	/* Free any leftover ephemeral private key, e.g. from our own
+	 * initiation that crossed with the peer's, before overwriting it.
+	 */
+	if (handshake->ephemeral_private_id != PSA_KEY_ID_NULL) {
+		wg_psa_destroy_key(handshake->ephemeral_private_id);
+		handshake->ephemeral_private_id = PSA_KEY_ID_NULL;
+	}
+
 	/* (Eprivr, Epubr) := DH-Generate() */
 	psa_ret = wg_psa_generate_x25519_keypair(&handshake->ephemeral_private_id,
 						 msg_ephemeral);
