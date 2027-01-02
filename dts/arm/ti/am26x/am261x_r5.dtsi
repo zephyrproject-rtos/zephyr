@@ -10,6 +10,7 @@
 #include <zephyr/dt-bindings/clock/ti_am261x_clock.h>
 #include <zephyr/dt-bindings/interrupt-controller/ti-vim.h>
 #include <zephyr/dt-bindings/memory-attr/memory-attr-arm.h>
+#include <zephyr/dt-bindings/mux/ti_am261x_int_xbar.h>
 
 / {
 	#address-cells = <1>;
@@ -102,6 +103,13 @@
 		ranges;
 		#address-cells = <1>;
 		#size-cells = <1>;
+
+		int_xbar: mux@502d5000 {
+			compatible = "ti,am261x-int-xbar";
+			reg = <0x502d5000 DT_SIZE_K(4)>;
+			#mux-control-cells = <2>;
+			#mux-state-cells = <3>;
+		};
 
 		vim: interrupt-controller@50f00000 {
 			compatible = "ti,vim";

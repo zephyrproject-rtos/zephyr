@@ -1,0 +1,44 @@
+# SPDX-FileCopyrightText: 2026 Texas Instruments Incorporated
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  TI AM261x CONTROLSS interrupt crossbar (INTXBAR).
+
+  The INTXBAR has 32 outputs. Each output ORs the interrupt signals
+  selected in its group registers G0 to G7. A group register holds a mask
+  of the signals of that group, so a control selects an output and a
+  group, and its state is the mask of sources.
+
+  State 0 disconnects all the sources of the group from the output.
+
+compatible: "ti,am261x-int-xbar"
+
+include: [base.yaml, mux-controller.yaml]
+
+properties:
+  reg:
+    required: true
+
+  "#mux-control-cells":
+    const: 2
+
+  "#mux-state-cells":
+    const: 3
+
+mux-control-cells:
+  - output
+  - group
+
+mux-state-cells:
+  - output
+  - group
+  - source
+
+examples:
+  - |
+    #include <zephyr/dt-bindings/mux/ti_am261x_int_xbar.h>
+
+    /* Route ADC1 ADCINT1 to INTXBAR output 1, VIM line 169 */
+    adc {
+            mux-states = <&int_xbar 1 AM261X_INTXBAR_GROUP_ADC AM261X_INTXBAR_ADC1_INT1>;
+    };
