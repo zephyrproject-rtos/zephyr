@@ -1,0 +1,28 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 RAKwireless Technology Limited
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * RAK14008 is a PixArt PAJ7620U2 gesture sensor on the WisBlock IO slot
+ * I2C bus. The 7-bit address is 0x73. Connector pin 38 is IO6 and carries
+ * the sensor INT_N output, which the module pulls up to its own supply.
+ * The sensor supply is the base 3V3_S rail, switched by WisBlock IO2.
+ * The base leaves that rail disabled; this shield turns it on.
+ */
+
+#include <zephyr/dt-bindings/gpio/gpio.h>
+#include <zephyr/dt-bindings/gpio/wisblock-io-slot.h>
+
+&wisblock_3v3_s {
+	status = "okay";
+};
+
+&wisblock_i2c1 {
+	status = "okay";
+
+	paj7620_rak14008: paj7620@73 {
+		compatible = "pixart,paj7620";
+		reg = <0x73>;
+		int-gpios = <&wisblock_io WISBLOCK_IO_IO6 GPIO_ACTIVE_LOW>;
+		power-domains = <&wisblock_3v3_s>;
+	};
+};
