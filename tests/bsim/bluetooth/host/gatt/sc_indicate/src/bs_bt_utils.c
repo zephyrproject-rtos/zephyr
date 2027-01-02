@@ -38,6 +38,11 @@ static void security_changed(struct bt_conn *conn, bt_security_t level, enum bt_
 
 static void disconnected(struct bt_conn *conn, uint8_t reason)
 {
+	if ((g_conn != NULL) && (conn != g_conn)) {
+		/* Another connection, which the test handles */
+		return;
+	}
+
 	UNSET_FLAG(flag_is_connected);
 }
 
@@ -54,7 +59,13 @@ void clear_g_conn(void)
 
 static void connected(struct bt_conn *conn, uint8_t err)
 {
-	TEST_ASSERT((!g_conn || (conn == g_conn)), "Unexpected new connection.");
+	if ((g_conn != NULL) && (conn != g_conn)) {
+		/* Only an image with more connections has others, which the
+		 * test handles
+		 */
+		TEST_ASSERT(CONFIG_BT_MAX_CONN > 1, "Unexpected new connection.");
+		return;
+	}
 
 	if (!g_conn) {
 		g_conn = bt_conn_ref(conn);

@@ -360,3 +360,9 @@ bool bt_att_tx_meta_data_match(const struct net_buf *buf, bt_gatt_complete_func_
 bool bt_att_chan_opt_valid(struct bt_conn *conn, enum bt_att_chan_opt chan_opt);
 
 void bt_gatt_req_set_mtu(struct bt_att_req *req, uint16_t mtu);
+
+/* Test hooks: a test can hold back the confirmation of an indication that it
+ * receives, by returning true, and send it later. Only one is held at a time.
+ */
+bool bt_testing_att_hold_confirm(struct bt_conn *conn, uint16_t handle);
+int bt_testing_att_send_held_confirm(void);
