@@ -30,7 +30,9 @@
 #ifndef _COVERAGE_H_
 #define _COVERAGE_H_
 
-#if (__GNUC__ >= 14)
+#if (__GNUC__ >= 15)
+#define GCOV_COUNTERS 10U
+#elif (__GNUC__ >= 14)
 #define GCOV_COUNTERS 9U
 #elif (__GNUC__ >= 10)
 #define GCOV_COUNTERS 8U
