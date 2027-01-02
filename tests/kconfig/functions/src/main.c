@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <stdint.h>
 #include <string.h>
 #include <zephyr/kernel.h>
 #include <zephyr/sys/__assert.h>
@@ -33,6 +34,12 @@ ZTEST(test_kconfig_functions, test_arithmetic)
 	zassert_str_equal(CONFIG_KCONFIG_ARITHMETIC_DEC_1_1, "0x0,0x0");
 	zassert_str_equal(CONFIG_KCONFIG_ARITHMETIC_DEC_DEC_1_1, "-1,-1");
 	zassert_equal(CONFIG_KCONFIG_ARITHMETIC_ADD_INC_1_1, (1 + 1) + (1 + 1));
+}
+
+ZTEST(test_kconfig_functions, test_unsigned_limits)
+{
+	zassert_equal(CONFIG_TEST_ABOVE_INT64_MAX, INT64_MAX + 1ULL);
+	zassert_equal(CONFIG_TEST_UINT64_MAX, UINT64_MAX);
 }
 
 ZTEST(test_kconfig_functions, test_min_max)

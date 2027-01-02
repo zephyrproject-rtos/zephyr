@@ -248,3 +248,12 @@ config KCONFIG_DT_MTD_RANGE_4000
 endmenu
 
 source "Kconfig.zephyr"
+
+config TEST_ABOVE_INT64_MAX
+	int
+	default $(inc,$(INT64_MAX))
+
+config TEST_UINT64_MAX
+	int
+	range 0 $(UINT64_MAX)
+	default $(UINT64_MAX)

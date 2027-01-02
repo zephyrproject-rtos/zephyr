@@ -1481,6 +1481,12 @@ class Kconfig(object):
                 if sym.orig_type is HEX and \
                    not val.startswith(("0x", "0X")):
                     val = "0x" + val
+                elif sym.orig_type is INT and _is_base_n(val, 10):
+                    # Unsuffixed decimal constants only get signed types in C.
+                    # Hex allows an unsigned type and also works in assembly.
+                    num = int(val)
+                    if (1 << 63) <= num < (1 << 64):
+                        val = hex(num)
 
                 add("#define {}{} {}\n"
                     .format(self.config_prefix, sym.name, val))
