@@ -171,9 +171,81 @@ void tfile2_access(void *p1, void *p2, void *p3)
 	TC_PRINT("File 2 access thread successfully wrote to file 2\n");
 }
 
+#define RENAME_FROM FATFS_MNTP"/rnfrom.txt"
+#define RENAME_TO FATFS_MNTP"/rnto.txt"
+
+static void create_empty_file(const char *path)
+{
+	struct fs_file_t file;
+
+	fs_file_t_init(&file);
+	zassert_ok(fs_open(&file, path, FS_O_CREATE | FS_O_WRITE));
+	zassert_ok(fs_close(&file));
+}
+
+static void trename(void *p1, void *p2, void *p3)
+{
+	int *res = p1;
+
+	*res = fs_rename(RENAME_FROM, RENAME_TO);
+}
+
+static void tunlink_target(void *p1, void *p2, void *p3)
+{
+	int *res = p1;
+
+	*res = fs_unlink(RENAME_TO);
+}
+
+/* fs_rename() onto an existing file must not let another thread change the
+ * target between the existence check and the rename. A higher priority thread
+ * waiting on the volume lock runs as soon as the renaming thread releases it.
+ */
+static void test_reentrant_rename_replace(void)
+{
+	static K_THREAD_STACK_DEFINE(rename_stack, 1024);
+	static K_THREAD_STACK_DEFINE(unlink_stack, 1024);
+	static struct k_thread rename_thread;
+	static struct k_thread unlink_thread;
+	int rename_res = -EINVAL;
+	int unlink_res = -EINVAL;
+	int prio = k_thread_priority_get(k_current_get());
+	k_tid_t rename_tid;
+	k_tid_t unlink_tid;
+
+	TC_PRINT("\nReentrant rename onto existing file test:\n");
+
+	create_empty_file(RENAME_FROM);
+	create_empty_file(RENAME_TO);
+
+	/* Hold the volume lock so the renaming thread blocks on it first */
+	zassert_equal(request_dirty_mutex(), 1);
+
+	rename_tid = k_thread_create(&rename_thread, rename_stack,
+				     K_THREAD_STACK_SIZEOF(rename_stack), trename,
+				     &rename_res, NULL, NULL, prio + 2, 0, K_NO_WAIT);
+	k_sleep(K_MSEC(10));
+
+	/* Hands the lock to the renaming thread, which cannot run yet */
+	release_dirty_mutex();
+
+	unlink_tid = k_thread_create(&unlink_thread, unlink_stack,
+				     K_THREAD_STACK_SIZEOF(unlink_stack), tunlink_target,
+				     &unlink_res, NULL, NULL, prio + 1, 0, K_NO_WAIT);
+
+	zassert_ok(k_thread_join(rename_tid, K_FOREVER));
+	zassert_ok(k_thread_join(unlink_tid, K_FOREVER));
+
+	zassert_ok(rename_res, "rename failed [%d]", rename_res);
+	zassert_ok(unlink_res, "unlink failed [%d]", unlink_res);
+	zassert_equal(check_file_dir_exists(RENAME_FROM), 0);
+	zassert_equal(check_file_dir_exists(RENAME_TO), 0);
+}
+
 void test_fat_file_reentrant(void)
 {
 	zassert_true(test_reentrant_access() == TC_PASS);
 	zassert_true(test_reentrant_parallel_file_access() == TC_PASS);
+	test_reentrant_rename_replace();
 }
 #endif  /* CONFIG_FS_FATFS_REENTRANT */
