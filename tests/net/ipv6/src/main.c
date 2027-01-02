@@ -4850,4 +4850,90 @@ ZTEST(net_ipv6, test_pending_queue_bounded)
 	assert_tx_pool_restored(&before);
 }
 
+struct nbr_add_lock_ctx {
+	struct net_if *iface;
+	const struct net_in6_addr *addr;
+	struct net_nbr *nbr;
+	struct k_sem started;
+};
+
+static void nbr_add_lock_worker(void *p1, void *p2, void *p3)
+{
+	struct nbr_add_lock_ctx *ctx = p1;
+
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	k_sem_give(&ctx->started);
+	ctx->nbr =
+		net_ipv6_nbr_add(ctx->iface, ctx->addr, NULL, true, NET_IPV6_NBR_STATE_INCOMPLETE);
+}
+
+static K_THREAD_STACK_DEFINE(nbr_add_lock_stack, 2048);
+
+/* Removing a tentative IPv6 address takes net_if_lock() before nbr_lock
+ * (via remove_ipv6_ifaddr() -> net_ipv6_nbr_rm()). Adding an incomplete
+ * neighbor must not hold nbr_lock when sending its NS (which takes
+ * net_if_lock()), or the two paths AB-BA deadlock.
+ */
+ZTEST(net_ipv6, test_nbr_add_ifaddr_rm_lock_order)
+{
+	struct net_in6_addr tent_addr = {
+		{{0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x99}}};
+	struct net_if *iface = TEST_NET_IF;
+	struct nbr_add_lock_ctx ctx = {
+		.iface = iface,
+		.addr = &test_router_addr,
+	};
+	struct net_if_addr *ifaddr;
+	struct k_thread worker;
+	k_tid_t tid;
+
+	k_sem_init(&ctx.started, 0, 1);
+
+	(void)net_ipv6_nbr_rm(iface, &test_router_addr);
+
+	/* Wait for a preferred link-local address so NS source selection
+	 * succeeds and reaches net_if_lock().
+	 */
+	for (size_t i = 0U; i < 100U; i++) {
+		if (net_if_ipv6_get_ll(iface, NET_ADDR_PREFERRED) != NULL) {
+			break;
+		}
+
+		k_sleep(K_MSEC(20));
+	}
+
+	zassert_not_null(net_if_ipv6_get_ll(iface, NET_ADDR_PREFERRED),
+			 "No preferred link-local address");
+
+	ifaddr = net_if_ipv6_addr_add(iface, &tent_addr, NET_ADDR_AUTOCONF, 0);
+	zassert_not_null(ifaddr, "Failed to add tentative address");
+	zassert_equal(ifaddr->addr_state, NET_ADDR_TENTATIVE, "Address is not tentative");
+
+	/* Hold net_if_lock() like iface_ipv6_stop() does while a concurrent
+	 * thread adds an incomplete neighbor and sends an NS.
+	 */
+	net_if_lock(iface);
+
+	tid = k_thread_create(&worker, nbr_add_lock_stack,
+			      K_THREAD_STACK_SIZEOF(nbr_add_lock_stack), nbr_add_lock_worker, &ctx,
+			      NULL, NULL, K_PRIO_PREEMPT(0), 0, K_NO_WAIT);
+	zassert_ok(k_sem_take(&ctx.started, K_SECONDS(1)), "Worker did not start");
+
+	/* Give the worker time to enter net_ipv6_nbr_add() and block on
+	 * net_if_lock() inside net_ipv6_send_ns().
+	 */
+	k_sleep(K_MSEC(50));
+
+	zassert_true(net_if_ipv6_addr_rm(iface, &tent_addr), "Failed to remove tentative address");
+
+	net_if_unlock(iface);
+
+	zassert_ok(k_thread_join(tid, K_SECONDS(2)), "Worker thread deadlocked");
+	zassert_not_null(ctx.nbr, "Neighbor was not added");
+
+	(void)net_ipv6_nbr_rm(iface, &test_router_addr);
+}
+
 ZTEST_SUITE(net_ipv6, NULL, ipv6_setup, ipv6_before, NULL, ipv6_teardown);

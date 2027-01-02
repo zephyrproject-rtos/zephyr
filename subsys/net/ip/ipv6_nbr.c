@@ -306,17 +306,39 @@ static inline void nbr_clear_ns_pending(struct net_ipv6_nbr_data *data)
 	}
 }
 
-/* Send the queued packets of a neighbor whose link address is known. */
-static void nbr_send_pending(struct net_ipv6_nbr_data *data)
+/* Detach the queued packets of a resolved neighbor while nbr_lock is held, so
+ * they can be transmitted after the lock is released.
+ */
+static void nbr_collect_pending(struct net_ipv6_nbr_data *data, struct k_fifo *pending_list)
 {
 	struct net_pkt *pkt;
 
 	while (!k_fifo_is_empty(&data->pending_queue)) {
+		pkt = k_fifo_get(&data->pending_queue, K_NO_WAIT);
+		if (pkt == NULL) {
+			break;
+		}
+
+		data->pending_count--;
+		k_fifo_put(pending_list, pkt);
+	}
+
+	data->send_ns = 0;
+}
+
+/* Send packets previously detached by nbr_collect_pending(), without nbr_lock. */
+static void nbr_send_pending_list(struct k_fifo *pending_list)
+{
+	struct net_pkt *pkt;
+
+	while (!k_fifo_is_empty(pending_list)) {
 		k_timeout_t timeout = K_FOREVER;
 		int ret;
 
-		pkt = k_fifo_get(&data->pending_queue, K_FOREVER);
-		data->pending_count--;
+		pkt = k_fifo_get(pending_list, K_NO_WAIT);
+		if (pkt == NULL) {
+			break;
+		}
 
 		NET_DBG("Sending pending pkt %p to %s", pkt,
 			net_sprint_ipv6_addr(&NET_IPV6_HDR(pkt)->dst));
@@ -324,8 +346,8 @@ static void nbr_send_pending(struct net_ipv6_nbr_data *data)
 		/* Reference taken when queued */
 		net_pkt_unref(pkt);
 
-		/* This is not the thread of the sender, and the neighbor lock
-		 * is held. Do not wait for the packets a block is split to.
+		/* This is not the thread of the sender. Do not wait for the
+		 * packets a block is split to.
 		 */
 		if (net_pkt_gso_type(pkt) != NET_GSO_NONE) {
 			timeout = K_NO_WAIT;
@@ -343,8 +365,6 @@ static void nbr_send_pending(struct net_ipv6_nbr_data *data)
 			net_pkt_unref(pkt);
 		}
 	}
-
-	data->send_ns = 0;
 }
 
 static inline void nbr_free(struct net_nbr *nbr)
@@ -489,10 +509,19 @@ static void ipv6_ns_reply_timeout(struct k_work *work)
 		}
 
 		if (nbr->idx != NET_NBR_LLADDR_UNKNOWN) {
+			struct k_fifo pending_list;
+
 			/* Resolved in the meantime, for example by an RA or
-			 * a received NS. Send the pending packets.
+			 * a received NS. Send the pending packets without
+			 * holding nbr_lock to preserve lock order with
+			 * net_if_lock().
 			 */
-			nbr_send_pending(data);
+			k_fifo_init(&pending_list);
+			nbr_collect_pending(data, &pending_list);
+
+			net_ipv6_nbr_unlock();
+			nbr_send_pending_list(&pending_list);
+			net_ipv6_nbr_lock();
 			continue;
 		}
 
@@ -512,7 +541,10 @@ static void ipv6_ns_reply_timeout(struct k_work *work)
 		net_pkt_unref(pending);
 
 		if (!k_fifo_is_empty(&data->pending_queue)) {
+			struct net_if *iface = nbr->iface;
+			struct net_in6_addr tgt;
 			struct net_in6_addr src;
+			bool forwarding;
 
 			/* Solicit again for the remaining packets, which
 			 * stay queued in their original order. Use the
@@ -520,16 +552,31 @@ static void ipv6_ns_reply_timeout(struct k_work *work)
 			 */
 			pending = k_fifo_peek_head(&data->pending_queue);
 			net_ipv6_addr_copy_raw(src.s6_addr, NET_IPV6_HDR(pending)->src);
+			forwarding = net_pkt_forwarding(pending);
+			net_ipaddr_copy(&tgt, &data->addr);
 
-			ret = net_ipv6_send_ns(nbr->iface, NULL,
-					       net_pkt_forwarding(pending) ? NULL : &src,
-					       NULL, &data->addr, false);
+			net_ipv6_nbr_unlock();
+
+			ret = net_ipv6_send_ns(iface, NULL, forwarding ? NULL : &src, NULL, &tgt,
+					       false);
+
+			net_ipv6_nbr_lock();
+
+			nbr = nbr_lookup(&net_neighbor.table, iface, &tgt);
+			if (nbr == NULL) {
+				continue;
+			}
+
+			data = net_ipv6_nbr_data(nbr);
 			if (ret == 0) {
-				data->send_ns = k_uptime_get();
+				if (!k_fifo_is_empty(&data->pending_queue)) {
+					data->send_ns = k_uptime_get();
 
-				if (!k_work_delayable_remaining_get(&ipv6_ns_reply_timer)) {
-					net_work_reschedule(&ipv6_ns_reply_timer,
-							    K_MSEC(NS_REPLY_TIMEOUT));
+					if (k_work_delayable_remaining_get(&ipv6_ns_reply_timer) ==
+					    0) {
+						net_work_reschedule(&ipv6_ns_reply_timer,
+								    K_MSEC(NS_REPLY_TIMEOUT));
+					}
 				}
 
 				continue;
@@ -736,6 +783,7 @@ struct net_nbr *net_ipv6_nbr_add(struct net_if *iface,
 				 enum net_ipv6_nbr_state state)
 {
 	struct net_nbr *nbr;
+	bool send_ns = false;
 	int ret;
 #if defined(CONFIG_NET_MGMT_EVENT_INFO)
 	struct net_event_ipv6_nbr info;
@@ -744,11 +792,12 @@ struct net_nbr *net_ipv6_nbr_add(struct net_if *iface,
 	net_ipv6_nbr_lock();
 
 	nbr = add_nbr(iface, addr, is_router, state);
-	if (!nbr) {
+	if (nbr == NULL) {
 		NET_ERR("Could not add router neighbor %s [%s]",
 			net_sprint_ipv6_addr(addr),
 			lladdr ? net_sprint_ll_addr(lladdr->addr, lladdr->len) : "unknown");
-		goto out;
+		net_ipv6_nbr_unlock();
+		return NULL;
 	}
 
 	if (lladdr && net_nbr_link(nbr, iface, lladdr) == -EALREADY &&
@@ -772,13 +821,7 @@ struct net_nbr *net_ipv6_nbr_add(struct net_if *iface,
 	}
 
 	if (net_ipv6_nbr_data(nbr)->state == NET_IPV6_NBR_STATE_INCOMPLETE) {
-		/* Send NS so that we can verify that the neighbor is
-		 * reachable.
-		 */
-		ret = net_ipv6_send_ns(iface, NULL, NULL, NULL, addr, false);
-		if (ret < 0) {
-			NET_DBG("Cannot send NS (%d)", ret);
-		}
+		send_ns = true;
 	}
 
 	NET_DBG("[%d] nbr %p state %d router %d IPv6 %s ll %s iface %p/%d",
@@ -790,6 +833,22 @@ struct net_nbr *net_ipv6_nbr_add(struct net_if *iface,
 #if defined(CONFIG_NET_MGMT_EVENT_INFO)
 	info.idx = nbr->idx;
 	net_ipaddr_copy(&info.addr, addr);
+#endif
+
+	net_ipv6_nbr_unlock();
+
+	if (send_ns) {
+		/* Send NS so that we can verify that the neighbor is
+		 * reachable. Run without nbr_lock because sending an NS
+		 * acquires net_if_lock(), which is ordered outside nbr_lock.
+		 */
+		ret = net_ipv6_send_ns(iface, NULL, NULL, NULL, addr, false);
+		if (ret < 0) {
+			NET_DBG("Cannot send NS (%d)", ret);
+		}
+	}
+
+#if defined(CONFIG_NET_MGMT_EVENT_INFO)
 	net_mgmt_event_notify_with_info(NET_EVENT_IPV6_NBR_ADD,
 					iface, (void *) &info,
 					sizeof(struct net_event_ipv6_nbr));
@@ -797,8 +856,6 @@ struct net_nbr *net_ipv6_nbr_add(struct net_if *iface,
 	net_mgmt_event_notify(NET_EVENT_IPV6_NBR_ADD, iface);
 #endif
 
-out:
-	net_ipv6_nbr_unlock();
 	return nbr;
 }
 
@@ -1818,17 +1875,23 @@ static void ipv6_nd_reachable_timeout(struct k_work *work)
 			if (data->ns_count >= MAX_MULTICAST_SOLICIT) {
 				net_ipv6_nbr_rm(nbr->iface, &data->addr);
 			} else {
+				struct net_if *iface = nbr->iface;
+				struct net_in6_addr addr;
+
 				data->ns_count++;
+				net_ipaddr_copy(&addr, &data->addr);
 
 				NET_DBG("nbr %p incomplete count %u", nbr,
 					data->ns_count);
 
-				ret = net_ipv6_send_ns(nbr->iface, NULL, NULL,
-						       NULL, &data->addr,
-						       false);
+				net_ipv6_nbr_unlock();
+
+				ret = net_ipv6_send_ns(iface, NULL, NULL, NULL, &addr, false);
 				if (ret < 0) {
 					NET_DBG("Cannot send NS (%d)", ret);
 				}
+
+				net_ipv6_nbr_lock();
 			}
 			break;
 
@@ -1864,20 +1927,25 @@ static void ipv6_nd_reachable_timeout(struct k_work *work)
 			if (data->ns_count >= MAX_UNICAST_SOLICIT) {
 				net_ipv6_nbr_rm(nbr->iface, &data->addr);
 			} else {
+				struct net_if *iface = nbr->iface;
+				struct net_in6_addr addr;
+
 				data->ns_count++;
+				net_ipaddr_copy(&addr, &data->addr);
 
 				NET_DBG("nbr %p probe count %u", nbr,
 					data->ns_count);
 
-				ret = net_ipv6_send_ns(nbr->iface, NULL, NULL,
-						       &data->addr, &data->addr,
-						       false);
+				ipv6_nd_restart_reachable_timer(nbr, RETRANS_TIMER);
+
+				net_ipv6_nbr_unlock();
+
+				ret = net_ipv6_send_ns(iface, NULL, NULL, &addr, &addr, false);
 				if (ret < 0) {
 					NET_DBG("Cannot send NS (%d)", ret);
 				}
 
-				ipv6_nd_restart_reachable_timer(nbr,
-								RETRANS_TIMER);
+				net_ipv6_nbr_lock();
 			}
 			break;
 		}
@@ -2088,11 +2156,20 @@ static inline bool handle_na_neighbor(struct net_pkt *pkt,
 		(na_hdr->flags & NET_ICMPV6_NA_FLAG_ROUTER);
 
 send_pending:
-	/* Next send any pending messages to the peer. */
-	nbr_send_pending(net_ipv6_nbr_data(nbr));
+	{
+		struct k_fifo pending_list;
 
-	net_ipv6_nbr_unlock();
-	return true;
+		/* Detach pending messages under nbr_lock and send them after releasing
+		 * it, since net_try_send_data() takes net_if_lock().
+		 */
+		k_fifo_init(&pending_list);
+		nbr_collect_pending(net_ipv6_nbr_data(nbr), &pending_list);
+
+		net_ipv6_nbr_unlock();
+
+		nbr_send_pending_list(&pending_list);
+		return true;
+	}
 
 err:
 	net_ipv6_nbr_unlock();
@@ -2420,19 +2497,23 @@ int net_ipv6_send_ns(struct net_if *iface,
 
 	dbg_addr_sent_tgt("Neighbor Solicitation", src, dst, &ns_hdr->tgt, pkt);
 
+	net_ipv6_nbr_unlock();
+
 	if (net_send_data(pkt) < 0) {
 		NET_DBG("Cannot send NS %p (pending %p)", pkt, pending);
 
 		if (pending != NULL) {
-			nbr_clear_ns_pending(net_ipv6_nbr_data(nbr));
+			net_ipv6_nbr_lock();
+			nbr = nbr_lookup(&net_neighbor.table, iface, tgt);
+			if (nbr != NULL) {
+				nbr_clear_ns_pending(net_ipv6_nbr_data(nbr));
+			}
+			net_ipv6_nbr_unlock();
 			pending = NULL;
 		}
 
-		net_ipv6_nbr_unlock();
 		goto drop;
 	}
-
-	net_ipv6_nbr_unlock();
 
 	net_stats_update_icmp_sent(iface);
 	net_stats_update_ipv6_nd_sent(iface);
@@ -3506,17 +3587,25 @@ static enum net_verdict handle_ra_input(struct net_icmp_ctx *ctx,
 				       router_lifetime);
 	}
 
-	net_ipv6_nbr_lock();
+	{
+		struct k_fifo pending_list;
 
-	/* Without SLLAO the entry stays unresolved. Sending the pending
-	 * packets now would only queue them again, so leave them to the
-	 * NS reply timeout.
-	 */
-	if (nbr != NULL && nbr->idx != NET_NBR_LLADDR_UNKNOWN) {
-		nbr_send_pending(net_ipv6_nbr_data(nbr));
+		k_fifo_init(&pending_list);
+
+		net_ipv6_nbr_lock();
+
+		/* Without SLLAO the entry stays unresolved. Sending the pending
+		 * packets now would only queue them again, so leave them to the
+		 * NS reply timeout.
+		 */
+		if (nbr != NULL && nbr->idx != NET_NBR_LLADDR_UNKNOWN) {
+			nbr_collect_pending(net_ipv6_nbr_data(nbr), &pending_list);
+		}
+
+		net_ipv6_nbr_unlock();
+
+		nbr_send_pending_list(&pending_list);
 	}
-
-	net_ipv6_nbr_unlock();
 
 	/* Cancel the RS timer on iface */
 	net_if_stop_rs(net_pkt_iface(pkt));
