@@ -76,6 +76,12 @@ static int dwmac_ptp_get(const struct device *dev, struct net_ptp_time *tm)
 	const struct device *eth_dev = cfg->eth_dev;
 	struct dwmac_priv *p = eth_dev->data;
 	mm_reg_t base = DEVICE_MMIO_GET(eth_dev);
+
+#if defined(CONFIG_ETH_DWC_ETHER_QOS_CORE) && defined(CONFIG_PTP_CLOCK_DWC_MAC_DIGITAL_ROLLOVER)
+	K_SPINLOCK(&p->spinlock) {
+		dwmac_ptp_read_digital_locked(base, tm);
+	}
+#else
 	uint32_t second_2;
 
 	K_SPINLOCK(&p->spinlock) {
@@ -88,6 +94,7 @@ static int dwmac_ptp_get(const struct device *dev, struct net_ptp_time *tm)
 		/* Second rollover happened between the two reads. */
 		tm->second = second_2;
 	}
+#endif
 
 	return 0;
 }
