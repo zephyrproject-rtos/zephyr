@@ -1,0 +1,6 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include "mimxrt1170_evk_mimxrt1176_cm7.overlay"
