@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Infineon Technologies AG,
+# SPDX-FileCopyrightText: or an affiliate of Infineon Technologies AG. All rights reserved.
+#
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Infineon SAR ADC, IP version 4
+
+  SAR ADC IP block version 4 (CY_IP_M0S8PASS4A_SAR_VERSION == 4), e.g. on
+  PSOC 4 HVMS. Compared to the earlier versions it adds full differential
+  addressing and the DIAGMUX (internal supply and reference voltages) input.
+  Devices that also have the EXPMUX (expansion GPIO) inputs use
+  infineon,sar-adc-v4-expmux. The programming model is the one described
+  by infineon,sar-adc, which must be listed as the fallback compatible so the
+  ADC driver still binds:
+
+    compatible = "infineon,sar-adc-v4", "infineon,sar-adc";
+
+compatible: "infineon,sar-adc-v4"
+
+include: infineon,sar-adc.yaml

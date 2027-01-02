@@ -254,6 +254,15 @@
 			/omit-if-no-ref/ p0_2_tcpwm_tr_in3: p0_2_tcpwm_tr_in3 {
 				pinmux = <DT_CAT1_PINMUX(0, 2, HSIOM_SEL_ACT_0)>;
 			};
+
+			/* SAR ADC expansion mux inputs, configured as analog */
+			/omit-if-no-ref/ p3_0_sar_expmux_0: p3_0_sar_expmux_0 {
+				pinmux = <DT_CAT1_PINMUX(3, 0, HSIOM_SEL_GPIO)>;
+			};
 		};
 	};
+};
+
+&adc0 {
+	infineon,expmux-inputs = <0>;
 };

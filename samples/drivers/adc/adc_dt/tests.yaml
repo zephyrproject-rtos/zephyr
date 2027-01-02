@@ -79,6 +79,8 @@ tests:
       - kit_psc3m5_evk/psc3m5fds2afq1
       - flipper_zero
       - mimxrt2660_evk/mimxrt2663/cm85
+      - kit_psoc4_hvms_64k_lite
+      - kit_psoc4_hvms_128k_lite
     integration_platforms:
       - nucleo_l073rz
       - nrf52840dk/nrf52840

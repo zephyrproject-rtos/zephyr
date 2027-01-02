@@ -22,6 +22,34 @@ config ADC_INFINEON_SAR_SARSEQ_SWITCHING
 	  Enable SARSEQ (hardware sequencer) control of SAR ADC input switches.
 	  If disabled, the driver relies on firmware-controlled switches only.
 
+if ADC_INFINEON_SAR
+
+# ADC_INFINEON_SAR_V2 is the Traveo T2G SAR2 driver, so these are named after the IP version
+
+config ADC_INFINEON_SAR_IP_V2
+	def_bool DT_HAS_INFINEON_SAR_ADC_V2_ENABLED
+	help
+	  Set when the SAR node uses SAR IP version 2.
+
+config ADC_INFINEON_SAR_IP_V3
+	def_bool DT_HAS_INFINEON_SAR_ADC_V3_ENABLED
+	help
+	  Set when the SAR node uses SAR IP version 3.
+
+config ADC_INFINEON_SAR_IP_V4
+	def_bool DT_HAS_INFINEON_SAR_ADC_V4_ENABLED
+	help
+	  Set when the SAR node uses SAR IP version 4, which adds the DIAGMUX
+	  input and full differential addressing.
+
+config ADC_INFINEON_SAR_EXPMUX
+	def_bool DT_HAS_INFINEON_SAR_ADC_V4_EXPMUX_ENABLED
+	help
+	  Set when the SAR node uses SAR IP version 4 with the EXPMUX, which
+	  enables the EXPMUX inputs listed in infineon,expmux-inputs.
+
+endif # ADC_INFINEON_SAR
+
 config ADC_INFINEON_SAR_V2
 	bool "Infineon Traveo T2G SAR ADC driver"
 	default y
