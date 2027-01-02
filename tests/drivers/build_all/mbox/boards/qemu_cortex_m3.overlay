@@ -11,6 +11,7 @@
 		reg-names = "send", "recv";
 		interrupt-parent = <&nvic>;
 		interrupts = <10 0>;
+		transport-protocol = "doorbell";
 		#mbox-cells = <1>;
 	};
 };
