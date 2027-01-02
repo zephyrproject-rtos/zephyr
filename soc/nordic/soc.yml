@@ -227,6 +227,13 @@ runners:
               - nrf9280/cpuapp
               - nrf9280/cpurad
               - nrf9280/cpuppr
+      - runners:
+          - openocd
+        run: first
+        groups:
+          - qualifiers:
+              - nrf54lm20a/cpuapp
+              - nrf54lm20a/cpuflpr
     '--reset':
       - runners:
           - nrfjprog
