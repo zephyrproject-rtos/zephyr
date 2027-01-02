@@ -191,7 +191,7 @@ static int regulator_ifx_prb_init(const struct device *dev)
 		.initial_tap = (uint8_t)DT_INST_PROP(n, tap),                                      \
 	};                                                                                         \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(n, &regulator_ifx_prb_init, NULL, &regulator_ifx_prb_data_##n,       \
+	DEVICE_DT_INST_DEFINE(n, regulator_ifx_prb_init, NULL, &regulator_ifx_prb_data_##n,        \
 			      &regulator_ifx_prb_config_##n, POST_KERNEL,                          \
 			      CONFIG_REGULATOR_INFINEON_AUTANALOG_PRB_INIT_PRIORITY,               \
 			      &regulator_ifx_prb_api);
