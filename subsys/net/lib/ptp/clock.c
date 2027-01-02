@@ -110,6 +110,8 @@ struct ptp_clock {
 	struct {
 		struct ptp_port_id sender;
 		ptp_clk_id grandmaster;
+		/* Local port that receives the selected time transmitter */
+		struct ptp_port_id receiver;
 		bool valid;
 	} selected_tt;
 	bool			    pollfd_valid;
@@ -127,6 +129,8 @@ struct ptp_clock {
 	uint8_t sync_servo_outlier_samples;
 	bool sync_servo_locked;
 	int8_t sync_log_interval;
+	/* True if current_ds.mean_delay is a measured value, which can be 0 ns */
+	bool mean_delay_valid;
 	/* Sync origin time of the last sample applied by the servo, 0 if none */
 	uint64_t sync_servo_last_t1;
 };
@@ -184,18 +188,39 @@ static bool clock_selected_tt_matches(const struct ptp_foreign_tt_clock *best)
 {
 	return ptp_clk.selected_tt.valid &&
 	       ptp_port_id_eq(&ptp_clk.selected_tt.sender, &best->dataset.sender) &&
-	       ptp_clock_id_eq(&ptp_clk.selected_tt.grandmaster, &best->dataset.clk_id);
+	       ptp_clock_id_eq(&ptp_clk.selected_tt.grandmaster, &best->dataset.clk_id) &&
+	       ptp_port_id_eq(&ptp_clk.selected_tt.receiver, &best->dataset.receiver);
 }
 
-static void clock_selected_tt_update(const struct ptp_foreign_tt_clock *best)
+static void clock_servo_restart(void);
+
+static void clock_selected_tt_update(const struct ptp_foreign_tt_clock *best, bool receiver_entered)
 {
-	if (!clock_selected_tt_matches(best)) {
-		/* Origin timestamps of another time transmitter are another time base */
-		ptp_clk.sync_servo_last_t1 = 0U;
+	/* A port that becomes a time receiver again, after a loss of the time
+	 * transmitter or a fault of the port, can reach the same time transmitter
+	 * through another path, so the state of the previous path is not used again.
+	 */
+	if (!clock_selected_tt_matches(best) || receiver_entered) {
+		/* The E2E path delay and its timestamps belong to the previous path
+		 * (time transmitter or receiver port). With no mean delay, the PHC is
+		 * not disciplined until a delay sample of the new path is valid.
+		 */
+		memset(&ptp_clk.timestamp, 0, sizeof(ptp_clk.timestamp));
+		ptp_clk.current_ds.mean_delay = 0;
+		ptp_clk.mean_delay_valid = false;
+		/* Do not keep the rate correction of the last offset of the previous
+		 * path: it makes the first delay samples of the new path wrong by half
+		 * of that rate times the time from the Sync to the Delay_Req, and with
+		 * no mean delay no Sync can correct it. The restart also clears the
+		 * origin time of the last servo sample, which is in the time base of
+		 * the previous time transmitter.
+		 */
+		clock_servo_restart();
 	}
 
 	ptp_clk.selected_tt.sender = best->dataset.sender;
 	ptp_clk.selected_tt.grandmaster = best->dataset.clk_id;
+	ptp_clk.selected_tt.receiver = best->dataset.receiver;
 	ptp_clk.selected_tt.valid = true;
 }
 
@@ -280,6 +305,7 @@ static int clock_management_set(struct ptp_port *port,
 static void clock_update_grandmaster(void)
 {
 	memset(&ptp_clk.current_ds, 0, sizeof(struct ptp_current_ds));
+	ptp_clk.mean_delay_valid = false;
 
 	memcpy(&ptp_clk.parent_ds.port_id.clk_id,
 	       &ptp_clk.default_ds.clk_id,
@@ -441,6 +467,7 @@ void ptp_clock_handle_state_decision_evt(void)
 	struct ptp_foreign_tt_clock *best = NULL, *foreign;
 	struct ptp_port *port;
 	bool receiver_selected = false;
+	bool receiver_entered = false;
 	bool tt_changed;
 
 	if (!ptp_clk.state_decision_event) {
@@ -469,6 +496,8 @@ void ptp_clock_handle_state_decision_evt(void)
 		     !clock_selected_tt_matches(best);
 
 	SYS_SLIST_FOR_EACH_CONTAINER(&ptp_clk.ports_list, port, node) {
+		/* Read before the event below changes it */
+		enum ptp_port_state prev_state = port->port_ds.state;
 		enum ptp_port_state state;
 		enum ptp_port_event event;
 
@@ -487,6 +516,8 @@ void ptp_clock_handle_state_decision_evt(void)
 			break;
 		case PTP_PS_TIME_RECEIVER:
 			receiver_selected = true;
+			receiver_entered = prev_state != PTP_PS_TIME_RECEIVER &&
+					   prev_state != PTP_PS_UNCALIBRATED;
 			clock_update_time_receiver();
 			event = PTP_EVT_RS_TIME_RECEIVER;
 			break;
@@ -501,8 +532,12 @@ void ptp_clock_handle_state_decision_evt(void)
 		ptp_port_event_handle(port, event, tt_changed && state == PTP_PS_TIME_RECEIVER);
 	}
 
+	/* With no time receiver port, the identity of the selected time transmitter
+	 * stays, so that it is not a change for the port when it comes back, and
+	 * the PHC rate stays for the holdover.
+	 */
 	if (receiver_selected) {
-		clock_selected_tt_update(best);
+		clock_selected_tt_update(best, receiver_entered);
 	}
 
 	ptp_clk.state_decision_event = false;
@@ -645,20 +680,58 @@ int ptp_clock_management_msg_process(struct ptp_port *port, struct ptp_msg *msg)
 	return state_decision_required;
 }
 
+static void clock_servo_clear_lock(void)
+{
+	ptp_clk.sync_servo_last_t1 = 0U;
+	ptp_clk.sync_servo_lock_samples = 0;
+	ptp_clk.sync_servo_outlier_samples = 0;
+	ptp_clk.sync_servo_locked = false;
+}
+
 static void clock_servo_reset(void)
 {
 	int ret;
 
 	precision_pi_reset(&ptp_clk.pi);
-	ptp_clk.sync_servo_last_t1 = 0U;
-	ptp_clk.sync_servo_lock_samples = 0;
-	ptp_clk.sync_servo_outlier_samples = 0;
-	ptp_clk.sync_servo_locked = false;
+	clock_servo_clear_lock();
 
 	ret = precision_clock_adjust_rate(precision_clock_ptp_get(&ptp_clk.precision_clock), 0);
 	if (ret < 0) {
 		LOG_WRN_RATELIMIT("Failed to reset PHC rate to nominal (err %d)", ret);
 	}
+}
+
+/* Start the servo again for a new path.
+ *
+ * The integral term of a locked servo is its estimate of the frequency error
+ * of the local clock. It does not depend on the path and is almost the same for
+ * another time transmitter. Keep it, and apply it as the rate, so that the PHC
+ * does not drift by this error until the new path is valid. Before the lock,
+ * the integral term can still hold a large part of the correction of the first
+ * offset, so start at the nominal rate.
+ */
+static void clock_servo_restart(void)
+{
+	int64_t scaled_ppm;
+	int ret;
+
+	if (!ptp_clk.sync_servo_locked) {
+		clock_servo_reset();
+		return;
+	}
+
+	ret = precision_clock_ppb_to_scaled_ppm(ptp_clk.pi.integral, &scaled_ppm);
+	if (ret == 0) {
+		ret = precision_clock_adjust_rate(precision_clock_ptp_get(&ptp_clk.precision_clock),
+						  scaled_ppm);
+	}
+	if (ret < 0) {
+		LOG_WRN_RATELIMIT("Failed to keep the learned PHC rate (err %d)", ret);
+		clock_servo_reset();
+		return;
+	}
+
+	clock_servo_clear_lock();
 }
 
 static void clock_servo_update_lock(int64_t offset)
@@ -815,6 +888,7 @@ static __noinline int clock_step(const struct precision_clock *precision_clk,
 	 */
 	memset(&ptp_clk.timestamp, 0, sizeof(ptp_clk.timestamp));
 	ptp_clk.current_ds.mean_delay = 0;
+	ptp_clk.mean_delay_valid = false;
 	clock_servo_reset();
 
 	LOG_WRN("Set clock time: %" PRIu64 ".%09u", (uint64_t)(target_time / NSEC_PER_SEC),
@@ -909,7 +983,7 @@ static void clock_synchronize_with_delay(uint64_t ingress, uint64_t egress,
 	ptp_clk.timestamp.t1 = egress;
 	ptp_clk.timestamp.t2 = ingress;
 
-	if (mean_delay == 0) {
+	if (!ptp_clk.mean_delay_valid) {
 		return;
 	}
 
@@ -952,6 +1026,7 @@ void ptp_clock_synchronize_with_delay(uint64_t ingress, uint64_t egress,
 				      ptp_timeinterval mean_delay, bool ingress_ts_valid)
 {
 	ptp_clk.current_ds.mean_delay = mean_delay;
+	ptp_clk.mean_delay_valid = true;
 	clock_synchronize_with_delay(ingress, egress, mean_delay, ingress_ts_valid);
 }
 
@@ -970,13 +1045,22 @@ void ptp_clock_delay(uint64_t egress, uint64_t ingress)
 		 (int64_t)(ptp_clk.timestamp.t4 - ptp_clk.timestamp.t1)) /
 		2LL;
 
-	if (llabs(delay) > (int64_t)NSEC_PER_SEC) {
-		LOG_WRN("Ignoring unrealistic delay sample: %lldns", delay);
+	if (llabs(delay) > (int64_t)CONFIG_PTP_MEAN_DELAY_MAX_NS) {
+		LOG_WRN_RATELIMIT("Ignoring unrealistic delay sample: %lldns (limit %dns)", delay,
+				  CONFIG_PTP_MEAN_DELAY_MAX_NS);
+		/* With no valid mean delay no Sync changes the rate, so a rate
+		 * correction that is still applied stays. Measure the next sample at
+		 * the nominal rate.
+		 */
+		if (!ptp_clk.mean_delay_valid) {
+			clock_servo_reset();
+		}
 		return;
 	}
 
 	LOG_DBG("Delay %lldns", delay);
 	ptp_clk.current_ds.mean_delay = clock_ns_to_timeinterval(delay);
+	ptp_clk.mean_delay_valid = true;
 }
 
 int ptp_clock_pdelay(struct ptp_port *port, int64_t t1, int64_t t2, int64_t t3, int64_t t4,
@@ -1007,6 +1091,7 @@ int ptp_clock_pdelay(struct ptp_port *port, int64_t t1, int64_t t2, int64_t t3, 
 
 	LOG_DBG("Peer delay %lldns", delay);
 	port->port_ds.mean_link_delay = clock_ns_to_timeinterval(delay);
+	port->mean_link_delay_valid = true;
 
 	clock_update_neighbor_rate_ratio(port, t3 + correction_resp_ns + correction_fup_ns, t4);
 

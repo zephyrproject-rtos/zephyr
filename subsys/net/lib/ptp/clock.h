@@ -132,7 +132,8 @@ void ptp_clock_synchronize(uint64_t ingress, uint64_t egress, bool ingress_ts_va
  *
  * @param[in] ingress Timestamp of the message reception from the remote node in nanoseconds.
  * @param[in] egress  Timestamp of the message transmission to the local node in nanoseconds.
- * @param[in] mean_delay Mean path delay to use for this synchronization sample.
+ * @param[in] mean_delay Mean path delay to use for this synchronization sample. The value 0 is a
+ *                       valid delay: do not call this function without a measured delay.
  * @param[in] ingress_ts_valid True if ingress timestamp comes from RX HW timestamping.
  */
 void ptp_clock_synchronize_with_delay(uint64_t ingress, uint64_t egress,
