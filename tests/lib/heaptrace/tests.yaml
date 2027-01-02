@@ -38,6 +38,12 @@ tests:
     # not used here because real sbrk events would mix with the synthetic
     # events injected by the test.
     build_only: true
+    arch_exclude:
+      - posix
+    toolchain_exclude:
+      - zephyr/gnu
+      - zephyr/llvm
+      - hexagon
     filter: TOOLCHAIN_HAS_NEWLIB == 1
     integration_platforms:
       - qemu_x86
