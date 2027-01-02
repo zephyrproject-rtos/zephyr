@@ -331,6 +331,37 @@ static int ieee802154_cc13xx_cc26xx_set_txpower(const struct device *dev,
 }
 
 /* See IEEE 802.15.4 section 6.2.5.1 and TRM section 25.5.4.3 */
+static void ieee802154_cc13xx_cc26xx_handle_ack(
+	struct ieee802154_cc13xx_cc26xx_data *drv_data,
+	uint8_t seq_num, bool frame_pending)
+{
+	struct net_pkt *ack_pkt;
+	uint8_t ack_psdu[3];
+
+	ack_pkt = net_pkt_rx_alloc_with_buffer(drv_data->iface, 3,
+					       AF_UNSPEC, 0, K_NO_WAIT);
+	if (!ack_pkt) {
+		LOG_DBG("Failed to allocate ACK packet");
+		return;
+	}
+
+	ack_psdu[0] = frame_pending ? (0x02 | BIT(4)) : 0x02;
+	ack_psdu[1] = 0x00;
+	ack_psdu[2] = seq_num;
+
+	if (net_pkt_write(ack_pkt, ack_psdu, sizeof(ack_psdu)) == 0) {
+		net_pkt_set_ieee802154_lqi(ack_pkt, 80);
+		net_pkt_set_ieee802154_rssi_dbm(ack_pkt, -50);
+		net_pkt_cursor_init(ack_pkt);
+		if (ieee802154_handle_ack(drv_data->iface,
+					  ack_pkt) != NET_OK) {
+			LOG_DBG("ACK packet not handled");
+		}
+	}
+
+	net_pkt_unref(ack_pkt);
+}
+
 static int ieee802154_cc13xx_cc26xx_tx(const struct device *dev,
 				       enum ieee802154_tx_mode mode,
 				       struct net_pkt *pkt,
@@ -417,6 +448,13 @@ static int ieee802154_cc13xx_cc26xx_tx(const struct device *dev,
 
 		if (!ack || drv_data->cmd_ieee_rx_ack.status == IEEE_DONE_ACK ||
 		    drv_data->cmd_ieee_rx_ack.status == IEEE_DONE_ACKPEND) {
+			if (ack && frag->len >= 3) {
+				bool pending = (drv_data->cmd_ieee_rx_ack.status ==
+						IEEE_DONE_ACKPEND);
+
+				ieee802154_cc13xx_cc26xx_handle_ack(
+					drv_data, frag->data[2], pending);
+			}
 			r = 0;
 			goto out;
 		}
