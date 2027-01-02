@@ -1,0 +1,24 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	pwm_test: pwm {
+		compatible = "zephyr,fake-pwm";
+		#pwm-cells = <2>;
+		frequency = <24000000>;
+	};
+
+	pwmclock: pwm-clock {
+		compatible = "pwm-clock";
+		#clock-cells = <1>;
+		clock-frequency = <1000000>;
+		pwms = <&pwm_test 0 1000>;
+	};
+
+	samplenode: consumer {
+		compatible = "test-clock-control-pwm-clock";
+		clocks = <&pwmclock 0>;
+	};
+};

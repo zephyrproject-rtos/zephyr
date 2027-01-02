@@ -39,7 +39,7 @@ static int clock_control_pwm_on(const struct device *dev, clock_control_subsys_t
 	struct clock_control_pwm_data *data = dev->data;
 	const struct clock_control_pwm_config *config = dev->config;
 	const struct pwm_dt_spec *spec;
-	int id = (int)sys;
+	uintptr_t id = (uintptr_t)sys;
 	int ret;
 
 	if (id >= NUM_PWM_CLOCKS) {
@@ -88,7 +88,7 @@ static enum clock_control_status clock_control_pwm_get_status(const struct devic
 {
 	const struct clock_control_pwm_data *data = dev->data;
 	const struct clock_control_pwm_config *config = dev->config;
-	int id = (int)sys;
+	uintptr_t id = (uintptr_t)sys;
 
 	if (id >= NUM_PWM_CLOCKS || !device_is_ready(config->pwm_dt.dev)) {
 		return CLOCK_CONTROL_STATUS_UNKNOWN;
@@ -102,7 +102,7 @@ static int clock_control_pwm_get_rate(const struct device *dev, clock_control_su
 {
 	struct clock_control_pwm_data *data = dev->data;
 	const struct clock_control_pwm_config *config = dev->config;
-	int id = (int)sys;
+	uintptr_t id = (uintptr_t)sys;
 
 	if (id >= NUM_PWM_CLOCKS) {
 		return -EINVAL;
@@ -121,18 +121,22 @@ static int clock_control_pwm_set_rate(const struct device *dev, clock_control_su
 				      clock_control_subsys_rate_t rate)
 {
 	struct clock_control_pwm_data *data = dev->data;
-	uint32_t rate_hz = (uint32_t)rate;
-	int id = (int)sys;
+	uintptr_t rate_hz = (uintptr_t)rate;
+	uintptr_t id = (uintptr_t)sys;
 
 	if (id >= NUM_PWM_CLOCKS) {
 		return -EINVAL;
+	}
+
+	if (rate_hz > UINT32_MAX) {
+		return -ERANGE;
 	}
 
 	if (data->clock_frequency == rate_hz && data->is_enabled) {
 		return -EALREADY;
 	}
 
-	data->clock_frequency = rate_hz;
+	data->clock_frequency = (uint32_t)rate_hz;
 
 	return clock_control_pwm_on(dev, sys);
 }

@@ -11,6 +11,11 @@
 #include <zephyr/drivers/clock_control.h>
 #include <zephyr/ztest.h>
 
+#ifdef CONFIG_PWM_FAKE
+#include <zephyr/fff.h>
+DEFINE_FFF_GLOBALS;
+#endif
+
 #define NODELABEL DT_NODELABEL(samplenode)
 static const struct device *clk_dev = DEVICE_DT_GET(DT_CLOCKS_CTLR(NODELABEL));
 
@@ -70,7 +75,7 @@ ZTEST(pwm_clock, test_clock_control_set_rate)
 
 	clock_rate /= 2;
 
-	ret = clock_control_set_rate(clk_dev, 0, (clock_control_subsys_rate_t)clock_rate);
+	ret = clock_control_set_rate(clk_dev, 0, UINT_TO_POINTER(clock_rate));
 	zassert_equal(0, ret, "%s: unexpected err (%d) from clock_control_set_rate",
 		      clk_dev->name, ret);
 
@@ -82,5 +87,17 @@ ZTEST(pwm_clock, test_clock_control_set_rate)
 		      "%s: Clock rate mismatch. Expected %dHz Fetched %dHz", clk_dev->name,
 		      clock_rate, clock_rate_new);
 }
+
+#if UINTPTR_MAX > UINT32_MAX
+ZTEST(pwm_clock, test_wide_arguments)
+{
+	uintptr_t high_bit = BIT64(32);
+
+	zassert_equal(clock_control_get_status(clk_dev, (clock_control_subsys_t)high_bit),
+		      CLOCK_CONTROL_STATUS_UNKNOWN);
+	zassert_equal(clock_control_set_rate(clk_dev, NULL, (clock_control_subsys_rate_t)high_bit),
+		      -ERANGE);
+}
+#endif
 
 ZTEST_SUITE(pwm_clock, NULL, pwm_clock_setup, NULL, NULL, NULL);

@@ -4,6 +4,7 @@ tests:
       - sam_v71_xult/samv71q21
     platform_type:
       - mcu
+      - native
     filter: dt_compat_enabled("pwm-clock") and dt_compat_enabled("test-clock-control-pwm-clock")
     tags:
       - drivers
