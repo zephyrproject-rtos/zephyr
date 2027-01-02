@@ -62,6 +62,11 @@ FUNC_NORETURN void z_prep_c(void)
 	 */
 	XTENSA_WSR(ZSR_CPU_STR, cpu0);
 
+#ifdef CONFIG_XTENSA_DBREAK_STACK_GUARD
+	/* Before any CPU arms its stack guard */
+	xtensa_dbreak_stacks_init();
+#endif
+
 	xtensa_cp_sharing_cpu_init();
 
 #ifdef CONFIG_INIT_STACKS

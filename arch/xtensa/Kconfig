@@ -88,6 +88,43 @@ config XTENSA_EXCEPTION_ENTER_GDB
 	  When an exception like invalid address access or division by zero is
 	  hit, enter the GDB stub.
 
+config XTENSA_CPU_HAS_DBREAK
+	bool
+	help
+	  The core has at least one DBREAK data breakpoint register.
+
+config XTENSA_DBREAK_STACK_GUARD
+	bool
+	default y
+	depends on HW_STACK_PROTECTION && XTENSA_CPU_HAS_DBREAK
+	select THREAD_STACK_INFO
+	help
+	  Watch a guard below the running thread's stack with DBREAK0 and
+	  report an access to it as a stack overflow. A stack frame larger
+	  than the guard can skip over it. DBREAK0 is not available to a
+	  debugger while this is enabled.
+
+	  Not available with USERSPACE, whose user stacks are not watched, or
+	  with GDBSTUB, which uses the DBREAK registers itself.
+
+config XTENSA_DBREAK_STACK_GUARD_SIZE
+	int "DBREAK stack guard size"
+	default 64
+	range 16 64
+	depends on XTENSA_DBREAK_STACK_GUARD
+	help
+	  Size of the stack guard in bytes, a power of two from 16 to 64.
+
+config XTENSA_DBREAK_STACK_GUARD_STACK_SIZE
+	int "Per-CPU stack size for the DBREAK stack guard"
+	default 1536 if LOG_MODE_IMMEDIATE
+	default 1024
+	depends on XTENSA_DBREAK_STACK_GUARD
+	help
+	  Size of the per-CPU stack on which the debug exception saves the
+	  interrupted registers. When the exception is taken in interrupt
+	  context, the fatal error handling also runs on this stack.
+
 config XTENSA_FATAL_BREADCRUMB
 	bool "Record fatal exception breadcrumbs"
 	help

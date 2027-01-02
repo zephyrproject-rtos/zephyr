@@ -88,6 +88,8 @@ tests:
       - qemu_xtensa/dc233c
     extra_configs:
       - CONFIG_EXTRA_EXCEPTION_INFO=y
+      - CONFIG_HW_STACK_PROTECTION=y
+      - CONFIG_DEBUG_COREDUMP_MEMORY_DUMP_LINKER_RAM=y
     harness: console
     harness_config:
       type: multi_line

@@ -110,6 +110,10 @@ static void *init_stack(struct k_thread *thread, int *stack_top,
 	frame->bsa.pc = (uintptr_t)z_thread_entry;
 #endif
 
+#ifdef CONFIG_XTENSA_DBREAK_STACK_GUARD
+	frame->bsa.sp = (uintptr_t)&frame->bsa + sizeof(frame->bsa);
+#endif
+
 #if XCHAL_HAVE_THREADPTR
 #ifdef CONFIG_THREAD_LOCAL_STORAGE
 	frame->bsa.threadptr = thread->tls;
