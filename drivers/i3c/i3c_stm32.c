@@ -142,14 +142,8 @@ struct i3c_stm32_data {
 	enum i3c_stm32_msg_state msg_state;  /* Current I3C bus state */
 	enum i3c_stm32_sf_state sf_state;    /* Current I3C status FIFO state */
 	struct i3c_ccc_payload *ccc_payload; /* Current CCC message payload */
-	struct i3c_ccc_target_payload *
-		ccc_target_payload; /* Current target addressed by 2nd part of direct CCC command */
-	struct i3c_ccc_target_payload
-		*ccc_target_payload_sf; /* Current target addressed
-		* by 2nd part of direct CCC command used by the
-		status FIFO
-		*/
-	size_t ccc_target_idx;        /* Current target index, used for filling C-FIFO */
+	size_t ccc_target_idx;               /* Current target index, used for filling C-FIFO */
+	size_t ccc_target_xfer_idx;          /* Current target index for CCC TX/RX data transfer */
 	struct k_sem device_sync_sem; /* Sync between device communication messages */
 	struct k_mutex bus_mutex;     /* Sync between transfers */
 	struct i3c_stm32_msg curr_msg;
@@ -188,6 +182,7 @@ struct i3c_stm32_data {
 
 #ifdef CONFIG_I3C_TARGET
 	struct i3c_target_config *target_config;
+	struct k_spinlock target_lock;
 #endif /*CONFIG_I3C_TARGET*/
 };
 
@@ -1099,6 +1094,7 @@ static int i3c_stm32_do_ccc(const struct device *dev, struct i3c_ccc_payload *pa
 	const struct i3c_stm32_config *config = dev->config;
 	struct i3c_stm32_data *data = dev->data;
 	I3C_TypeDef *i3c = config->i3c;
+	bool is_broadcast;
 
 	__ASSERT(dev != NULL, "I3C Device is NULL.");
 	__ASSERT(payload != NULL, "I3C Payload is NULL.");
@@ -1107,10 +1103,20 @@ static int i3c_stm32_do_ccc(const struct device *dev, struct i3c_ccc_payload *pa
 		return -EINVAL;
 	}
 
+	is_broadcast = i3c_ccc_is_payload_broadcast(payload);
+
 	/* Check if payload has targets when sending a direct CCC */
-	if (!i3c_ccc_is_payload_broadcast(payload) &&
-	    (payload->targets.payloads == NULL || payload->targets.num_targets == 0)) {
-		return -EINVAL;
+	if (!is_broadcast) {
+		if (payload->targets.payloads == NULL || payload->targets.num_targets == 0) {
+			return -EINVAL;
+		}
+
+		for (size_t i = 0; i < payload->targets.num_targets; i++) {
+			if (payload->targets.payloads[i].data_len > 0 &&
+			    payload->targets.payloads[i].data == NULL) {
+				return -EINVAL;
+			}
+		}
 	}
 
 	if (payload->ccc.data_len > 0 && payload->ccc.data == NULL) {
@@ -1119,10 +1125,14 @@ static int i3c_stm32_do_ccc(const struct device *dev, struct i3c_ccc_payload *pa
 
 	k_mutex_lock(&data->bus_mutex, K_FOREVER);
 
-	/* Disable Status FIFO and enable the RXTGTEND interrupt flag to detected early read
+	/* Drop any stale completion from a prior timed-out transfer */
+	k_sem_reset(&data->device_sync_sem);
+
+	/* Disable Status FIFO and enable the RXTGTEND interrupt flag to detect early read
 	 * termination from target during read CCC commands
 	 */
 	LL_I3C_DisableStatusFIFO(i3c);
+	LL_I3C_ClearFlag_RXTGTEND(i3c);
 	LL_I3C_EnableIT_RXTGTEND(i3c);
 
 	(void)pm_device_runtime_get(dev);
@@ -1134,37 +1144,51 @@ static int i3c_stm32_do_ccc(const struct device *dev, struct i3c_ccc_payload *pa
 	data->msg_state = STM32_I3C_MSG_CCC;
 	data->ccc_payload = payload;
 	data->ccc_target_idx = 0;
-	data->ccc_target_payload = payload->targets.payloads;
+	data->ccc_target_xfer_idx = 0;
 
 	payload->ccc.num_xfer = 0;
 
-	for (size_t i = 0; i < payload->targets.num_targets; i++) {
-		payload->targets.payloads[i].num_xfer = 0;
+	if (!is_broadcast) {
+		for (size_t i = 0; i < payload->targets.num_targets; i++) {
+			payload->targets.payloads[i].num_xfer = 0;
+		}
 	}
 
 	/* Start CCC transfer */
 	LL_I3C_ControllerHandleCCC(i3c, payload->ccc.id, payload->ccc.data_len,
-				   (i3c_ccc_is_payload_broadcast(payload)
-					    ? LL_I3C_GENERATE_STOP
-					    : LL_I3C_GENERATE_RESTART));
+				   (is_broadcast ? LL_I3C_GENERATE_STOP : LL_I3C_GENERATE_RESTART));
 
 	/* Wait for CCC to complete */
 	if (k_sem_take(&data->device_sync_sem, STM32_I3C_TRANSFER_TIMEOUT) != 0) {
 		LL_I3C_DisableIT_RXTGTEND(i3c);
+		LL_I3C_ClearFlag_RXTGTEND(i3c);
 		LL_I3C_EnableStatusFIFO(i3c);
+		data->ccc_payload = NULL;
+		data->ccc_target_idx = 0;
+		data->ccc_target_xfer_idx = 0;
 		i3c_stm32_clear_err(dev, false);
+		pm_policy_state_lock_put(PM_STATE_SUSPEND_TO_IDLE, PM_ALL_SUBSTATES);
+		(void)pm_device_runtime_put(dev);
 		return -ETIMEDOUT;
 	}
 
 	if (data->msg_state == STM32_I3C_MSG_ERR) {
 		LL_I3C_DisableIT_RXTGTEND(i3c);
+		LL_I3C_ClearFlag_RXTGTEND(i3c);
 		LL_I3C_EnableStatusFIFO(i3c);
+		data->ccc_payload = NULL;
+		data->ccc_target_idx = 0;
+		data->ccc_target_xfer_idx = 0;
 		i3c_stm32_clear_err(dev, false);
 		return -EIO;
 	}
 
 	LL_I3C_DisableIT_RXTGTEND(i3c);
+	LL_I3C_ClearFlag_RXTGTEND(i3c);
 	LL_I3C_EnableStatusFIFO(i3c);
+	data->ccc_payload = NULL;
+	data->ccc_target_idx = 0;
+	data->ccc_target_xfer_idx = 0;
 	k_mutex_unlock(&data->bus_mutex);
 
 	return 0;
@@ -1816,25 +1840,51 @@ static void i3c_stm32_process_target_txfnf(const struct device *dev)
 	I3C_TypeDef *i3c = config->i3c;
 
 	while (LL_I3C_IsActiveFlag_TXFNF(i3c)) {
+		struct i3c_target_config *target_cfg = data->target_config;
 
-		if (data->target_config != NULL && data->target_config->callbacks != NULL) {
-			if (data->target_config->callbacks->read_processed_cb != NULL) {
-				uint8_t byte = 0;
+		if (target_cfg == NULL || target_cfg->callbacks == NULL ||
+		    target_cfg->callbacks->read_processed_cb == NULL) {
+			break;
+		}
 
-				data->target_config->callbacks->read_processed_cb(
-					data->target_config, &byte);
-				LL_I3C_TransmitData8(i3c, byte);
-			}
+		uint8_t byte = 0;
 
-			if (!LL_I3C_IsActiveTxPreload(i3c) &&
-			    data->target_config->callbacks->read_requested_cb != NULL) {
-				data->target_config->callbacks->read_requested_cb(
-					data->target_config, NULL);
-			}
+		target_cfg->callbacks->read_processed_cb(target_cfg, &byte);
+		LL_I3C_TransmitData8(i3c, byte);
+
+		if (!LL_I3C_IsActiveTxPreload(i3c) &&
+		    target_cfg->callbacks->read_requested_cb != NULL) {
+			target_cfg->callbacks->read_requested_cb(target_cfg, NULL);
 		}
 	}
 }
-#endif /*CONFIG_I3C_CONTROLLER*/
+#endif /* CONFIG_I3C_TARGET */
+
+#ifdef CONFIG_I3C_CONTROLLER
+static struct i3c_ccc_target_payload *i3c_stm32_ccc_curr_target(struct i3c_stm32_data *data)
+{
+	struct i3c_ccc_payload *payload = data->ccc_payload;
+
+	if (payload == NULL || i3c_ccc_is_payload_broadcast(payload) ||
+	    payload->targets.payloads == NULL) {
+		return NULL;
+	}
+
+	while (data->ccc_target_xfer_idx < payload->targets.num_targets) {
+		struct i3c_ccc_target_payload *target =
+			&payload->targets.payloads[data->ccc_target_xfer_idx];
+
+		if (target->data_len == 0U) {
+			data->ccc_target_xfer_idx++;
+			continue;
+		}
+
+		return target;
+	}
+
+	return NULL;
+}
+#endif /* CONFIG_I3C_CONTROLLER */
 
 static void i3c_stm32_event_isr_tx(const struct device *dev)
 {
@@ -1919,23 +1969,32 @@ static void i3c_stm32_event_isr_tx(const struct device *dev)
 
 		break;
 	}
-	case STM32_I3C_MSG_CCC: {
+	case STM32_I3C_MSG_CCC:
+	case STM32_I3C_MSG_CCC_P2: {
 		struct i3c_ccc_payload *payload = data->ccc_payload;
+
+		if (payload == NULL) {
+			break;
+		}
 
 		if (payload->ccc.num_xfer < payload->ccc.data_len) {
 			LL_I3C_TransmitData8(i3c, payload->ccc.data[payload->ccc.num_xfer++]);
+			break;
 		}
-		break;
-	}
-	case STM32_I3C_MSG_CCC_P2: {
-		struct i3c_ccc_target_payload *target = data->ccc_target_payload;
 
-		if (target->num_xfer < target->data_len) {
-			LL_I3C_TransmitData8(i3c, target->data[target->num_xfer++]);
+		if (data->msg_state == STM32_I3C_MSG_CCC_P2) {
+			struct i3c_ccc_target_payload *target = i3c_stm32_ccc_curr_target(data);
 
-			/* After sending all bytes for current target, move on to the next target */
-			if (target->num_xfer == target->data_len) {
-				data->ccc_target_payload++;
+			if (target != NULL && !target->rnw &&
+			    target->num_xfer < target->data_len) {
+				LL_I3C_TransmitData8(i3c, target->data[target->num_xfer++]);
+
+				/* After sending all bytes for current target, move on to the next
+				 * target
+				 */
+				if (target->num_xfer == target->data_len) {
+					data->ccc_target_xfer_idx++;
+				}
 			}
 		}
 		break;
@@ -2001,15 +2060,26 @@ static void i3c_stm32_event_isr_rx(const struct device *dev)
 		break;
 	}
 	case STM32_I3C_MSG_CCC_P2: {
-		struct i3c_ccc_target_payload *target = data->ccc_target_payload;
+		struct i3c_ccc_target_payload *target = i3c_stm32_ccc_curr_target(data);
 
-		if (target->num_xfer < target->data_len) {
+		if (target == NULL || !target->rnw) {
+			break;
+		}
+
+		while (LL_I3C_IsActiveFlag_RXFNE(i3c) && target->num_xfer < target->data_len) {
+			bool is_last = LL_I3C_IsActiveFlag_RXLAST(i3c) != 0U;
+
 			target->data[target->num_xfer++] = LL_I3C_ReceiveData8(i3c);
 
 			/* After receiving all bytes for current target, move on to the next target
 			 */
 			if (target->num_xfer == target->data_len) {
-				data->ccc_target_payload++;
+				data->ccc_target_xfer_idx++;
+				break;
+			}
+
+			if (is_last) {
+				break;
 			}
 		}
 		break;
@@ -2043,7 +2113,8 @@ static void i3c_stm32_event_isr_cf(const struct device *dev)
 		struct i3c_ccc_payload *payload = data->ccc_payload;
 		struct i3c_ccc_target_payload *target;
 
-		if (data->ccc_target_idx < payload->targets.num_targets) {
+		if (payload != NULL && !i3c_ccc_is_payload_broadcast(payload) &&
+		    data->ccc_target_idx < payload->targets.num_targets) {
 			target = &payload->targets.payloads[data->ccc_target_idx++];
 
 			LL_I3C_ControllerHandleMessage(
@@ -2161,10 +2232,13 @@ static void i3c_stm32_event_isr(void *arg)
 
 	/* Target read early termination flag (only used during CCC commands)*/
 	if (LL_I3C_IsActiveFlag_RXTGTEND(i3c) && LL_I3C_IsEnabledIT_RXTGTEND(i3c)) {
-		/* A target ended a read request early during a CCC command, move the ptr to the
-		 * next target
+		/* A target ended a read request early during a CCC command, advance to the next
+		 * target payload while preserving bounds
 		 */
-		data->ccc_target_payload++;
+		if (data->msg_state == STM32_I3C_MSG_CCC_P2 &&
+		    i3c_stm32_ccc_curr_target(data) != NULL) {
+			data->ccc_target_xfer_idx++;
+		}
 		LL_I3C_ClearFlag_RXTGTEND(i3c);
 	}
 #endif /*CONFIG_I3C_CONTROLLER*/
@@ -2577,21 +2651,56 @@ static void i3c_stm32_dma_rs_cb(const struct device *dma_dev, void *user_data, u
 #ifdef CONFIG_I3C_TARGET
 static int i3c_stm32_target_register(const struct device *dev, struct i3c_target_config *cfg)
 {
+	const struct i3c_stm32_config *config = dev->config;
 	struct i3c_stm32_data *data = dev->data;
+	I3C_TypeDef *i3c = config->i3c;
+	k_spinlock_key_t key;
+
+	if (cfg == NULL) {
+		return -EINVAL;
+	}
+
+	if (!config->target_mode) {
+		return -ENOTSUP;
+	}
+
+	key = k_spin_lock(&data->target_lock);
+	if (data->target_config != NULL) {
+		k_spin_unlock(&data->target_lock, key);
+		return -EBUSY;
+	}
 
 	data->target_config = cfg;
+	if (!LL_I3C_IsEnabled(i3c)) {
+		LL_I3C_Enable(i3c);
+	}
+	k_spin_unlock(&data->target_lock, key);
+
 	return 0;
 }
 
 static int i3c_stm32_target_unregister(const struct device *dev, struct i3c_target_config *cfg)
 {
-	ARG_UNUSED(cfg);
 	const struct i3c_stm32_config *config = dev->config;
 	struct i3c_stm32_data *data = dev->data;
 	I3C_TypeDef *i3c = config->i3c;
+	k_spinlock_key_t key;
 
-	data->target_config = NULL;
+	if (!config->target_mode) {
+		return -ENOTSUP;
+	}
+
+	key = k_spin_lock(&data->target_lock);
+	if (data->target_config == NULL || (cfg != NULL && data->target_config != cfg)) {
+		k_spin_unlock(&data->target_lock, key);
+		return -EINVAL;
+	}
+
 	LL_I3C_Disable(i3c);
+	LL_I3C_RequestTxFIFOFlush(i3c);
+	LL_I3C_RequestRxFIFOFlush(i3c);
+	data->target_config = NULL;
+	k_spin_unlock(&data->target_lock, key);
 
 	return 0;
 }
@@ -2602,21 +2711,46 @@ static int i3c_stm32_target_tx_write(const struct device *dev, uint8_t *buf, uin
 	struct i3c_stm32_data *data = dev->data;
 	const struct i3c_stm32_config *config = dev->config;
 	I3C_TypeDef *i3c = config->i3c;
+	k_spinlock_key_t key;
+	int ret = 0;
+
+	ARG_UNUSED(buf);
+
+	if (!config->target_mode || ll_i3c_is_in_controller_mode(i3c) || hdr_mode != 0U) {
+		return -ENOTSUP;
+	}
+
+	if (len == 0U) {
+		return 0;
+	}
+
+	key = k_spin_lock(&data->target_lock);
+
+	if (data->target_config == NULL || data->target_config->callbacks == NULL) {
+		ret = -EINVAL;
+		goto out;
+	}
 
 	if (data->target_config->callbacks->read_processed_cb == NULL) {
-		return -ENOSYS;
+		ret = -ENOSYS;
+		goto out;
 	}
 
 	if (LL_I3C_IsActiveTxPreload(i3c)) {
-		LOG_ERR("Target preload in progress");
-		k_mutex_unlock(&data->bus_mutex);
-		return -EBUSY;
+		ret = -EBUSY;
+		goto out;
 	}
 
 	LL_I3C_ConfigTxPreload(i3c, len);
 
-	k_mutex_unlock(&data->bus_mutex);
-	return 0; /* we process 0 bytes here, and let the interrupt drive all bytes through */
+out:
+	k_spin_unlock(&data->target_lock, key);
+
+	if (ret == -EBUSY) {
+		LOG_ERR("Target preload in progress");
+	}
+
+	return ret; /* we process 0 bytes here, and let the interrupt drive all bytes through */
 }
 
 #endif /*CONFIG_I3C_TARGET*/
