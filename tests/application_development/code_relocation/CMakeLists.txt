@@ -66,7 +66,10 @@ zephyr_code_relocate(FILES src/dup/./reloc_dup.c ${SRAM2_PHDR} LOCATION SRAM2)
 zephyr_code_relocate(FILES src/dup/../multi/reloc_multi.c ${SRAM2_PHDR} LOCATION SRAM2)
 
 zephyr_code_relocate(FILES src/test_file3.c LOCATION SRAM2_LITERAL)
-zephyr_code_relocate(FILES src/test_file3.c LOCATION SRAM2_TEXT)
+if(CONFIG_TEST_LMA)
+  set(sram2_load LMA FLASH_2)
+endif()
+zephyr_code_relocate(FILES src/test_file3.c LOCATION SRAM2_TEXT ${sram2_load})
 zephyr_code_relocate(FILES src/test_file3.c LOCATION RAM_DATA)
 zephyr_code_relocate(FILES src/test_file3.c LOCATION SRAM2_BSS)
 

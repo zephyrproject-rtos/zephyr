@@ -2013,9 +2013,11 @@ endmacro()
 # - NOKEEP: suppress the generation of KEEP() statements in the linker script,
 #   to allow any unused code in the given files/library to be discarded.
 # - PHDR [program_header]: add program header. Used on Xtensa platforms.
+# - LMA <region>: load copied sections for this destination from the specified
+#   memory region instead of ROMABLE_REGION when building for XIP.
 function(zephyr_code_relocate)
   set(options NOCOPY NOKEEP)
-  set(single_args LIBRARY LOCATION PHDR FILTER)
+  set(single_args LIBRARY LOCATION PHDR LMA FILTER)
   set(multi_args FILES)
   cmake_parse_arguments(CODE_REL "${options}" "${single_args}"
     "${multi_args}" ${ARGN})
@@ -2080,6 +2082,18 @@ function(zephyr_code_relocate)
   endif()
   if(CODE_REL_NOKEEP)
     list(APPEND flag_list NOKEEP)
+  endif()
+  if("LMA" IN_LIST CODE_REL_KEYWORDS_MISSING_VALUES)
+    message(FATAL_ERROR "zephyr_code_relocate(): LMA requires a memory region")
+  endif()
+  if(DEFINED CODE_REL_LMA)
+    if(NOT CODE_REL_LMA MATCHES "^[a-zA-Z_][a-zA-Z0-9_]*$")
+      message(FATAL_ERROR "zephyr_code_relocate(): invalid LMA region '${CODE_REL_LMA}'")
+    endif()
+    if(CODE_REL_NOCOPY)
+      message(FATAL_ERROR "zephyr_code_relocate(): LMA cannot be used with NOCOPY")
+    endif()
+    list(APPEND flag_list "LMA=${CODE_REL_LMA}")
   endif()
   if(CODE_REL_PHDR)
     set(CODE_REL_LOCATION "${CODE_REL_LOCATION}\ :${CODE_REL_PHDR}")

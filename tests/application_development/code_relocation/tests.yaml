@@ -39,6 +39,14 @@ tests:
       - CONFIG_CUSTOM_LINKER_SCRIPT="linker_arm_sram2.ld"
     platform_allow:
       - frdm_k64f
+  buildsystem.app_dev.code_relocation.lma:
+    platform_allow:
+      - qemu_cortex_m3
+    extra_configs:
+      - CONFIG_CUSTOM_LINKER_SCRIPT="linker_arm_sram2.ld"
+      - CONFIG_XIP=y
+      - CONFIG_ROM_END_OFFSET=0x8000
+      - CONFIG_TEST_LMA=y
   buildsystem.app_dev.code_relocation.no_itcm:
     extra_sections:
       - _SRAM2_RODATA_SECTION_NAME

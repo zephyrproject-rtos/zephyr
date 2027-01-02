@@ -43,6 +43,8 @@ ZTEST(code_relocation, test_function_in_sram2)
 	extern uintptr_t __custom_section_start;
 	extern uintptr_t __custom_section_end;
 
+	zassert_equal(var_sram2_data, 10U);
+
 	/* Print values from sram2 */
 	printk("Address of var_sram2_data %p\n", &var_sram2_data);
 	printk("Address of k_sem_give %p\n", &k_sem_give);
