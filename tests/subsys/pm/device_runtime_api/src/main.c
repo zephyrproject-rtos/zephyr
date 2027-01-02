@@ -51,6 +51,11 @@ static void get_runner(void *arg1, void *arg2, void *arg3)
  * - get + put
  * - get + asynchronous put until suspended
  * - get + asynchronous put + concurrent gets (while suspend still ongoing)
+ *
+ * Runtime PM is enabled by the case fixture and disabled again at the end of
+ * the case, and the device state is checked around every transition.
+ *
+ * @ingroup power_tests
  */
 ZTEST(device_runtime_api, test_api)
 {
