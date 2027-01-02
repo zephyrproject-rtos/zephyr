@@ -9,3 +9,17 @@ config ADC_MSPM0_ADC12
 	select PINCTRL
 	help
 	  Enable support for ADC12 on the TI MSPM0 series.
+
+if ADC_MSPM0_ADC12
+
+MSPM0_EVENT_PUB_PROP := ti,event-pub
+MSPM0_EVENT_SUB_PROP := ti,event-sub
+
+config ADC_MSPM0_ADC12_EVENT
+	bool "TI MSPM0 ADC12 generic event routing support"
+	depends on $(dt_compat_any_has_prop,$(DT_COMPAT_TI_MSPM0_ADC12),$(MSPM0_EVENT_PUB_PROP)) || \
+		   $(dt_compat_any_has_prop,$(DT_COMPAT_TI_MSPM0_ADC12),$(MSPM0_EVENT_SUB_PROP))
+	help
+	  Connect the ADC12 to the generic event fabric.
+
+endif # ADC_MSPM0_ADC12

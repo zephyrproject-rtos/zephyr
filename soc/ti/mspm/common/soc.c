@@ -8,6 +8,7 @@
 #include <zephyr/init.h>
 #include <zephyr/arch/cpu.h>
 #include <zephyr/devicetree.h>
+#include <zephyr/drivers/misc/mspm0_event/mspm0_event.h>
 
 #include <soc.h>
 #include "soc_sysctl.h"
@@ -19,3 +20,5 @@ void soc_early_init_hook(void)
 	/* Low Power Mode is configured to be SLEEP0 */
 	sys_write32(SYSCTL_BORTHRESHOLD_LEVEL_0, MSPM_SYSCTL_BASE + SYSCTL_BORTHRESHOLD_OFFSET);
 }
+
+MSPM0_EVENT_DT_CHECK_CHANNELS();

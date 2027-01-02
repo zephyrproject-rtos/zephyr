@@ -1,0 +1,43 @@
+# SPDX-FileCopyrightText: 2026 Texas Instruments Incorporated
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  TI MSPM0 peripherals can publish to or subscribe from the generic event
+  fabric. Each array has one entry per port of the peripheral.
+
+  A route is made by giving the publisher and the subscriber the same non-zero
+  channel number.
+
+  A channel can have one publisher; the number of subscribers a channel accepts
+  (one or two) depends on the channel, see the device data sheet.
+
+properties:
+  ti,event-pub:
+    type: array
+    description: |
+      Channel for each publisher port FPUB_x. 0 disconnects the port.
+
+  ti,event-sub:
+    type: array
+    description: |
+      Channel for each subscriber port FSUB_x. 0 disconnects the port.
+
+  ti,event-pub-events:
+    type: array
+    description: |
+      Peripheral conditions that send an event on each publisher port, in the
+      same order as ti,event-pub.
+
+examples:
+  - |
+    #include <zephyr/dt-bindings/misc/ti_mspm0_event.h>
+
+    /* Start an ADC conversion on every PWM period */
+    &timer0_pwm {
+        ti,event-pub = <1>;
+        ti,event-pub-events = <MSPM0_TIMER_EVENT_ZERO>;
+    };
+
+    &adc0 {
+        ti,event-sub = <1>;
+    };
