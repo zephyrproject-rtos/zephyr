@@ -645,7 +645,7 @@ static DEVICE_API(rtc, rtc_renesas_ra_driver_api) = {
 			},                                                                         \
 	};                                                                                         \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(index, &rtc_renesas_ra_init, NULL, &rtc_renesas_ra_data_##index,     \
+	DEVICE_DT_INST_DEFINE(index, rtc_renesas_ra_init, NULL, &rtc_renesas_ra_data_##index,      \
 			      &rtc_renesas_ra_config_##index, PRE_KERNEL_1,                        \
 			      CONFIG_RTC_INIT_PRIORITY, &rtc_renesas_ra_driver_api);
 

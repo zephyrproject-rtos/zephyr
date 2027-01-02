@@ -543,7 +543,7 @@ static DEVICE_API(rtc, rtc_mc146818_driver_api) = {
 		.mfd = DEVICE_DT_GET(DT_INST_PARENT(inst))};			   \
 										   \
 	RTC_MC146818_INIT_FN_DEFINE(inst)					   \
-	DEVICE_DT_INST_DEFINE(inst, &rtc_mc146818_init##inst, NULL,		   \
+	DEVICE_DT_INST_DEFINE(inst, rtc_mc146818_init##inst, NULL,		   \
 			      &rtc_mc146818_data##inst, &rtc_mc146818_config##inst,\
 			      POST_KERNEL,					   \
 			      UTIL_INC(CONFIG_MFD_MOTOROLA_MC146818_INIT_PRIORITY),\

@@ -578,5 +578,5 @@ static const struct rtc_ameba_config rtc_config = {
 
 static struct rtc_ameba_data rtc_data;
 
-DEVICE_DT_INST_DEFINE(0, &rtc_ameba_init, NULL, &rtc_data, &rtc_config, PRE_KERNEL_1,
+DEVICE_DT_INST_DEFINE(0, rtc_ameba_init, NULL, &rtc_data, &rtc_config, PRE_KERNEL_1,
 		      CONFIG_RTC_INIT_PRIORITY, &rtc_ameba_driver_api);

@@ -769,7 +769,7 @@ static DEVICE_API(rtc, rx8130ce_driver_api) = {
 												\
 	static struct rx8130ce_data rx8130ce_data_##inst;					\
 												\
-	DEVICE_DT_INST_DEFINE(inst, &rx8130ce_init, NULL,					\
+	DEVICE_DT_INST_DEFINE(inst, rx8130ce_init, NULL,					\
 			      &rx8130ce_data_##inst, &rx8130ce_config_##inst, POST_KERNEL,	\
 			      CONFIG_RTC_INIT_PRIORITY, &rx8130ce_driver_api);
 
