@@ -69,6 +69,7 @@ struct hid_device_config {
 	struct usbd_desc_node *const if_desc_data;
 	const struct usb_desc_header *const *fs_desc;
 	const struct usb_desc_header *const *hs_desc;
+	uint16_t out_report_size;
 };
 
 struct hid_device_data {
@@ -623,6 +624,9 @@ static struct net_buf *hid_buf_alloc(const struct hid_device_config *const dcfg,
 		return NULL;
 	}
 
+	/* Shrink the buffer size, the pool rounds it up */
+	buf->size = dcfg->out_report_size;
+
 	bi = udc_get_buf_info(buf);
 	bi->ep = ep;
 
@@ -915,6 +919,7 @@ static const struct hid_device_driver_api hid_device_api = {
 		.pool_out = HID_OUT_POOL_ADDR(n),				\
 		.fs_desc = hid_fs_desc_##n,					\
 		.hs_desc = hid_hs_desc_##n,					\
+		.out_report_size = DT_INST_PROP_OR(n, out_report_size, 0),	\
 		IF_ENABLED(DT_INST_NODE_HAS_PROP(n, label), (			\
 		.if_desc_data = &hid_if_desc_data_##n,				\
 		))								\
