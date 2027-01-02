@@ -137,6 +137,13 @@ test_telit_me910g1: telit_me910g1 {
 	mdm-ri-gpios = <&test_gpio 0 0>;
 };
 
+test_telit_le910c1tx: telit_le910c1tx {
+	compatible = "telit,le910c1tx";
+
+	mdm-power-gpios = <&test_gpio 0 0>;
+	mdm-reset-gpios = <&test_gpio 0 0>;
+};
+
 test_esp_at: esp_at {
 	compatible = "espressif,esp-at";
 };
