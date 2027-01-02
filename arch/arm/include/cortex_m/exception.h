@@ -81,6 +81,32 @@ extern "C" {
 #define EXC_RETURN_RETURN_STACK_Non_Secure     0
 #define EXC_RETURN_RETURN_STACK_Secure         EXC_RETURN_RETURN_STACK_Msk
 
+/**
+ * @brief Size of the part of an exception stack frame that can be copied
+ *
+ * The FP registers of struct arch_esf are only stacked for an extended frame,
+ * and only exist in the struct with CONFIG_FPU_SHARING. Copying a whole
+ * struct arch_esf out of a standard frame reads past the end of the frame.
+ *
+ * @param exc_return EXC_RETURN value present in LR after exception entry.
+ *
+ * @return Number of bytes at the start of the frame that were stacked and
+ *         have a place in struct arch_esf.
+ */
+static ALWAYS_INLINE size_t z_arm_esf_copy_size(uint32_t exc_return)
+{
+#if defined(CONFIG_FPU) && defined(CONFIG_FPU_SHARING)
+	if ((exc_return & EXC_RETURN_STACK_FRAME_TYPE_Msk) ==
+	    EXC_RETURN_STACK_FRAME_TYPE_EXTENDED) {
+		return sizeof(struct __basic_sf) + sizeof(struct __fpu_sf);
+	}
+#else
+	ARG_UNUSED(exc_return);
+#endif
+
+	return sizeof(struct __basic_sf);
+}
+
 /* xPSR bit[9]: Stack realignment. Indicates whether exception entry
  * inserted a 4-byte pad to 8-byte align the stack frame.
  */
