@@ -8,7 +8,8 @@ STM32F107VCT6 microcontroller. It exposes the Ethernet MAC, USB OTG
 full speed, CAN, an SD card socket and an RS-232 port of the connectivity
 line STM32F107, together with an on-board SEGGER J-Link debugger.
 
-More information about the board can be found in the `STM32-MICRIUM User Manual`_.
+More information about the board can be found at the `STM32-MICRIUM website`_ and in the
+`STM32-MICRIUM User Manual`_.
 
 Hardware
 ********
@@ -144,6 +145,9 @@ References
 **********
 
 .. target-notes::
+
+.. _STM32-MICRIUM website:
+   https://www.st.com/en/development-tools/stm32-micrium.html
 
 .. _STM32-MICRIUM User Manual:
    https://web.archive.org/web/20170704164211/http://www.st.com/content/ccc/resource/technical/document/user_manual/9e/35/1b/4b/c3/3f/46/33/CD00246066.pdf/files/CD00246066.pdf/jcr:content/translations/en.CD00246066.pdf

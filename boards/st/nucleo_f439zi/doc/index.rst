@@ -8,6 +8,8 @@ with a wide range of connectivity support and configurations. This SoC
 is basically a clone of the STM32F429ZI with a supplementary hardware
 cryptographic accelerator.
 
+More information about the board can be found at the `NUCLEO-F439ZI website`_.
+
 More information about STM32F439ZI can be found here:
 
 - `STM32F439ZI on www.st.com`_
@@ -75,6 +77,9 @@ You can debug an application in the usual way.  Here is an example for the
 .. target-notes::
 .. _STM32F439ZI on www.st.com:
    https://www.st.com/en/microcontrollers/stm32f439zi.html
+
+.. _NUCLEO-F439ZI website:
+   https://www.st.com/en/evaluation-tools/nucleo-f439zi.html
 
 .. _STM32F439 reference manual:
    https://www.st.com/resource/en/reference_manual/dm00031020.pdf

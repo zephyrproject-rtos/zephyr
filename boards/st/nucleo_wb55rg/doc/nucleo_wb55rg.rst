@@ -270,7 +270,7 @@ You can debug an application in the usual way.  Here is an example for the
    :goals: debug
 
 .. _Nucleo WB55RG website:
-   https://www.st.com/en/evaluation-tools/p-nucleo-wb55.html
+   https://www.st.com/en/evaluation-tools/nucleo-wb55rg.html
 
 .. _STM32WB55RG on www.st.com:
    https://www.st.com/en/microcontrollers-microprocessors/stm32wb55rg.html

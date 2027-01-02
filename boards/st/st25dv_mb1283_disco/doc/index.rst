@@ -13,6 +13,8 @@ of the ST25DV series.
 It is based on the NFC ST25DV04K device embedded on a daughter card using a Class 5 antenna
 and a STM32 processor driving a mother board.
 
+More information about the board can be found at the `ST25DV-DISCO website`_.
+
 .. note::
    The ST25DV itself is not implemented yet.
 
@@ -133,7 +135,7 @@ You can debug an application in the usual way. Here is an example for the
 
 
 .. _ST25DV-DISCO website:
-   https://www.st.com/en/nfc/st25dv-i2c-series-dynamic-nfc-tags.html
+   https://www.st.com/en/evaluation-tools/st25dv-discovery.html
 
 .. _ST25DV datasheet:
    https://www.st.com/resource/en/datasheet/st25dv04k.pdf
