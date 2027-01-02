@@ -36,6 +36,16 @@ config SPI_ESP32_DMA_BUF_SIZE
 	  instances with dma-enabled and such transmit data is copied to
 	  a buffer allocated from the heap for each transfer.
 
+config SPI_ESP32_PSRAM_DMA
+	bool "Transmit out of PSRAM by DMA"
+	depends on SOC_SERIES_ESP32S3 && SOC_FAMILY_ESPRESSIF_SPIRAM
+	help
+	  Let the DMA read transmit data in PSRAM that is aligned to 32
+	  bytes, instead of copying it to the bounce buffers. PSRAM
+	  shares its bus with the flash, so it may not deliver the data
+	  in time at high clock rates, in which case the transfer fails
+	  with -EIO.
+
 config ESP32_SPI_TARGET
 	bool "ESP32 SPI target mode"
 	select SPI_PERIPHERAL

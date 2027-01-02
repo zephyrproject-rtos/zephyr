@@ -75,6 +75,9 @@ BUILD_ASSERT(((CONFIG_SPI_ESP32_DMA_BUF_SIZE % 4U) == 0U) &&
 /* Chunks this short on the wire end before their interrupt would be handled */
 #define SPI_ESP32_CHUNK_POLL_US 32U
 
+/* The DMA reads PSRAM in blocks, which a chunk sent from there starts on */
+#define SPI_ESP32_PSRAM_BLOCK_SIZE 32U
+
 #if CONFIG_PM
 static void spi_esp32_pm_policy_state_lock_get(const struct device *dev)
 {
@@ -174,6 +177,12 @@ static int spi_esp32_gdma_config(const struct device *dev, uint8_t dir, uint8_t 
 	dma_cfg.block_count = 1;
 	dma_cfg.head_block = &dma_blk;
 	dma_blk.block_size = len;
+
+	if (IS_ENABLED(CONFIG_SPI_ESP32_PSRAM_DMA) && (dir == SPI_DMA_TX) &&
+	    !esp_ptr_dma_capable(buf)) {
+		dma_cfg.source_burst_length = SPI_ESP32_PSRAM_BLOCK_SIZE;
+		dma_cfg.dest_burst_length = SPI_ESP32_PSRAM_BLOCK_SIZE;
+	}
 
 	err = dma_config(cfg->dma_dev, dma_channel, &dma_cfg);
 	if (err) {
@@ -637,18 +646,31 @@ static void IRAM_ATTR spi_esp32_transfer_bitstream_finish(const struct device *d
 	}
 }
 
+/* Whether the DMA can send from tx_buf as it is */
+static inline bool spi_esp32_tx_dma_capable(const uint8_t *tx_buf)
+{
+	if (esp_ptr_dma_capable(tx_buf)) {
+		return true;
+	}
+
+	return IS_ENABLED(CONFIG_SPI_ESP32_PSRAM_DMA) && esp_ptr_dma_ext_capable(tx_buf) &&
+	       IS_ALIGNED(tx_buf, SPI_ESP32_PSRAM_BLOCK_SIZE);
+}
+
 /* Whether the transmit data is sent from the DMA bounce buffers */
 static inline bool spi_esp32_tx_bounce(const struct spi_esp32_config *cfg, const uint8_t *tx_buf)
 {
-	return (cfg->dma_buf != NULL) && (tx_buf != NULL) && !esp_ptr_dma_capable(tx_buf);
+	return (cfg->dma_buf != NULL) && (tx_buf != NULL) && !spi_esp32_tx_dma_capable(tx_buf);
 }
 
 /* Without DMA bounce buffers, allocate one to send what the DMA cannot read */
-static int spi_esp32_tx_alloc(const struct device *dev, const struct spi_buf_set *tx_bufs)
+static int spi_esp32_tx_alloc(const struct device *dev, const struct spi_buf_set *tx_bufs,
+			      const struct spi_buf_set *rx_bufs)
 {
 	const struct spi_esp32_config *cfg = dev->config;
 	struct spi_esp32_data *data = dev->data;
 	size_t len = 0;
+	bool direct;
 
 	if (!cfg->dma_enabled || (cfg->dma_buf != NULL) || (tx_bufs == NULL)) {
 		return 0;
@@ -657,7 +679,10 @@ static int spi_esp32_tx_alloc(const struct device *dev, const struct spi_buf_set
 	for (size_t i = 0; i < tx_bufs->count; i++) {
 		const struct spi_buf *buf = &tx_bufs->buffers[i];
 
-		if ((buf->buf != NULL) && !esp_ptr_dma_capable(buf->buf)) {
+		/* The receive buffers can end a chunk in PSRAM off a block: the next is copied */
+		direct = (rx_bufs == NULL) ? spi_esp32_tx_dma_capable(buf->buf)
+					   : esp_ptr_dma_capable(buf->buf);
+		if ((buf->buf != NULL) && !direct) {
 			len = MAX(len, buf->len);
 		}
 	}
@@ -739,7 +764,15 @@ static int IRAM_ATTR spi_esp32_transfer_start(const struct device *dev)
 	bool packed = ((data->word_size % 8U) != 0U) || ((data->dfs > 1U) && !lsb);
 	bool bounce = packed || spi_esp32_tx_bounce(cfg, ctx->tx_buf);
 	size_t dma_max_sz = bounce ? CONFIG_SPI_ESP32_DMA_BUF_SIZE : SPI_DMA_MAX_BUFFER_SIZE;
-	size_t max_buf_sz = cfg->dma_enabled ? dma_max_sz : SOC_SPI_MAXIMUM_BUFFER_SIZE;
+	size_t max_buf_sz;
+
+	/* Chunks sent from PSRAM all start on a block, whatever the frame size */
+	if (IS_ENABLED(CONFIG_SPI_ESP32_PSRAM_DMA) && !bounce && (ctx->tx_buf != NULL) &&
+	    !esp_ptr_dma_capable(ctx->tx_buf)) {
+		dma_max_sz = ROUND_DOWN(SPI_DMA_MAX_BUFFER_SIZE,
+					SPI_ESP32_PSRAM_BLOCK_SIZE * data->dfs);
+	}
+	max_buf_sz = cfg->dma_enabled ? dma_max_sz : SOC_SPI_MAXIMUM_BUFFER_SIZE;
 	size_t max_frames = packed ? (max_buf_sz * 8U) / data->word_size : max_buf_sz / data->dfs;
 	size_t chunk = spi_context_max_continuous_chunk(&data->ctx);
 	size_t transfer_len_frames = MIN(chunk, max_frames);
@@ -797,7 +830,7 @@ static int IRAM_ATTR spi_esp32_transfer_start(const struct device *dev)
 	}
 
 	if (cfg->dma_enabled) {
-		if (ctx->tx_buf && !esp_ptr_dma_capable((uint32_t *)&ctx->tx_buf[0])) {
+		if (ctx->tx_buf && !spi_esp32_tx_dma_capable(ctx->tx_buf)) {
 			tx = spi_esp32_tx_copy(dev, ctx->tx_buf, transfer_len_bytes);
 			if (tx == NULL) {
 				LOG_ERR("No buffer to send Tx from");
@@ -856,11 +889,21 @@ free:
 }
 
 /* Complete the chunk the hardware reported done */
-static void IRAM_ATTR spi_esp32_transfer_finish(const struct device *dev)
+static int IRAM_ATTR spi_esp32_transfer_finish(const struct device *dev)
 {
 	struct spi_esp32_data *data = dev->data;
 	struct spi_context *ctx = &data->ctx;
 	uint8_t *rx_temp = data->chunk_rx_temp;
+	int err = 0;
+
+#ifdef CONFIG_SPI_ESP32_PSRAM_DMA
+	if (data->trans_config.send_buffer != NULL) {
+		if (spi_ll_get_intr(data->hal.hw, SPI_LL_INTR_OUT_EMPTY)) {
+			LOG_ERR("PSRAM too slow for the transmit data");
+			err = -EIO;
+		}
+	}
+#endif
 
 	if (data->chunk_packed) {
 		spi_esp32_transfer_bitstream_finish(dev);
@@ -877,6 +920,8 @@ static void IRAM_ATTR spi_esp32_transfer_finish(const struct device *dev)
 	k_free(data->chunk_tx_temp);
 	k_free(rx_temp);
 	data->chunk_active = false;
+
+	return err;
 }
 
 /* Send one chunk and wait for it on the wire */
@@ -894,9 +939,7 @@ static int IRAM_ATTR __maybe_unused spi_esp32_transfer(const struct device *dev)
 		/* nop */
 	}
 
-	spi_esp32_transfer_finish(dev);
-
-	return 0;
+	return spi_esp32_transfer_finish(dev);
 }
 
 #ifdef CONFIG_ESP32_SPI_TARGET
@@ -1061,7 +1104,7 @@ static void IRAM_ATTR spi_esp32_isr(void *arg)
 	spi_ll_clear_int_stat(cfg->spi);
 
 	if (data->chunk_active) {
-		spi_esp32_transfer_finish(dev);
+		ret = spi_esp32_transfer_finish(dev);
 	}
 
 	while ((ret == 0) && spi_esp32_transfer_ongoing(data)) {
@@ -1078,7 +1121,7 @@ static void IRAM_ATTR spi_esp32_isr(void *arg)
 			/* nop */
 		}
 
-		spi_esp32_transfer_finish(dev);
+		ret = spi_esp32_transfer_finish(dev);
 	}
 
 	spi_esp32_complete(dev, data, cfg->spi, ret);
@@ -1617,7 +1660,7 @@ static int transceive(const struct device *dev,
 	}
 #endif /* CONFIG_ESP32_SPI_TARGET */
 
-	ret = spi_esp32_tx_alloc(dev, tx_bufs);
+	ret = spi_esp32_tx_alloc(dev, tx_bufs, rx_bufs);
 	if (ret != 0) {
 		goto done;
 	}
@@ -1652,7 +1695,7 @@ static int transceive(const struct device *dev,
 					      k_busy_wait(1))) {
 					LOG_ERR("Chunk did not end");
 				}
-				spi_esp32_transfer_finish(dev);
+				(void)spi_esp32_transfer_finish(dev);
 			}
 			k_free(data->tx_alloc);
 			data->tx_alloc = NULL;
