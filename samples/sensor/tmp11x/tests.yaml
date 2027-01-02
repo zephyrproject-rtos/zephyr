@@ -3,9 +3,9 @@ sample:
 tests:
   sample.sensor.tmp11x:
     harness: console
-    platform_allow: nucleo_f401re
+    platform_allow: bytesensi_l
     integration_platforms:
-      - nucleo_f401re
+      - bytesensi_l
     tags: sensors
     depends_on: i2c
     harness_config:

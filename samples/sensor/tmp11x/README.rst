@@ -13,33 +13,17 @@ to use the features provided by TMP117 and TMP119, which are sensors similar to 
 Requirements
 ************
 
-This sample needs a TI TMP116, TI TMP117 or TI TMP119 sensor connected to the target board's I2C
-connector.
-
-
-Wiring
-******
-
-This sample is tested with Nucleo STM32F401RE board.
-
-The sensor operates at 3.3V and uses I2C to communicate with the board.
-
-External Wires:
-
-* Breakout **GND** pin <--> Nucleo **GND** pin
-* Breakout **VCC** pin <--> Nucleo **3V3** pin
-* Breakout **SDA** pin <--> Nucleo **CN5-D14** pin
-* Breakout **SCL** pin <--> Nucleo **CN5-D15** pin
+This sample needs a TI TMP116, TI TMP117 or TI TMP119 sensor and its EEPROM described in
+devicetree. The :zephyr:board:`bytesensi_l` has one on board.
 
 Building and Running
 ********************
 
-In order to build the sample, connect the board to the computer with a USB cable and enter the
-following commands:
+Build and flash the sample as follows:
 
 .. zephyr-app-commands::
    :zephyr-app: samples/sensor/tmp11x
-   :board: nucleo_f401re
+   :board: bytesensi_l
    :goals: build flash
    :compact:
 
