@@ -2166,14 +2166,14 @@ static const struct i3c_driver_api mcux_i3c_driver_api = {
 		.clocks.clk_div_od = DT_INST_PROP(id, clk_divider_slow),	\
 		.clocks.clk_div_tc = DT_INST_PROP(id, clk_divider_tc),		\
 	};									\
-	DEVICE_DT_INST_DEFINE(id,						\
-			      mcux_i3c_init,					\
-			      NULL,						\
-			      &mcux_i3c_data_##id,				\
-			      &mcux_i3c_config_##id,				\
-			      POST_KERNEL,					\
-			      CONFIG_I3C_CONTROLLER_INIT_PRIORITY,		\
-			      &mcux_i3c_driver_api);				\
+	I3C_CONTROLLER_DT_INST_DEFINE(id,					\
+				      mcux_i3c_init,				\
+				      NULL,					\
+				      &mcux_i3c_data_##id,			\
+				      &mcux_i3c_config_##id,			\
+				      POST_KERNEL,				\
+				      CONFIG_I3C_CONTROLLER_INIT_PRIORITY,	\
+				      &mcux_i3c_driver_api);			\
 	static void mcux_i3c_config_func_##id(const struct device *dev)		\
 	{									\
 		IRQ_CONNECT(DT_INST_IRQN(id),					\

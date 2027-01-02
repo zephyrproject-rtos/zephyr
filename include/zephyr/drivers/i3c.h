@@ -1247,6 +1247,54 @@ struct i3c_driver_data {
 };
 
 /**
+ * @brief Define an I3C controller device.
+ *
+ * @details Like DEVICE_DT_DEFINE(), for an I3C controller, whose API embeds
+ * the I2C API. With @kconfig{CONFIG_I2C_STATS} enabled, also define the
+ * device state and init function wrapper that the I2C statistics expect on
+ * every device that receives I2C transfers. Define I3C controllers with this
+ * macro or I3C_CONTROLLER_DT_INST_DEFINE(), not with DEVICE_DT_DEFINE() or
+ * DEVICE_DT_INST_DEFINE(). I3C_DEVICE_DT_DEFINE() is for I3C target devices,
+ * not controllers.
+ *
+ * @param node_id The devicetree node identifier.
+ *
+ * @param init_fn Name of the init function of the driver.
+ *
+ * @param pm PM device resources reference (NULL if device does not use PM).
+ *
+ * @param data Pointer to the device's private data.
+ *
+ * @param config The address to the structure containing the
+ * configuration information for this instance of the driver.
+ *
+ * @param level The initialization level. See SYS_INIT() for
+ * details.
+ *
+ * @param prio Priority within the selected initialization level. See
+ * SYS_INIT() for details.
+ *
+ * @param api Provides an initial pointer to the API function struct
+ * used by the driver. Can be NULL.
+ */
+#define I3C_CONTROLLER_DT_DEFINE(node_id, init_fn, pm, data, config, level,	\
+				 prio, api, ...)				\
+	I2C_DEVICE_DT_DEFINE(node_id, init_fn, pm, data, config, level, prio,	\
+			     api, __VA_ARGS__)
+
+/**
+ * @brief Define an I3C controller device for an instance of a
+ * @c DT_DRV_COMPAT compatible.
+ *
+ * @param inst Instance number, replaced by <tt>DT_DRV_INST(inst)</tt> in the
+ * call to I3C_CONTROLLER_DT_DEFINE().
+ *
+ * @param ... Other parameters as expected by I3C_CONTROLLER_DT_DEFINE().
+ */
+#define I3C_CONTROLLER_DT_INST_DEFINE(inst, ...)			\
+	I3C_CONTROLLER_DT_DEFINE(DT_DRV_INST(inst), __VA_ARGS__)
+
+/**
  * @brief Find a I3C target device descriptor by ID.
  *
  * This finds the I3C target device descriptor in the device list

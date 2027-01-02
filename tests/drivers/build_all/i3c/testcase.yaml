@@ -9,3 +9,11 @@ tests:
     platform_allow: qemu_cortex_m3
     tags: i3c_cdns
     extra_args: "CONFIG_I3C=y"
+  drivers.i3c.build.i2c_stats:
+    # will cover drivers without in-tree boards
+    platform_allow: qemu_cortex_m3
+    tags: i3c_cdns
+    extra_configs:
+      - CONFIG_I2C=y
+      - CONFIG_STATS=y
+      - CONFIG_I2C_STATS=y
