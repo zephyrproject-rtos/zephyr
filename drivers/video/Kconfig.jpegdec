@@ -1,0 +1,17 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config VIDEO_JPEGDEC
+	bool "Software JPEG decoder based on the jpegdec module"
+	default y
+	depends on DT_HAS_ZEPHYR_VIDEO_JPEGDEC_ENABLED
+	depends on ZEPHYR_JPEGDEC_MODULE
+	select JPEGDEC
+	help
+	  Enable a software baseline JPEG decoder based on the jpegdec module.
+	  It decodes JPEG images to RGB565 (either byte order), YUV420 or NV12
+	  frames and runs on any platform, including native_sim and QEMU. It
+	  needs no heap: the decoder state (about 18 KiB) is part of the device
+	  data, and the image is written directly into the output buffer.
+	  Decoding runs in the thread calling video_enqueue(). Images are not
+	  scaled: each image must have the size of the configured formats.

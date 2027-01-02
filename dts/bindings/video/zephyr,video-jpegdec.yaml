@@ -1,0 +1,7 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Software JPEG decoder based on the jpegdec module.
+
+compatible: "zephyr,video-jpegdec"
