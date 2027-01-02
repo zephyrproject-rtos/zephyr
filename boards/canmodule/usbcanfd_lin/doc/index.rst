@@ -47,6 +47,14 @@ System Clock
 The system clock is 160 MHz from the PLL driven by a 16 MHz crystal. The FDCAN1
 peripheral is driven by PLLQ, which has a frequency of 80 MHz.
 
+LIN
+===
+
+USART1 is used as LIN controller through the ``lin1`` node
+(:dtcompatible:`st,stm32-lin`). The TJA1021 transceiver is always in normal
+mode. PB4 switches the 1 kOhm commander pull-up on the LIN bus and is driven
+by the application according to the LIN mode.
+
 Programming and Debugging
 *************************
 
