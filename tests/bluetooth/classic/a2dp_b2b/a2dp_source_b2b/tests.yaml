@@ -1,0 +1,28 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+common:
+  tags:
+    - bluetooth
+    - a2dp
+  timeout: 5400
+  platform_allow:
+    - mimxrt1170_evk@B/mimxrt1176/cm7
+
+tests:
+  bluetooth.classic.a2dp_source_b2b:
+    # CI does not fetch the NW61x firmware. Keep integration coverage in
+    # .no_blobs so filtering this scenario in blob-free builds is not an error.
+    filter: CONFIG_TAINT_BLOBS
+    harness: pytest
+    harness_config:
+      pytest_dut_scope: session
+      fixture: b2b
+      required_devices:
+        - fixture: [b2b]
+  bluetooth.classic.a2dp_source_b2b.no_blobs:
+    integration_platforms:
+      - mimxrt1170_evk@B/mimxrt1176/cm7
+    extra_args:
+      - CONFIG_BUILD_ONLY_NO_BLOBS=y
+    build_only: true
