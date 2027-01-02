@@ -372,11 +372,10 @@ void arch_spin_relax(void)
 		 * Keep the SGI pending: clearing it could lose a newer request.
 		 * Its handler skips the flush if this path already serviced it.
 		 */
-		/*
-		 * We may not be in IRQ context here hence cannot use
-		 * arch_flush_local_fpu() directly.
-		 */
-		arch_float_disable(_current_cpu->arch.fpu_owner);
+		unsigned int key = arch_irq_lock();
+
+		arch_flush_local_fpu();
+		arch_irq_unlock(key);
 	}
 }
 #endif

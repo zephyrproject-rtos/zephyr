@@ -23,6 +23,8 @@
 
 #if defined(CONFIG_RISCV)
 #include "float_regs_riscv_gcc.h"
+#elif defined(CONFIG_ARM64)
+#include "float_regs_arm64_gcc.h"
 #else
 #error "Architecture not supported for this test"
 #endif
