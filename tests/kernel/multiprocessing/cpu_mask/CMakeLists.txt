@@ -10,6 +10,10 @@ else()
   target_sources(app PRIVATE src/main.c)
 endif()
 
+if(EXPECT_DEFAULT_SINGLE_CPU)
+  target_compile_definitions(app PRIVATE EXPECT_DEFAULT_SINGLE_CPU)
+endif()
+
 target_include_directories(app PRIVATE
   ${ZEPHYR_BASE}/kernel/include
   ${ZEPHYR_BASE}/arch/${ARCH}/include

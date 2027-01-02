@@ -105,18 +105,47 @@ config SCHED_CPU_MASK_PIN_ONLY
 	  only be modified before a thread is started.  Most
 	  applications don't want this.
 
-config SCHED_CPU_MASK_DEFAULT_SINGLE_CPU
-	bool "Default new threads to a single CPU"
+config SCHED_CPU_MASK_DEFAULT_CUSTOM
+	bool "Custom default CPU mask for new threads"
 	depends on SCHED_CPU_MASK && !SCHED_CPU_MASK_PIN_ONLY
 	help
-	  When enabled, threads are created with only logical CPU 0 in their CPU
-	  mask instead of all CPUs. A thread runs on other CPUs only after its
-	  mask is widened with k_thread_cpu_mask_enable() or
-	  k_thread_cpu_mask_enable_all() while it is prevented from running
-	  (before it is started, or while it is blocked or suspended). Kernel
-	  threads that start before application code runs, such as the system
-	  workqueue, stay on CPU 0. The idle threads are not affected.
-	  SCHED_CPU_MASK_PIN_ONLY already defaults to CPU 0.
+	  When enabled, newly created non-idle threads start with the bitmask
+	  configured by SCHED_CPU_MASK_DEFAULT (which defaults to 0x1, i.e.,
+	  logical CPU 0) instead of all CPUs. One use-case for this could be
+	  reserving a subset of CPUs for housekeeping and early kernel threads
+	  (such as the system workqueue) while leaving other CPUs available for
+	  dedicated threads explicitly assigned via k_thread_cpu_mask_enable(),
+	  k_thread_cpu_mask_enable_all(), or k_thread_cpu_pin(). The idle
+	  threads are not affected.
+
+	  This only restricts the CPUs on which newly created non-idle threads
+	  are eligible to execute; it does not guarantee CPU isolation or
+	  prevent interrupt processing on excluded CPUs. SCHED_CPU_MASK_PIN_ONLY
+	  already defaults threads to CPU 0.
+
+config SCHED_CPU_MASK_DEFAULT
+	hex "Default CPU affinity mask"
+	depends on SCHED_CPU_MASK_DEFAULT_CUSTOM
+	default 0x1
+	help
+	  Bitmask specifying the initial CPU affinity assigned to newly created
+	  non-idle threads when SCHED_CPU_MASK_DEFAULT_CUSTOM is selected. Bit N
+	  corresponds to logical CPU N.
+
+	  The bitmask must include bit 0 (the boot CPU), because early kernel
+	  threads and the main thread execute on CPU 0 before secondary CPUs are
+	  started, and must not set bits at or above MP_MAX_NUM_CPUS.
+
+config SCHED_CPU_MASK_DEFAULT_VALUE
+	hex
+	depends on SCHED_CPU_MASK
+	default 0x1 if SCHED_CPU_MASK_PIN_ONLY
+	default SCHED_CPU_MASK_DEFAULT if SCHED_CPU_MASK_DEFAULT_CUSTOM
+	default 0xffffffff
+	help
+	  Effective default CPU affinity bitmask for newly created threads,
+	  derived from the active CPU mask configuration and masked by
+	  CPU_MASK_ALL at thread initialization.
 
 config TRACE_SCHED_IPI
 	bool "Test IPI"

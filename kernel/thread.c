@@ -779,15 +779,21 @@ static inline void init_thread_name(struct k_thread *thread, const char *name)
 #endif /* CONFIG_THREAD_NAME */
 }
 
+#if defined(CONFIG_SCHED_CPU_MASK_DEFAULT_CUSTOM)
+BUILD_ASSERT((uint64_t)CONFIG_SCHED_CPU_MASK_DEFAULT <= (uint64_t)UINT32_MAX,
+	     "CONFIG_SCHED_CPU_MASK_DEFAULT exceeds 32-bit CPU mask");
+BUILD_ASSERT(((uint32_t)CONFIG_SCHED_CPU_MASK_DEFAULT & BIT(0)) != 0U,
+	     "CONFIG_SCHED_CPU_MASK_DEFAULT must include CPU 0");
+BUILD_ASSERT(((uint32_t)CONFIG_SCHED_CPU_MASK_DEFAULT & ~CPU_MASK_ALL) == 0U,
+	     "CONFIG_SCHED_CPU_MASK_DEFAULT sets bits beyond CONFIG_MP_MAX_NUM_CPUS");
+#endif /* CONFIG_SCHED_CPU_MASK_DEFAULT_CUSTOM */
+
 /* Set the thread's initial SMP CPU affinity mask. */
 static inline void init_thread_cpu_mask(struct k_thread *thread, k_thread_entry_t entry)
 {
 #ifdef CONFIG_SCHED_CPU_MASK
-	if (IS_ENABLED(CONFIG_SCHED_CPU_MASK_PIN_ONLY)) {
-		thread->base.cpu_mask = cpu_mask_bit(0); /* must specify only one cpu */
-	} else if (IS_ENABLED(CONFIG_SCHED_CPU_MASK_DEFAULT_SINGLE_CPU) &&
-		   !z_is_idle_thread_entry(entry)) {
-		thread->base.cpu_mask = cpu_mask_bit(0); /* default to logical cpu 0 */
+	if (IS_ENABLED(CONFIG_SCHED_CPU_MASK_PIN_ONLY) || !z_is_idle_thread_entry(entry)) {
+		thread->base.cpu_mask = CONFIG_SCHED_CPU_MASK_DEFAULT_VALUE & CPU_MASK_ALL;
 	} else {
 		thread->base.cpu_mask = CPU_MASK_ALL; /* allow all cpus */
 	}
