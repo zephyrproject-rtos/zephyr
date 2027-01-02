@@ -57,6 +57,7 @@ enum gpio_pca_series_part_no {
 	PCA_PART_NO_PCAL6416,
 	PCA_PART_NO_PCAL6524,
 	PCA_PART_NO_PCAL6534,
+	PCA_PART_NO_TCA9534,
 };
 
 /**
@@ -75,6 +76,7 @@ const char *const gpio_pca_series_part_name[] = {
 	"pcal6416",
 	"pcal6524",
 	"pcal6534",
+	"tca9534",
 };
 
 /**
@@ -2343,6 +2345,15 @@ const struct gpio_pca_series_part_config gpio_pca_series_part_cfg_pca9554 = {
 };
 
 /**
+ * tca9534 share the same register layout with pca9538, without RESET pin.
+ * no difference from driver perspective.
+ */
+
+#define GPIO_PCA_PORT_NO_PCA_PART_NO_TCA9534 GPIO_PCA_PORT_NO_PCA_PART_NO_PCA9538
+#define GPIO_PCA_FLAG_PCA_PART_NO_TCA9534 GPIO_PCA_FLAG_PCA_PART_NO_PCA9538
+#define GPIO_PCA_PART_CFG_PCA_PART_NO_TCA9534 GPIO_PCA_PART_CFG_PCA_PART_NO_PCA9538
+
+/**
  * pca6408 share the same register layout with pca9538, with
  * RESET pin repurposed to another address strapping pin.
  * no difference from driver perspective.
@@ -2892,3 +2903,7 @@ DT_INST_FOREACH_STATUS_OKAY_VARGS(GPIO_PCA_SERIES_DEVICE_INSTANCE, PCA_PART_NO_P
 #undef DT_DRV_COMPAT
 #define DT_DRV_COMPAT nxp_pcal6534
 DT_INST_FOREACH_STATUS_OKAY_VARGS(GPIO_PCA_SERIES_DEVICE_INSTANCE, PCA_PART_NO_PCAL6534)
+
+#undef DT_DRV_COMPAT
+#define DT_DRV_COMPAT ti_tca9534
+DT_INST_FOREACH_STATUS_OKAY_VARGS(GPIO_PCA_SERIES_DEVICE_INSTANCE, PCA_PART_NO_TCA9534)
