@@ -74,6 +74,9 @@ enum sdp_mode {
 	SDP_RSP_SEARCH_NO_RECORDS,
 	SDP_RSP_SEARCH_ONE_RECORD,
 	SDP_DISCONNECT_CHAN,
+	SDP_RSP_SSA_ONE_RECORD,
+	SDP_RSP_SSA_RECORD_TOO_LONG,
+	SDP_RSP_SSA_RECORD_CUT_HDR,
 };
 
 static enum conn_mode conn_mode;
@@ -381,6 +384,17 @@ static void sdp_handle(struct net_buf *buf)
 	/* As above, with one record handle */
 	static const uint8_t one_record[] = { 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x03,
 					      0x00 };
+	/* Attribute lists length, outer sequence, records, no continuation state */
+	static const uint8_t ssa_one_record[] = { 0x00, 0x09, BT_SDP_SEQ8, 0x07,
+						  BT_SDP_SEQ8, 0x05, BT_SDP_UINT16, 0x00, 0x00,
+						  BT_SDP_UINT8, 0x01, 0x00 };
+	/* A record that claims 10 bytes, but ends after 5 */
+	static const uint8_t ssa_too_long[] = { 0x00, 0x09, BT_SDP_SEQ8, 0x07,
+						BT_SDP_SEQ8, 0x0a, BT_SDP_UINT16, 0x00, 0x00,
+						BT_SDP_UINT8, 0x01, 0x00 };
+	/* A 16-bit record length with only one of its two bytes */
+	static const uint8_t ssa_cut_hdr[] = { 0x00, 0x04, BT_SDP_SEQ8, 0x02,
+					       BT_SDP_SEQ16, 0x00, 0x00 };
 	struct bt_sdp_hdr *hdr;
 	uint16_t tid;
 
@@ -406,6 +420,16 @@ static void sdp_handle(struct net_buf *buf)
 		break;
 	case SDP_DISCONNECT_CHAN:
 		disconn_req_send();
+		break;
+	case SDP_RSP_SSA_ONE_RECORD:
+		sdp_rsp_send(BT_SDP_SVC_SEARCH_ATTR_RSP, tid, ssa_one_record,
+			     sizeof(ssa_one_record));
+		break;
+	case SDP_RSP_SSA_RECORD_TOO_LONG:
+		sdp_rsp_send(BT_SDP_SVC_SEARCH_ATTR_RSP, tid, ssa_too_long, sizeof(ssa_too_long));
+		break;
+	case SDP_RSP_SSA_RECORD_CUT_HDR:
+		sdp_rsp_send(BT_SDP_SVC_SEARCH_ATTR_RSP, tid, ssa_cut_hdr, sizeof(ssa_cut_hdr));
 		break;
 	}
 }
@@ -874,4 +898,31 @@ ZTEST(host_sdp_client, test_chan_ended_with_pending_request)
 	/* The peer ends the new channel too, and the requests run out */
 	req_expect(&reqs[1], 0U);
 	zassert_equal(atomic_get(&conn_reqs), 2, "%ld connection attempts", atomic_get(&conn_reqs));
+}
+
+ZTEST(host_sdp_client, test_ssa_one_record)
+{
+	sdp_mode = SDP_RSP_SSA_ONE_RECORD;
+	by_uuid_discover(&reqs[0], BT_SDP_DISCOVER_SERVICE_SEARCH_ATTR);
+	host_settle();
+
+	req_expect(&reqs[0], 1U);
+}
+
+ZTEST(host_sdp_client, test_ssa_record_too_long)
+{
+	sdp_mode = SDP_RSP_SSA_RECORD_TOO_LONG;
+	by_uuid_discover(&reqs[0], BT_SDP_DISCOVER_SERVICE_SEARCH_ATTR);
+	host_settle();
+
+	req_expect(&reqs[0], 0U);
+}
+
+ZTEST(host_sdp_client, test_ssa_record_cut_hdr)
+{
+	sdp_mode = SDP_RSP_SSA_RECORD_CUT_HDR;
+	by_uuid_discover(&reqs[0], BT_SDP_DISCOVER_SERVICE_SEARCH_ATTR);
+	host_settle();
+
+	req_expect(&reqs[0], 0U);
 }
