@@ -1,0 +1,7 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Software H.264 encoder based on the libavc library.
+
+compatible: "zephyr,video-libavc-enc"
