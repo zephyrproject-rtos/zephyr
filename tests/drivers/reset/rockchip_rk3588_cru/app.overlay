@@ -1,0 +1,18 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 KylinSoft Corporation
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	cru: clock-controller@10000 {
+		compatible = "rockchip,rk3588-cru";
+		reg = <0x10000 0x5c000>;
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		test_cru_rst: reset-controller {
+			compatible = "rockchip,rk3588-cru-rst";
+			#reset-cells = <1>;
+		};
+	};
+};

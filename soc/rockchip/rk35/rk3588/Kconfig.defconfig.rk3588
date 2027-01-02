@@ -25,4 +25,7 @@ configdefault MAX_XLAT_TABLES
 configdefault CLOCK_CONTROL
 	default y if DT_HAS_ROCKCHIP_RK3588_CRU_CLK_ENABLED
 
+configdefault RESET
+	default y if DT_HAS_ROCKCHIP_RK3588_CRU_RST_ENABLED
+
 endif

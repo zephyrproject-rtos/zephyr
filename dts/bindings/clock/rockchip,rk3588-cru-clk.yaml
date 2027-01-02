@@ -25,5 +25,24 @@ properties:
       Names of optional external input clocks. Supported names are
       "clk_gmac0_ptpref_io" and "clk_gmac1_ptpref_io".
 
+  rockchip,assigned-clock-parents:
+    type: array
+    description: |
+      Pairs of <clock_id parent_id> selecting a parent source for a clock
+      during controller initialization. Clock and parent identifiers are
+      defined in include/zephyr/dt-bindings/clock/rk3588-cru.h; parent_id may
+      also be one of the internal CRU parent clock identifiers from that
+      header. The number of entries must be even.
+
+  rockchip,assigned-clock-rates:
+    type: array
+    description: |
+      Pairs of <clock_id rate_hz> setting a target rate for a clock during
+      controller initialization. Clock identifiers are defined in
+      include/zephyr/dt-bindings/clock/rk3588-cru.h. The number of entries
+      must be even. Assigned parents are applied before rates; a clock with
+      an assigned parent keeps it when its rate is applied, while other
+      clocks may select a parent.
+
 clock-cells:
   - clkid
