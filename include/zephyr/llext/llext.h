@@ -11,6 +11,7 @@
 #include <zephyr/sys/slist.h>
 #include <zephyr/llext/elf.h>
 #include <zephyr/llext/symbol.h>
+#include <zephyr/llext/auth.h>
 #include <zephyr/kernel.h>
 #include <sys/types.h>
 #include <stdbool.h>
@@ -171,6 +172,11 @@ struct llext {
 	uintptr_t dyn_link_vma;
 	size_t dyn_span;
 	/** @endcond */
+
+#ifdef CONFIG_LLEXT_AUTH
+	/** Authentication record, see @ref llext_auth_info_get */
+	struct llext_auth_info auth;
+#endif
 };
 
 /**
@@ -273,8 +279,12 @@ int llext_iterate(int (*fn)(struct llext *ext, void *arg), void *arg);
  *
  * @returns the previous extension use count on success, or a negative error code.
  * @retval -ENOMEM Not enough memory
- * @retval -ENOEXEC Invalid ELF stream
- * @retval -ENOTSUP Unsupported ELF features
+ * @retval -ENOEXEC Invalid ELF stream. With CONFIG_LLEXT_AUTH: ABI mismatch or link failure.
+ * @retval -ENOTSUP Unsupported ELF features. With CONFIG_LLEXT_AUTH: unsupported @p ldr_parm.
+ * @retval -EBADMSG With CONFIG_LLEXT_AUTH: image unsigned, damaged or not verified.
+ * @retval -EACCES With CONFIG_LLEXT_AUTH: load denied by the trust anchor policy.
+ * @retval -EFBIG With CONFIG_LLEXT_AUTH: image too large.
+ * @retval -EIO With CONFIG_LLEXT_AUTH: read, crypto or storage failure.
  */
 int llext_load(struct llext_loader *loader, const char *name, struct llext **ext,
 	       const struct llext_load_param *ldr_parm);
@@ -440,6 +450,8 @@ int arch_elf_relocate(struct llext_loader *ldr, struct llext *ext, elf_rela_t *r
  * @param[in] loader Extension loader data and context
  * @param[in] search_name Section name to search for
  * @returns the section offset or a negative error code
+ * @retval -ENOTSUP Loader has no peek method. With CONFIG_LLEXT_AUTH: signed image.
+ * @retval -ENOEXEC Invalid section name
  */
 ssize_t llext_find_section(struct llext_loader *loader, const char *search_name);
 

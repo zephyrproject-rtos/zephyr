@@ -26,4 +26,8 @@ if(CONFIG_LLEXT)
   zephyr_library_sources_ifdef(CONFIG_LLEXT_HEAP_K_HEAP llext_kheap.c)
   zephyr_library_sources_ifdef(CONFIG_LLEXT_HEAP_MEMBLK llext_memblk.c)
   zephyr_library_sources_ifdef(CONFIG_LLEXT_SEMIHOST_LOADER semihost_loader.c)
+
+  if(CONFIG_LLEXT_AUTH)
+    include(auth/CMakeLists.txt)
+  endif()
 endif()

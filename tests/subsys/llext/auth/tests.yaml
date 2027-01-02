@@ -1,0 +1,36 @@
+common:
+  tags:
+    - llext
+    - security
+  modules:
+    - mcuboot
+  platform_allow:
+    - qemu_cortex_a53
+    - mps2/an385
+    - mps2/an521/cpu0
+    - qemu_riscv32
+    - qemu_riscv64
+  integration_platforms:
+    - mps2/an385
+  harness: ztest
+  timeout: 180
+  extra_configs:
+    - arch:arm64:CONFIG_LLEXT_HEAP_SIZE=128
+
+tests:
+  llext.auth.enforcing: {}
+  llext.auth.chunk256:
+    extra_configs:
+      - CONFIG_LLEXT_AUTH_CHUNK_SIZE=256
+  llext.auth.floor_faults:
+    extra_configs:
+      - CONFIG_TEST_FLOOR_FAULTS=y
+  llext.auth.permissive:
+    extra_configs:
+      - CONFIG_LLEXT_AUTH_PERMISSIVE=y
+  llext.auth.shell:
+    build_only: true
+    extra_configs:
+      - CONFIG_SHELL=y
+      - CONFIG_LLEXT_AUTH_SHELL=y
+      - CONFIG_LLEXT_AUTH_SHELL_COMMIT=y
