@@ -1,0 +1,37 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Linumiz
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  HyperRAM on an MSPI bus
+
+  HyperBus self-refresh DRAM, such as Infineon S27KL/S27KS, Winbond W956
+  and ISSI IS66/67WVH. The RAM is mapped read and write through the memory
+  mapped window of the MSPI controller, as given by memmap-config. The bus
+  runs in octal DDR with RWDS capture.
+
+  Commands are passed to the controller as the HyperBus command bits
+  CA[47:45] with a command length of 1, and addresses as byte addresses with
+  an address length of 4. The controller builds the 48-bit command-address.
+
+  rx-dummy is the initial latency in clock cycles minus one, the third
+  command-address clock counting as the first latency clock. It applies to
+  reads and to memory writes. With a fixed 2x latency of 7 clocks, the
+  latency is 14 cycles, so rx-dummy is 13.
+
+compatible: "hyperram"
+
+include: mspi-device.yaml
+
+properties:
+  rx-dummy:
+    required: true
+
+  memmap-config:
+    required: true
+
+  hyperbus:
+    type: boolean
+    description: |
+      The device uses the HyperBus protocol. The MSPI controller maps it with
+      the HyperBus command-address format and, for writable mappings, drives
+      RWDS as the write data mask.
