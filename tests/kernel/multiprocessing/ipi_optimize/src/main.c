@@ -11,6 +11,7 @@
 #include <zephyr/pm/policy.h>
 #include <ksched.h>
 #include <ipi.h>
+#include <ksmp.h>
 #include <run_q.h>
 
 #define STACK_SIZE (1024 + CONFIG_TEST_EXTRA_STACK_SIZE)
@@ -131,7 +132,7 @@ static bool wait_until_busy_threads_ready(uint32_t id)
 	uint32_t  value;
 	unsigned int i;
 
-	all = IPI_ALL_CPUS_MASK ^ BIT(id);
+	all = CPU_MASK_ALL ^ BIT(id);
 	for (i = 0; i < 10; i++) {
 		k_busy_wait(1000);
 
@@ -308,7 +309,7 @@ ZTEST(ipi, test_ipi_broadcast_reaches_all_cpus)
 	clear_ipi_counts();
 	arch_sched_broadcast_ipi();
 	zassert_true(wait_for_ipis(set, CONFIG_MP_MAX_NUM_CPUS,
-				  IPI_ALL_CPUS_MASK ^ BIT(id)),
+				  CPU_MASK_ALL ^ BIT(id)),
 		     "Timed out waiting for broadcast IPIs.\n");
 
 	for (j = 0; j < CONFIG_MP_MAX_NUM_CPUS; j++) {
@@ -802,7 +803,7 @@ ZTEST(ipi, test_ipi_high_thread_wake_sends_all)
 	clear_ipi_counts();
 	k_sem_give(&sem);
 	zassert_true(wait_for_ipis(set, CONFIG_MP_MAX_NUM_CPUS,
-				  IPI_ALL_CPUS_MASK ^ BIT(id)),
+				  CPU_MASK_ALL ^ BIT(id)),
 		     "Timed out waiting for wake IPIs.\n");
 
 	zassert_true(z_is_thread_ready(&alt_thread),
@@ -859,7 +860,7 @@ ZTEST(ipi, test_ipi_priority_set_lower_sends)
 	priority = k_thread_priority_get(k_current_get());
 
 	id = busy_threads_create(priority - 1);
-	expected_mask = IPI_ALL_CPUS_MASK ^ BIT(id);
+	expected_mask = CPU_MASK_ALL ^ BIT(id);
 
 #ifdef CONFIG_ARCH_HAS_DIRECTED_IPIS
 	expected_mask = 0U;

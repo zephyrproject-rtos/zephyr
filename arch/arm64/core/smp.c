@@ -18,6 +18,7 @@
 #include <kernel_arch_interface.h>
 #include <kernel_arch_func.h>
 #include <ipi.h>
+#include <ksmp.h>
 #include <zephyr/init.h>
 #include <zephyr/arch/arm64/mm.h>
 #include <zephyr/arch/cache.h>
@@ -289,7 +290,7 @@ void z_arm64_sched_ipi_handler(const void *unused)
 
 void arch_sched_broadcast_ipi(void)
 {
-	send_ipi(SGI_SCHED_IPI, IPI_ALL_CPUS_MASK);
+	send_ipi(SGI_SCHED_IPI, CPU_MASK_ALL);
 }
 
 void arch_sched_directed_ipi(uint32_t cpu_bitmap)
@@ -314,7 +315,7 @@ void mem_cfg_ipi_handler(const void *unused)
 
 void z_arm64_mem_cfg_ipi(void)
 {
-	send_ipi(SGI_MMCFG_IPI, IPI_ALL_CPUS_MASK);
+	send_ipi(SGI_MMCFG_IPI, CPU_MASK_ALL);
 }
 #endif
 

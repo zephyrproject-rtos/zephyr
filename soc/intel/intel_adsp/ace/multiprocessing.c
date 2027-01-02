@@ -23,6 +23,7 @@
 #include <zephyr/irq.h>
 #include <zephyr/cache.h>
 #include <ipi.h>
+#include <ksmp.h>
 
 #define CORE_POWER_CHECK_NUM 128
 
@@ -232,13 +233,13 @@ static void send_ipi(uint32_t msg, uint32_t cpu_bitmap)
 #if defined(CONFIG_XTENSA_MMU) && (CONFIG_MP_MAX_NUM_CPUS > 1)
 void xtensa_mmu_tlb_ipi(void)
 {
-	send_ipi(IPI_TLB_FLUSH, IPI_ALL_CPUS_MASK);
+	send_ipi(IPI_TLB_FLUSH, CPU_MASK_ALL);
 }
 #endif
 
 void arch_sched_broadcast_ipi(void)
 {
-	send_ipi(0, IPI_ALL_CPUS_MASK);
+	send_ipi(0, CPU_MASK_ALL);
 }
 
 void arch_sched_directed_ipi(uint32_t cpu_bitmap)

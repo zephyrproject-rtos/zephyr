@@ -10,6 +10,7 @@
 #include <zephyr/drivers/interrupt_controller/gic.h>
 #include <zephyr/drivers/pm_cpu_ops.h>
 #include <ipi.h>
+#include <ksmp.h>
 #include "boot.h"
 #include <zephyr/toolchain/gcc.h>
 #include <zephyr/platform/hooks.h>
@@ -290,7 +291,7 @@ void sched_ipi_handler(const void *unused)
 
 void arch_sched_broadcast_ipi(void)
 {
-	send_ipi(SGI_SCHED_IPI, IPI_ALL_CPUS_MASK);
+	send_ipi(SGI_SCHED_IPI, CPU_MASK_ALL);
 }
 
 void arch_sched_directed_ipi(uint32_t cpu_bitmap)

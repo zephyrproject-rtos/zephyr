@@ -9,6 +9,7 @@
 #include <zephyr/pm/pm.h>
 #include <zephyr/cache.h>
 #include <ipi.h>
+#include <ksmp.h>
 
 /* IDC power up message to the ROM firmware.  This isn't documented
  * anywhere, it's basically just a magic number (except the high bit,
@@ -138,7 +139,7 @@ static void send_ipi(uint32_t cpu_bitmap)
 
 void arch_sched_broadcast_ipi(void)
 {
-	send_ipi(IPI_ALL_CPUS_MASK);
+	send_ipi(CPU_MASK_ALL);
 }
 
 void arch_sched_directed_ipi(uint32_t cpu_bitmap)

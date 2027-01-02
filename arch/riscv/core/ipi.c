@@ -5,10 +5,11 @@
  */
 
 #include <ipi.h>
+#include <ksmp.h>
 
 #include <zephyr/kernel.h>
 
 void arch_sched_broadcast_ipi(void)
 {
-	arch_sched_directed_ipi(IPI_ALL_CPUS_MASK);
+	arch_sched_directed_ipi(CPU_MASK_ALL);
 }
