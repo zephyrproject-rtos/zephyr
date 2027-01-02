@@ -27,6 +27,12 @@ extern "C" {
  * Setting's name entries start from NVS_NAMECNT_ID + 1. The entry at
  * NVS_NAMECNT_ID is used to store the largest name ID in use.
  *
+ * The range of name IDs is kept as small as possible: IDs are allocated
+ * sequentially, and the ID of a deleted setting is reused before a new one
+ * is allocated. Settings loading reads every ID up to the largest one in use,
+ * so its time grows with that range, and when the range is full a new
+ * setting is refused with -ENOMEM.
+ *
  * Deleted records will not be found, only the last record will be
  * read.
  */
@@ -47,6 +53,11 @@ struct settings_nvs {
 	uint16_t cache_next;
 	uint16_t cache_total;
 	bool loaded;
+	/* Every name id from NVS_NAMECNT_ID + 1 to scan_from - 1 is in use. Ids from scan_from to
+	 * last_name_id may include free ones. A value that is too low only costs reads; it must
+	 * never be above a free id. Used only while loaded.
+	 */
+	uint16_t scan_from;
 #endif
 };
 
