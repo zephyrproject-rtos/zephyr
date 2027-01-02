@@ -5,3 +5,15 @@ config BOARD_MPFS_ICICLE
 	select SOC_POLARFIRE_U54 if BOARD_MPFS_ICICLE_POLARFIRE_U54 || \
 				       BOARD_MPFS_ICICLE_POLARFIRE_U54_SMP
 	select SOC_POLARFIRE_E51 if BOARD_MPFS_ICICLE_POLARFIRE_E51
+
+choice BOARD_MPFS_ICICLE_HW_VARIANT
+	prompt "PolarFire SoC hardware design variant"
+	depends on BOARD_MPFS_ICICLE
+	default BOARD_MPFS_ICICLE_HW_KIT_ES
+
+config BOARD_MPFS_ICICLE_HW_KIT
+	bool "Icicle Kit (boards/icicle-kit)"
+
+config BOARD_MPFS_ICICLE_HW_KIT_ES
+	bool "Icicle Kit ES (boards/icicle-kit-es)"
+endchoice
