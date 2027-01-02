@@ -305,7 +305,7 @@ static ZTEST(host_enc_mic_central, test_start_encryption)
 	uint8_t ltk[16] = {0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88,
 			   0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff, 0x00};
 
-	zassert_ok(bt_conn_le_start_encryption(test_conn, rand_num, ediv, ltk, sizeof(ltk)));
+	zassert_ok(bt_conn_le_start_encryption(test_conn, rand_num, ediv, ltk, sizeof(ltk), 0U));
 
 	zassert_equal(sent.enc_count, 1U);
 	if (V2_CMD_EXPECTED) {
@@ -331,7 +331,7 @@ static ZTEST(host_enc_mic_central, test_start_encryption_short_key)
 	uint8_t ediv[2] = {0};
 	uint8_t ltk[7] = {1, 2, 3, 4, 5, 6, 7};
 
-	zassert_ok(bt_conn_le_start_encryption(test_conn, rand_num, ediv, ltk, sizeof(ltk)));
+	zassert_ok(bt_conn_le_start_encryption(test_conn, rand_num, ediv, ltk, sizeof(ltk), 0U));
 
 	zassert_mem_equal(sent.enc.ltk, ltk, sizeof(ltk));
 	for (size_t i = sizeof(ltk); i < sizeof(sent.enc.ltk); i++) {

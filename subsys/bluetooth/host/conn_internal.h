@@ -110,6 +110,13 @@ enum {
 	BT_CONN_NUM_FLAGS,
 };
 
+/* Properties of an LE encryption key, as kept in bt_conn_le.enc_key and
+ * bt_conn_le.pending_enc_key.
+ */
+#define BT_CONN_LE_ENC_KEY_SIZE_MASK     BIT_MASK(8)
+#define BT_CONN_LE_ENC_KEY_AUTHENTICATED BIT(8)
+#define BT_CONN_LE_ENC_KEY_SC            BIT(9)
+
 struct bt_conn_le {
 	bt_addr_le_t dst;
 
@@ -144,6 +151,26 @@ struct bt_conn_le {
 #if defined(CONFIG_BT_TAK) && defined(CONFIG_BT_PERIPHERAL)
 	uint8_t tak[BT_CONN_LE_TAK_SIZE];
 #endif /* CONFIG_BT_TAK && CONFIG_BT_PERIPHERAL */
+
+#if defined(CONFIG_BT_LE_ENCRYPTION)
+	/** @brief Properties of the key that the link is encrypted with
+	 *
+	 * A combination of the key size in octets (BT_CONN_LE_ENC_KEY_SIZE_MASK) and the
+	 * BT_CONN_LE_ENC_KEY_* flags, zero while the link is not encrypted. The record in keys
+	 * can change or go away while the link stays encrypted with the same key, so the
+	 * security level and the key size of the link come from here.
+	 */
+	atomic_t enc_key;
+
+	/** @brief Properties of the key that the host gave to the controller last
+	 *
+	 * Set when the host gives a key to the controller (bt_smp_request_ltk(),
+	 * bt_conn_le_tak_take() and bt_conn_le_start_encryption()) and taken by the HCI event
+	 * that reports the outcome of the encryption, which moves it to enc_key on success. Zero
+	 * when there is none.
+	 */
+	atomic_t pending_enc_key;
+#endif /* CONFIG_BT_LE_ENCRYPTION */
 
 #if defined(CONFIG_BT_USER_PHY_UPDATE)
 	struct bt_conn_le_phy_info phy;
@@ -630,9 +657,11 @@ void bt_conn_notify_cs_procedure_enable_available(struct bt_conn *conn, uint8_t 
 /* If role specific LTK is present */
 bool bt_conn_ltk_present(const struct bt_conn *conn);
 
-/* rand and ediv should be in BT order */
-int bt_conn_le_start_encryption(struct bt_conn *conn, uint8_t rand[8],
-				uint8_t ediv[2], const uint8_t *ltk, size_t len);
+/* rand_num and ediv should be in BT order. key_flags are the BT_CONN_LE_ENC_KEY_* flags of
+ * the key. Returns -EBUSY while the outcome of an earlier encryption is not known yet.
+ */
+int bt_conn_le_start_encryption(struct bt_conn *conn, uint8_t rand_num[8], uint8_t ediv[2],
+				const uint8_t *ltk, size_t len, uint32_t key_flags);
 
 /* The connection uses the non-paired security model (Core 7.0 Vol 3 Part C 10.6.2) */
 static inline bool bt_conn_le_non_paired(const struct bt_conn *conn)
