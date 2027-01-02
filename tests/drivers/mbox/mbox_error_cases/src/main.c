@@ -589,6 +589,239 @@ ZTEST(mbox_error_cases, test_06_mbox_max_channels_get_functional)
 	);
 }
 
+/* Leave the RX channel without callback and disabled, so that mbox_recv() can poll it */
+static void rx_channel_reset(const struct mbox_dt_spec *rx_channel)
+{
+	int ret;
+
+	ret = mbox_set_enabled_dt(rx_channel, false);
+	zassert_true((ret == 0) || (ret == -EALREADY),
+		     "mbox_set_enabled_dt(rx_channel, false) returned unexpected %d", ret);
+
+	/* Some drivers don't support clearing the callback with NULL, so
+	 * ignore return value
+	 */
+	(void)mbox_register_callback_dt(rx_channel, NULL, NULL);
+}
+
+/* Skip the calling test when the driver does not implement mbox_recv() */
+static void rx_recv_skip_if_unsupported(const struct mbox_dt_spec *rx_channel)
+{
+	uint32_t buf[2] = {0};
+	int ret;
+
+	rx_channel_reset(rx_channel);
+
+	ret = mbox_recv_dt(rx_channel, TEST_EXPECTED_MTU_VALUE ? buf : NULL,
+			   TEST_EXPECTED_MTU_VALUE ? sizeof(buf) : 0);
+	if (ret == -ENOSYS) {
+		ztest_test_skip();
+	}
+}
+
+/**
+ * @brief mbox_recv_dt() on invalid RX channel shall fail
+ *
+ * Confirm that mbox_recv_dt() returns
+ * -EINVAL when the channel is invalid.
+ *
+ */
+ZTEST(mbox_error_cases, test_07a_mbox_recv_on_invalid_channel)
+{
+	const struct mbox_dt_spec rx_valid = RX_CHANNEL_SPEC;
+	const struct mbox_dt_spec rx_channel = incorrect_channel(&rx_valid);
+	uint32_t buf[2] = {0};
+	int ret;
+
+	rx_recv_skip_if_unsupported(&rx_valid);
+
+	ret = mbox_recv_dt(&rx_channel, TEST_EXPECTED_MTU_VALUE ? buf : NULL,
+			   TEST_EXPECTED_MTU_VALUE ? sizeof(buf) : 0);
+	zassert_true(
+		(ret == -EINVAL),
+		"mbox_recv_dt(incorrect_channel) shall return -EINVAL (-22)"
+		" got unexpected %d",
+		ret
+	);
+}
+
+/**
+ * @brief mbox_recv_dt() on TX channel shall fail
+ *
+ * Confirm that mbox_recv_dt() returns
+ * -EINVAL when the channel is not an inbound one.
+ *
+ */
+ZTEST(mbox_error_cases, test_07b_mbox_recv_on_tx_channel)
+{
+	const struct mbox_dt_spec tx_channel = TX_CHANNEL_SPEC;
+	const struct mbox_dt_spec rx_channel = RX_CHANNEL_SPEC;
+	uint32_t buf[2] = {0};
+	int ret;
+
+	if (TEST_BIDIRECTIONAL_CHANNELS) {
+		ztest_test_skip();
+	}
+
+	rx_recv_skip_if_unsupported(&rx_channel);
+
+	ret = mbox_recv_dt(&tx_channel, TEST_EXPECTED_MTU_VALUE ? buf : NULL,
+			   TEST_EXPECTED_MTU_VALUE ? sizeof(buf) : 0);
+	zassert_true(
+		(ret == -EINVAL),
+		"mbox_recv_dt(tx_channel) shall return -EINVAL (-22)"
+		" got unexpected %d",
+		ret
+	);
+}
+
+/**
+ * @brief mbox_recv_dt() with a callback registered shall fail
+ *
+ * Confirm that mbox_recv_dt() returns
+ * -EBUSY when a callback is registered on the channel.
+ *
+ */
+ZTEST(mbox_error_cases, test_07c_mbox_recv_with_callback_registered)
+{
+	const struct mbox_dt_spec rx_channel = RX_CHANNEL_SPEC;
+	uint32_t buf[2] = {0};
+	int ret;
+
+	rx_recv_skip_if_unsupported(&rx_channel);
+
+	ret = mbox_register_callback_dt(&rx_channel, dummy_callback, NULL);
+	zassert_true((ret == 0),
+		     "mbox_register_callback(rx_channel) shall return 0 got unexpected %d", ret);
+
+	ret = mbox_recv_dt(&rx_channel, TEST_EXPECTED_MTU_VALUE ? buf : NULL,
+			   TEST_EXPECTED_MTU_VALUE ? sizeof(buf) : 0);
+
+	/* Cleanup before asserting, so that a failure does not affect other tests */
+	rx_channel_reset(&rx_channel);
+
+	zassert_true(
+		(ret == -EBUSY),
+		"mbox_recv_dt(rx_channel_with_callback) shall return -EBUSY (-16)"
+		" got unexpected %d",
+		ret
+	);
+}
+
+/**
+ * @brief mbox_recv_dt() on an enabled channel shall fail
+ *
+ * Confirm that mbox_recv_dt() returns
+ * -EBUSY when the channel is enabled.
+ *
+ */
+ZTEST(mbox_error_cases, test_07d_mbox_recv_on_enabled_channel)
+{
+	const struct mbox_dt_spec rx_channel = RX_CHANNEL_SPEC;
+	uint32_t buf[2] = {0};
+	int ret;
+
+	rx_recv_skip_if_unsupported(&rx_channel);
+
+	ret = mbox_set_enabled_dt(&rx_channel, true);
+	zassert_true((ret == 0),
+		     "mbox_set_enabled_dt(rx_channel, true) shall return 0 got unexpected %d", ret);
+
+	ret = mbox_recv_dt(&rx_channel, TEST_EXPECTED_MTU_VALUE ? buf : NULL,
+			   TEST_EXPECTED_MTU_VALUE ? sizeof(buf) : 0);
+
+	rx_channel_reset(&rx_channel);
+
+	zassert_true(
+		(ret == -EBUSY),
+		"mbox_recv_dt(enabled_rx_channel) shall return -EBUSY (-16)"
+		" got unexpected %d",
+		ret
+	);
+}
+
+/**
+ * @brief mbox_recv_dt() with too small buffer shall fail
+ *
+ * Confirm that mbox_recv_dt() returns
+ * -EMSGSIZE when size is smaller than the MTU in data transfer mode,
+ * or when data is not NULL or size is not zero in signalling mode.
+ *
+ */
+ZTEST(mbox_error_cases, test_07e_mbox_recv_message_size_mismatch)
+{
+	const struct mbox_dt_spec rx_channel = RX_CHANNEL_SPEC;
+	uint32_t buf[2] = {0};
+	int ret;
+
+	rx_recv_skip_if_unsupported(&rx_channel);
+
+	if (TEST_EXPECTED_MTU_VALUE == 0) {
+		/* Signalling mode: no buffer is allowed */
+		ret = mbox_recv_dt(&rx_channel, buf, sizeof(buf));
+		zassert_true(
+			(ret == -EMSGSIZE),
+			"mbox_recv_dt(rx_channel, buf, size) in signalling mode shall return"
+			" -EMSGSIZE (-122) got unexpected %d",
+			ret
+		);
+
+		ret = mbox_recv_dt(&rx_channel, NULL, sizeof(buf));
+		zassert_true(
+			(ret == -EMSGSIZE),
+			"mbox_recv_dt(rx_channel, NULL, size) in signalling mode shall return"
+			" -EMSGSIZE (-122) got unexpected %d",
+			ret
+		);
+	} else {
+		ret = mbox_recv_dt(&rx_channel, buf, TEST_EXPECTED_MTU_VALUE - 1);
+		zassert_true(
+			(ret == -EMSGSIZE),
+			"mbox_recv_dt(rx_channel, buf, mtu - 1) shall return -EMSGSIZE (-122)"
+			" got unexpected %d",
+			ret
+		);
+
+		ret = mbox_recv_dt(&rx_channel, buf, 0);
+		zassert_true(
+			(ret == -EMSGSIZE),
+			"mbox_recv_dt(rx_channel, buf, 0) shall return -EMSGSIZE (-122)"
+			" got unexpected %d",
+			ret
+		);
+	}
+}
+
+/**
+ * @brief mbox_recv_dt() with no message pending shall fail
+ *
+ * Confirm that mbox_recv_dt() returns
+ * -EAGAIN when no message is pending on the channel.
+ *
+ */
+ZTEST(mbox_error_cases, test_07f_mbox_recv_no_message_pending)
+{
+	const struct mbox_dt_spec rx_channel = RX_CHANNEL_SPEC;
+	uint32_t buf[2] = {0};
+	int ret;
+
+	rx_channel_reset(&rx_channel);
+
+	ret = mbox_recv_dt(&rx_channel, TEST_EXPECTED_MTU_VALUE ? buf : NULL,
+			   TEST_EXPECTED_MTU_VALUE ? sizeof(buf) : 0);
+	if (ret == -ENOSYS) {
+		/* The driver does not support polling for messages */
+		ztest_test_skip();
+	}
+
+	zassert_true(
+		(ret == -EAGAIN),
+		"mbox_recv_dt(rx_channel) with no message pending shall return -EAGAIN (-11)"
+		" got unexpected %d",
+		ret
+	);
+}
+
 static void *suite_setup(void)
 {
 	TC_PRINT("Test executed on %s\n", CONFIG_BOARD_TARGET);

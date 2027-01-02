@@ -70,47 +70,54 @@ int main(void)
 	struct mbox_msg msg = {0};
 	uint64_t message = 0;
 
-	for (int i = 0; i < ARRAY_SIZE(channels); i++) {
-		const struct mbox_dt_spec *tx_channel = &channels[i][TX_CHANNEL_INDEX];
-		const struct mbox_dt_spec *rx_channel = &channels[i][RX_CHANNEL_INDEX];
+	/*
+	 * The main core runs a test suite that receives with a callback, then a
+	 * suite that receives with mbox_recv(). Both walk through the channels in
+	 * order and exchange 100 messages on each, so serve them in turn.
+	 */
+	while (true) {
+		for (int i = 0; i < ARRAY_SIZE(channels); i++) {
+			const struct mbox_dt_spec *tx_channel = &channels[i][TX_CHANNEL_INDEX];
+			const struct mbox_dt_spec *rx_channel = &channels[i][RX_CHANNEL_INDEX];
 
-		const int max_transfer_size_bytes = mbox_mtu_get_dt(tx_channel);
-		/* Sample currently supports only transfer size up to 8 bytes */
-		if ((max_transfer_size_bytes <= 0) || (max_transfer_size_bytes > 8)) {
-			printk("mbox_mtu_get() error\n");
-			return 0;
-		}
-
-		if (mbox_register_callback_dt(rx_channel, callback, NULL)) {
-			printk("mbox_register_callback() error\n");
-			return 0;
-		}
-
-		if (mbox_set_enabled_dt(rx_channel, 1)) {
-			printk("mbox_set_enable() error\n");
-			return 0;
-		}
-
-		int test_count = 0;
-
-		while (test_count < 100) {
-			test_count++;
-
-			k_sem_take(&g_mbox_data_rx_sem, K_FOREVER);
-			message = g_mbox_received_data;
-
-			message++;
-
-			msg.data = &message;
-			msg.size = max_transfer_size_bytes;
-
-			if (mbox_send_dt(tx_channel, &msg) < 0) {
-				printk("mbox_send() error\n");
+			const int max_transfer_size_bytes = mbox_mtu_get_dt(tx_channel);
+			/* Sample currently supports only transfer size up to 8 bytes */
+			if ((max_transfer_size_bytes <= 0) || (max_transfer_size_bytes > 8)) {
+				printk("mbox_mtu_get() error\n");
 				return 0;
 			}
-		}
 
-		/* Disable current rx channel after channel loop */
-		mbox_set_enabled_dt(rx_channel, 0);
+			if (mbox_register_callback_dt(rx_channel, callback, NULL)) {
+				printk("mbox_register_callback() error\n");
+				return 0;
+			}
+
+			if (mbox_set_enabled_dt(rx_channel, 1)) {
+				printk("mbox_set_enable() error\n");
+				return 0;
+			}
+
+			int test_count = 0;
+
+			while (test_count < 100) {
+				test_count++;
+
+				k_sem_take(&g_mbox_data_rx_sem, K_FOREVER);
+				message = g_mbox_received_data;
+
+				message++;
+
+				msg.data = &message;
+				msg.size = max_transfer_size_bytes;
+
+				if (mbox_send_dt(tx_channel, &msg) < 0) {
+					printk("mbox_send() error\n");
+					return 0;
+				}
+			}
+
+			/* Disable current rx channel after channel loop */
+			mbox_set_enabled_dt(rx_channel, 0);
+		}
 	}
 }

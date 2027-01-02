@@ -10,6 +10,7 @@ tests:
       - nrf5340dk/nrf5340/cpuapp
       - nrf54h20dk/nrf54h20/cpuapp
       - nrf54h20dk/nrf54h20/cpuppr
+      - ensemble_e8_dk/ae822fa0e5597ls0/rtss_he/sram
       - rzg2l_smarc/r9a07g044l23gbg/cm33
       - rzg2lc_smarc/r9a07g044c22gbg/cm33
       - rzg2ul_smarc/r9a07g043u11gbg/cm33
