@@ -1,0 +1,31 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2026 NXP
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/memory-attr/memory-attr-arm.h>
+
+/ {
+	chosen {
+		/* SEMC is reinitialized after the kernel starts. */
+		zephyr,sram = &ocram;
+		zephyr,edac = &xecc_semc;
+	};
+
+	xecc_sdram: memory@80000000 {
+		compatible = "zephyr,memory-region";
+		reg = <0x80000000 DT_SIZE_K(4)>;
+		zephyr,memory-region = "XECC_SDRAM";
+		zephyr,memory-attr = <DT_MEM_ARM_MPU_RAM_NOCACHE>;
+	};
+};
+
+&semc {
+	status = "okay";
+};
+
+&xecc_semc {
+	memory-region = <&xecc_sdram>;
+	nxp,sdram = <&sdram0>;
+	status = "okay";
+};
