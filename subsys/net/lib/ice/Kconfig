@@ -1,0 +1,100 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-FileCopyrightText: Copyright (c) 2026 Kirill Shypachov
+# SPDX-License-Identifier: Apache-2.0
+
+menuconfig ICE
+	bool "ICE agent [EXPERIMENTAL]"
+	depends on STUN
+	select EXPERIMENTAL
+	select CSPRNG_NEEDED
+	help
+	  ICE agent as defined in RFC 8445, for one data stream with one
+	  component over UDP.
+
+if ICE
+
+config ICE_MAX_LOCAL_CANDIDATES
+	int "Local candidates of an agent"
+	default 8
+	range 1 64
+	help
+	  How many local candidates an agent holds: the ones it gathers
+	  and the peer-reflexive ones it learns from its checks.
+
+config ICE_MAX_REMOTE_CANDIDATES
+	int "Remote candidates of an agent"
+	default 8
+	range 1 64
+	help
+	  How many candidates of the peer an agent holds: the ones the
+	  application gives it and the peer-reflexive ones it learns from
+	  the checks of the peer.
+
+config ICE_MAX_PAIRS
+	int "Candidate pairs of an agent"
+	default 16
+	range 1 254
+	help
+	  The limit of RFC 8445 section 6.1.2.5 on the candidate pairs an
+	  agent checks. When more pairs form, the ones of the lowest
+	  priority are left out.
+
+config ICE_UFRAG_MAX_LEN
+	int "Longest username fragment, in characters"
+	default 32
+	range 4 253
+	help
+	  The longest username fragment an agent takes, its own or the
+	  one of the peer. RFC 8445 section 5.3 asks for at least 24 bits
+	  of randomness in it, which is four characters of base64.
+
+config ICE_PASSWORD_MAX_LEN
+	int "Longest password, in characters"
+	default 32
+	range 22 255
+	help
+	  The longest password an agent takes, its own or the one of the
+	  peer. RFC 8445 section 5.3 asks for at least 128 bits of
+	  randomness in it, which is 22 characters of base64.
+
+config ICE_MAX_TRANSACTIONS
+	int "Connectivity checks of an agent that wait for a response"
+	default 16
+	range 1 254
+	help
+	  How many checks of an agent are in flight at a time. A check
+	  that gets no answer is in flight until its last retransmission
+	  has timed out; while all are, the agent starts no new one.
+
+config ICE_CHECK_MAX_TRANSMITS
+	int "Transmissions of a connectivity check (Rc)"
+	default 7
+	range 1 16
+	help
+	  How many times an agent sends a connectivity check that gets no
+	  answer. A smaller number makes a pair that does not work fail
+	  sooner, and a pair that loses packets fail more often.
+
+config ICE_CHECK_FINAL_WAIT_RTO
+	int "Wait after the last transmission of a check, in timeouts (Rm)"
+	default 16
+	range 1 255
+	help
+	  How long an agent waits for the answer to the last transmission
+	  of a connectivity check, as a multiple of the initial
+	  retransmission timeout of the check, which is 500 ms or more
+	  (RFC 8445 section 14.3).
+
+config ICE_NOMINATION_WAIT_MS
+	int "Longest wait for a better pair before the nomination, in ms"
+	default 2000
+	range 0 60000
+	help
+	  The controlling agent nominates the working pair of the highest
+	  priority once no pair of a higher priority is left to check. This
+	  is how long after its first working pair it waits for that at
+	  most. With 0 it nominates the first pair that works, which
+	  connects sooner and may keep a relayed path where a direct one
+	  would have answered later.
+
+endif # ICE
