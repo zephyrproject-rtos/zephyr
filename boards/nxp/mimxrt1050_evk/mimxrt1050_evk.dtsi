@@ -292,3 +292,7 @@ zephyr_uhc1: &usbh2 {
 &counter_rtc {
 	status = "okay";
 };
+
+&tempmon {
+	status = "okay";
+};
