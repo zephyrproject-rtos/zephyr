@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: Apache-2.0
+
+common:
+  tags:
+    - drivers
+    - ethernet
+    - ptp
+  platform_allow:
+    - native_sim/native/64
+  integration_platforms:
+    - native_sim/native/64
+tests:
+  drivers.ethernet.dwmac_flexpps: {}
+  drivers.ethernet.dwmac_flexpps.rearm:
+    extra_args: TEST_REARM=ON
