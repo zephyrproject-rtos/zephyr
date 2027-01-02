@@ -9,7 +9,8 @@
  * Controller's capabilities with get the values of fake_hci, any other command gets success and
  * zeroed return parameters. Host Number Of Completed Packets gets no response. A test changes
  * the values before bt_enable() and takes the commands that it is about through
- * fake_hci_cb_set().
+ * fake_hci_cb_set(). It takes the ISO data packets of the Host the same way. The Controller drops
+ * the ISO data packets that the test does not take, and fails on any other data packet.
  */
 
 #ifndef ZEPHYR_TESTS_BLUETOOTH_COMMON_FAKE_HCI_INCLUDE_FAKE_HCI_H_
@@ -44,6 +45,10 @@ struct fake_hci_cb {
 	 * or never, and false for the Controller to answer it.
 	 */
 	bool (*cmd)(uint16_t opcode, struct net_buf *buf);
+	/* An ISO data packet from the Host, in the context of the driver's send(). buf holds the
+	 * packet from its ISO header on. Without it, the Controller drops the packet.
+	 */
+	void (*iso)(struct net_buf *buf);
 };
 
 /* Set the callbacks of the test, or clear them with NULL */

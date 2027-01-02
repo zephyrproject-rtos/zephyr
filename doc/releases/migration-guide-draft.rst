@@ -1654,6 +1654,19 @@ Bluetooth Host
   :kconfig:option:`CONFIG_BT_CTLR_ISO_TX_BUFFERS` instead of
   :kconfig:option:`CONFIG_BT_CTLR_ISO_TX_BUFFER_SIZE`.
 
+* :c:func:`bt_iso_big_terminate` now returns ``-EBUSY`` and sends nothing to the controller for a BIG
+  that is being created as a broadcaster. Applications have to wait for the ``started`` callback of
+  :c:struct:`bt_iso_big_cb` (or for its ``stopped`` callback, if the BIG fails to be created) before
+  they terminate the BIG. A second call for a BIG that is already being terminated as a broadcaster
+  now returns ``-EALREADY``. The BISes of a broadcaster now enter ``BT_ISO_STATE_DISCONNECTING``
+  before the command is sent, and not after it has completed, so :c:func:`bt_iso_chan_send` returns
+  ``-ENOTCONN`` earlier.
+
+  :c:func:`bt_bap_broadcast_source_stop` and :c:func:`bt_cap_initiator_broadcast_audio_stop` return
+  these errors as well: ``-EBUSY`` for a broadcast source in the enabling state, whose BIG is being
+  created, and ``-EALREADY`` for one that is already being stopped. Applications that stop a
+  broadcast source right after starting it have to wait for its streams to be started first.
+
 * :c:func:`bt_conn_auth_cb_register` now returns ``-EEXIST`` when the callbacks structure passed is
   already the registered one. ``-EALREADY`` is still returned when another callbacks structure is
   registered. (:github:`124803`)
