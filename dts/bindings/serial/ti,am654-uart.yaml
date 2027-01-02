@@ -1,0 +1,27 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+title: Texas Instruments K3 UART
+
+description: |
+  NS16550 compatible UART of the Texas Instruments K3 SoCs. MCR[5] is
+  XON_EN on it rather than auto flow control enable, and auto RTS/CTS is
+  set in EFR[7:6] with the RX FIFO levels in TCR.
+
+compatible: "ti,am654-uart"
+
+include:
+  - name: ns16550.yaml
+    property-blocklist:
+      - fifo-size
+
+properties:
+  fifo-size:
+    type: int
+    default: 64
+    min: 1
+    max: 255
+    description: |
+      Number of bytes each of the TX and RX FIFOs holds. The TX and RX FIFOs
+      of this UART hold 64 bytes each. Set it only for an instance with
+      other FIFOs.

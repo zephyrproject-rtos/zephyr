@@ -44,3 +44,13 @@ properties:
     description: |
       Connects TX to RX internally creating a loop back connection. Useful
       for testing.
+
+  fifo-size:
+    type: int
+    default: 16
+    description: |
+      Number of bytes each of the TX and RX FIFOs holds. The default is the
+      FIFO of a 16550. Set it on a UART with deeper FIFOs, such as a 16750
+      (64) or a 16950 (128).
+    min: 1
+    max: 255

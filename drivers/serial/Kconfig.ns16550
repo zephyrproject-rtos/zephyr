@@ -63,13 +63,16 @@ config UART_NS16550_VARIANT_NS16450
 config UART_NS16550_VARIANT_NS16750
 	bool "UART 16750 (64-bytes FIFO and auto flow control)"
 	help
-	  This enables support for 64-bytes FIFO and automatic hardware
-	  flow control if UART controller is 16750.
+	  This enables the 64-bytes FIFO mode and automatic hardware flow
+	  control if UART controller is 16750. The driver takes the FIFO size
+	  from the fifo-size devicetree property: set it to 64 on the UART node.
 
 config UART_NS16550_VARIANT_NS16950
 	bool "UART 16950 (128-bytes FIFO and auto flow control)"
 	help
-	  This enables support for 128-bytes FIFO and automatic hardware flow control.
+	  This enables automatic hardware flow control. The driver takes the
+	  FIFO size from the fifo-size devicetree property: set it to 128 on the
+	  UART node.
 endchoice
 
 config UART_NS16550_ACCESS_WORD_ONLY
@@ -100,11 +103,14 @@ config UART_NS16550_INTEL_XSCALE
 
 config UART_NS16550_TI_K3
 	bool "Add support for NS16550 variant specific to TI K3 SoCs"
+	default y
+	depends on DT_HAS_TI_AM654_UART_ENABLED
 	select PINCTRL
 	help
 	  Enabling this configuration allows the users to use the UART port in
 	  Texas Instruments K3 SoCs by enabling a vendor specific extended register
-	  set.
+	  set. The extended registers are used only on UART nodes compatible with
+	  "ti,am654-uart".
 
 config UART_NS16550_DW8250_DW_APB
 	bool "Synopsys DesignWare 8250"

@@ -10,17 +10,6 @@ config KERNEL_ENTRY
 config NUM_IRQS
 	default 512 if SOC_SERIES_J722S_R5
 
-configdefault UART_NS16550_TI_K3
-	default y if SOC_SERIES_J722S_R5
-
-if SERIAL
-
-choice UART_NS16550_VARIANT
-	default UART_NS16550_VARIANT_NS16750
-endchoice
-
-endif # SERIAL
-
 config BUILD_OUTPUT_BIN
 	default n if SOC_SERIES_J722S_R5
 
