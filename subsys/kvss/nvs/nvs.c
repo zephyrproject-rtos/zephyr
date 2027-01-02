@@ -23,7 +23,7 @@ static int nvs_ate_valid(struct nvs_fs *fs, uint16_t entry_addr,
 
 #ifdef CONFIG_NVS_LOOKUP_CACHE
 
-static inline size_t nvs_lookup_cache_pos(uint16_t id)
+static inline uint16_t nvs_lookup_cache_default_hash(uint16_t id)
 {
 	uint16_t hash;
 
@@ -35,7 +35,20 @@ static inline size_t nvs_lookup_cache_pos(uint16_t id)
 	hash *= 0xdb2dU;
 	hash ^= hash >> 9;
 
-	return hash % CONFIG_NVS_LOOKUP_CACHE_SIZE;
+	return hash;
+}
+
+static inline size_t nvs_lookup_cache_pos(const struct nvs_fs *fs, uint16_t id)
+{
+#ifdef CONFIG_NVS_LOOKUP_CACHE_CUSTOM_HASH
+	if (fs->lookup_cache_hash != NULL) {
+		return fs->lookup_cache_hash(id) % CONFIG_NVS_LOOKUP_CACHE_SIZE;
+	}
+#else
+	ARG_UNUSED(fs);
+#endif
+
+	return nvs_lookup_cache_default_hash(id) % CONFIG_NVS_LOOKUP_CACHE_SIZE;
 }
 
 static int nvs_lookup_cache_rebuild(struct nvs_fs *fs)
@@ -57,7 +70,7 @@ static int nvs_lookup_cache_rebuild(struct nvs_fs *fs)
 			return rc;
 		}
 
-		cache_entry = &fs->lookup_cache[nvs_lookup_cache_pos(ate.id)];
+		cache_entry = &fs->lookup_cache[nvs_lookup_cache_pos(fs, ate.id)];
 
 		if (ate.id != 0xFFFF && *cache_entry == NVS_LOOKUP_CACHE_NO_ADDR &&
 		    nvs_ate_valid(fs, ate_addr, &ate)) {
@@ -235,7 +248,7 @@ static int nvs_flash_ate_wrt(struct nvs_fs *fs, const struct nvs_ate *entry)
 #ifdef CONFIG_NVS_LOOKUP_CACHE
 	/* 0xFFFF is a special-purpose identifier. Exclude it from the cache */
 	if (entry->id != 0xFFFF) {
-		fs->lookup_cache[nvs_lookup_cache_pos(entry->id)] = fs->ate_wra;
+		fs->lookup_cache[nvs_lookup_cache_pos(fs, entry->id)] = fs->ate_wra;
 	}
 #endif
 	fs->ate_wra -= nvs_al_size(fs, sizeof(struct nvs_ate));
@@ -859,7 +872,7 @@ static int nvs_gc(struct nvs_fs *fs, struct nvs_gc_write_entry *entry)
 		}
 
 #ifdef CONFIG_NVS_LOOKUP_CACHE
-		wlk_addr = fs->lookup_cache[nvs_lookup_cache_pos(gc_ate.id)];
+		wlk_addr = fs->lookup_cache[nvs_lookup_cache_pos(fs, gc_ate.id)];
 
 		if (wlk_addr == NVS_LOOKUP_CACHE_NO_ADDR) {
 			wlk_addr = fs->ate_wra;
@@ -1327,7 +1340,7 @@ ssize_t nvs_write(struct nvs_fs *fs, uint16_t id, const void *data, size_t len)
 
 	/* find latest entry with same id */
 #ifdef CONFIG_NVS_LOOKUP_CACHE
-	wlk_addr = fs->lookup_cache[nvs_lookup_cache_pos(id)];
+	wlk_addr = fs->lookup_cache[nvs_lookup_cache_pos(fs, id)];
 
 	if (wlk_addr == NVS_LOOKUP_CACHE_NO_ADDR) {
 		goto no_cached_entry;
@@ -1482,7 +1495,7 @@ ssize_t nvs_read_hist(struct nvs_fs *fs, uint16_t id, void *data, size_t len,
 	cnt_his = 0U;
 
 #ifdef CONFIG_NVS_LOOKUP_CACHE
-	wlk_addr = fs->lookup_cache[nvs_lookup_cache_pos(id)];
+	wlk_addr = fs->lookup_cache[nvs_lookup_cache_pos(fs, id)];
 
 	if (wlk_addr == NVS_LOOKUP_CACHE_NO_ADDR) {
 		rc = -ENOENT;
