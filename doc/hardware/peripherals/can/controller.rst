@@ -306,6 +306,24 @@ implementation, where many other high-level CAN projects build on top.
 Note that frames are routed to the network stack instead of passed directly,
 which adds some computation and memory overhead.
 
+CAN Loopback Driver
+*******************
+
+The CAN loopback driver allows applications to use the CAN controller API without
+physical CAN hardware.
+When CAN support is enabled, :kconfig:option:`CONFIG_CAN_LOOPBACK` is enabled by
+default if an enabled :dtcompatible:`zephyr,can-loopback` node is present in the
+devicetree.
+
+* When the controller is configured for loopback mode (:c:macro:`CAN_MODE_LOOPBACK`),
+  transmitted frames are matched against the receive filters of the same controller.
+* The controller defaults to normal mode. Transmissions are reported as successful,
+  but the transmitted frames are not received locally.
+* The controller does not simulate CAN bus timing, error state transitions, or bus
+  arbitration.
+* The controller cannot exchange data with other controller instances.
+
+
 Samples
 *******
 
