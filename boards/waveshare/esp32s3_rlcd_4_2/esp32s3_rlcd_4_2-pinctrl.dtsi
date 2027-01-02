@@ -20,8 +20,8 @@
 			pinmux = <I2S0_MCLK_GPIO16>,
 				 <I2S0_O_BCK_GPIO9>,
 				 <I2S0_O_WS_GPIO45>,
-				 <I2S0_O_SD_GPIO10>,
-				 <I2S0_I_SD_GPIO8>;
+				 <I2S0_O_SD_GPIO8>,
+				 <I2S0_I_SD_GPIO10>;
 		};
 	};
 
