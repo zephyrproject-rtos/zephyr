@@ -383,14 +383,7 @@ struct k_thread {
 	_wait_q_t  halt_queue;
 #endif /* CONFIG_SMP */
 
-/*
- * True when the priority-inheritance fields below and in struct k_mutex
- * (kernel.h) are compiled in. Defined here rather than in kernel.h because
- * this header is included first.
- */
-#define Z_MUTEX_PI_ENABLED (CONFIG_PRIORITY_CEILING < CONFIG_NUM_PREEMPT_PRIORITIES)
-
-#if Z_MUTEX_PI_ENABLED
+#ifdef CONFIG_MUTEX_PRIORITY_INHERITANCE
 	/**
 	 * List of all mutexes currently held by this thread.
 	 * Used to recalculate the thread's priority when a mutex is released,
@@ -406,7 +399,7 @@ struct k_thread {
 	struct k_mutex *mutex_pended_on;
 	/** Thread's priority before any mutex inheritance boost. */
 	int8_t orig_prio;
-#endif /* Z_MUTEX_PI_ENABLED */
+#endif /* CONFIG_MUTEX_PRIORITY_INHERITANCE */
 
 	/** arch-specifics: must always be at the end */
 	struct _thread_arch arch;

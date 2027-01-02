@@ -228,7 +228,7 @@ ZTEST(mutex_api_1cpu, test_multi_mutex_partial_unlock_priority)
  */
 ZTEST(mutex_api_1cpu, test_mutex_pended_on_cleared_on_grant)
 {
-#if Z_MUTEX_PI_ENABLED
+#ifdef CONFIG_MUTEX_PRIORITY_INHERITANCE
 	int orig_prio;
 
 	k_mutex_init(&mutex_a);
@@ -280,7 +280,7 @@ static void t_timeout_waiter(void *p1, void *p2, void *p3)
  */
 ZTEST(mutex_api_1cpu, test_mutex_pended_on_cleared_on_timeout)
 {
-#if Z_MUTEX_PI_ENABLED
+#ifdef CONFIG_MUTEX_PRIORITY_INHERITANCE
 	static k_timeout_t timeout = K_MSEC(TIMEOUT_MS);
 	int orig_prio;
 
@@ -319,7 +319,7 @@ ZTEST(mutex_api_1cpu, test_mutex_pended_on_cleared_on_timeout)
  */
 ZTEST(mutex_api_1cpu, test_held_mutexes_list_and_handoff)
 {
-#if Z_MUTEX_PI_ENABLED
+#ifdef CONFIG_MUTEX_PRIORITY_INHERITANCE
 	int orig_prio;
 
 	k_mutex_init(&mutex_a);
@@ -372,7 +372,7 @@ ZTEST(mutex_api_1cpu, test_held_mutexes_list_and_handoff)
  */
 ZTEST(mutex_api_1cpu, test_recursive_held_mutexes_single_entry)
 {
-#if Z_MUTEX_PI_ENABLED
+#ifdef CONFIG_MUTEX_PRIORITY_INHERITANCE
 	sys_snode_t *node;
 	int count;
 
@@ -658,7 +658,7 @@ ZTEST(mutex_api_1cpu, test_no_wait_no_boost_no_list)
 	zassert_equal(k_thread_priority_get(&t_low), owner_prio_before,
 		      "Owner priority changed after K_NO_WAIT attempt");
 
-#if Z_MUTEX_PI_ENABLED
+#ifdef CONFIG_MUTEX_PRIORITY_INHERITANCE
 	zassert_true(sys_slist_is_empty(&k_current_get()->held_mutexes),
 		     "held_mutexes modified by K_NO_WAIT attempt");
 
@@ -967,7 +967,7 @@ static void t_handoff_new_owner(void *p1, void *p2, void *p3)
  */
 ZTEST(mutex_api_1cpu, test_handoff_to_owner_already_holding_another_mutex)
 {
-#if Z_MUTEX_PI_ENABLED
+#ifdef CONFIG_MUTEX_PRIORITY_INHERITANCE
 	sys_snode_t *node;
 	int count_a, count_b;
 

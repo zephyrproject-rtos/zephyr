@@ -28,7 +28,7 @@ static K_MUTEX_DEFINE(mutex_b);
 static K_SEM_DEFINE(sem_low_ready, 0, 1);
 static K_SEM_DEFINE(sem_done,      0, 1);
 
-#if defined(CONFIG_MUTEX_DEADLOCK_DETECT) && Z_MUTEX_PI_ENABLED
+#ifdef CONFIG_MUTEX_DEADLOCK_DETECT
 static K_THREAD_STACK_DEFINE(stack_low, STACK_SIZE);
 static struct k_thread t_low;
 
@@ -41,7 +41,7 @@ static void t_b_deadlock(void *p1, void *p2, void *p3)
 	k_mutex_unlock(&mutex_b);
 	k_sem_give(&sem_done);
 }
-#endif /* CONFIG_MUTEX_DEADLOCK_DETECT && Z_MUTEX_PI_ENABLED */
+#endif /* CONFIG_MUTEX_DEADLOCK_DETECT */
 
 /**
  * @brief Verify deadlock cycle is detected and triggers an assertion
@@ -50,15 +50,16 @@ static void t_b_deadlock(void *p1, void *p2, void *p3)
  * tries to lock mutex_b with K_FOREVER, the chain walk detects the cycle
  * (main→mutex_b→T_b→mutex_a→main) and fires __ASSERT.
  *
- * Requires CONFIG_MUTEX_DEADLOCK_DETECT, CONFIG_ASSERT, and priority
- * inheritance to be compiled in (Z_MUTEX_PI_ENABLED); the chain walk that
- * performs deadlock detection lives inside the PI code path.
+ * Requires CONFIG_MUTEX_DEADLOCK_DETECT, which depends on CONFIG_ASSERT and
+ * on priority inheritance being compiled in
+ * (CONFIG_MUTEX_PRIORITY_INHERITANCE); the chain walk that performs
+ * deadlock detection lives inside the PI code path.
  * ztest_set_fault_valid(true) tells the test framework to expect the
  * fatal error so the test passes rather than crashing.
  */
 ZTEST(mutex_deadlock, test_deadlock_detection)
 {
-#if defined(CONFIG_MUTEX_DEADLOCK_DETECT) && Z_MUTEX_PI_ENABLED
+#ifdef CONFIG_MUTEX_DEADLOCK_DETECT
 	k_mutex_init(&mutex_a);
 	k_mutex_init(&mutex_b);
 	k_sem_reset(&sem_low_ready);
@@ -86,7 +87,7 @@ ZTEST(mutex_deadlock, test_deadlock_detection)
 	zassert_unreachable("deadlock should have triggered __ASSERT");
 #else
 	ztest_test_skip();
-#endif /* CONFIG_MUTEX_DEADLOCK_DETECT && Z_MUTEX_PI_ENABLED */
+#endif /* CONFIG_MUTEX_DEADLOCK_DETECT */
 }
 
 ZTEST_SUITE(mutex_deadlock, NULL, NULL, ztest_simple_1cpu_before, ztest_simple_1cpu_after, NULL);

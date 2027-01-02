@@ -83,6 +83,7 @@ config PREEMPT_ENABLED
 config MUTEX_DEADLOCK_DETECT
 	bool "Mutex deadlock detection"
 	depends on ASSERT
+	depends on MUTEX_PRIORITY_INHERITANCE
 	default y
 	help
 	  Detect mutex deadlock cycles at lock time for K_FOREVER waits.
@@ -91,10 +92,8 @@ config MUTEX_DEADLOCK_DETECT
 	  triggered. Cycles where any member has a finite timeout are not
 	  flagged since they recover naturally via -EAGAIN.
 
-	  This detection is part of the priority inheritance chain-walk and
-	  has no effect if CONFIG_PRIORITY_CEILING is set at or below the
-	  idle thread's priority, which disables priority inheritance (and
-	  this detection along with it).
+	  This detection is part of the priority inheritance chain-walk, so
+	  it is only available when priority inheritance is compiled in.
 
 config MUTEX_VALIDATE
 	bool "Mutex initialization checks"
@@ -115,7 +114,27 @@ config PRIORITY_CEILING
 	  priority) that a thread will acquire as part of the k_mutex priority
 	  inheritance. Setting this to a priority level at or lower than the
 	  the idle thread's priority level disables the k_mutex priority
-	  inheritance algorithm.
+	  inheritance algorithm: MUTEX_PRIORITY_INHERITANCE then defaults to
+	  n, and enabling it fails the build.
+
+config MUTEX_PRIORITY_INHERITANCE
+	bool "Mutex priority inheritance"
+	depends on MULTITHREADING
+	default y if PRIORITY_CEILING < NUM_PREEMPT_PRIORITIES
+	help
+	  Compile in the k_mutex priority inheritance algorithm: while a
+	  thread waits for a mutex, the owner of the mutex runs at least at
+	  the priority of that thread, limited by PRIORITY_CEILING.
+
+	  Without this option the priority of a mutex owner is never raised,
+	  and the data kept for priority inheritance is left out of threads
+	  and mutexes. The option defaults to n when PRIORITY_CEILING is at
+	  or lower than the idle thread's priority level.
+
+	  An application that relies on priority inheritance can set this
+	  option to y in its configuration. The build then fails when the
+	  value of PRIORITY_CEILING disables the algorithm, instead of
+	  silently leaving it out.
 
 config NUM_METAIRQ_PRIORITIES
 	int "Number of very-high priority 'preemptor' threads"
