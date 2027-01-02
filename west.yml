@@ -249,7 +249,7 @@ manifest:
       groups:
         - hal
     - name: hal_silabs
-      revision: e2ee832db174a095f69d978ee65b7809fde39b91
+      revision: pull/202/head
       path: modules/hal/silabs
       groups:
         - hal
