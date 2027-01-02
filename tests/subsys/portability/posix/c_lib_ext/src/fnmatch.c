@@ -142,8 +142,11 @@ ZTEST(posix_c_lib_ext, test_fnmatch)
 	};
 
 	ARRAY_FOR_EACH_PTR(test_data, data) {
+		size_t nomatch_len = strlen(data->nomatch);
+		size_t match_len = strlen(data->match);
+
 		/* ensure that characters in "nomatch" do not match "pattern" */
-		for (size_t j = 0; j < strlen(data->nomatch); j++) {
+		for (size_t j = 0; j < nomatch_len; j++) {
 			char c = data->nomatch[j];
 			char input[] = {c, '\0'};
 
@@ -153,7 +156,7 @@ ZTEST(posix_c_lib_ext, test_fnmatch)
 		}
 
 		/* ensure that characters in "match" do match "pattern" */
-		for (size_t j = 0; j < strlen(data->match); j++) {
+		for (size_t j = 0; j < match_len; j++) {
 			char c = data->match[j];
 			char input[] = {c, '\0'};
 

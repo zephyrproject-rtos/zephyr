@@ -39,7 +39,7 @@ static int test_poll_in(void)
 
 static int test_poll_out(void)
 {
-	int i;
+	size_t len = strlen(poll_data);
 	const struct device *const uart_dev = DEVICE_DT_GET(DT_CHOSEN(zephyr_console));
 
 	if (!device_is_ready(uart_dev)) {
@@ -48,7 +48,7 @@ static int test_poll_out(void)
 	}
 
 	/* Verify uart_poll_out() */
-	for (i = 0; i < strlen(poll_data); i++) {
+	for (size_t i = 0; i < len; i++) {
 		uart_poll_out(uart_dev, poll_data[i]);
 	}
 

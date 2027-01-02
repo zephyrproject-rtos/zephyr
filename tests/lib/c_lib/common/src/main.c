@@ -1010,9 +1010,10 @@ ZTEST(libc_common, test_tolower_toupper)
 	static const char tolw[] = "az09za{#!";
 	char up[11];
 	char lw[11];
-	int i = 0;
+	size_t len = strlen(test);
+	size_t i = 0;
 
-	for (; i < strlen(test); i++) {
+	for (; i < len; i++) {
 		up[i] = toupper(test[i]);
 		lw[i] = tolower(test[i]);
 	}

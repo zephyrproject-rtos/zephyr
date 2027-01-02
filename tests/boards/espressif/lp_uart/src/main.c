@@ -82,8 +82,10 @@ static bool buf_contains_msg(const uint8_t *buf, int n)
  */
 static void send_msg_twice(void)
 {
+	const int len = strlen(TEST_MSG);
+
 	for (int rep = 0; rep < 2; rep++) {
-		for (int i = 0; i < (int)strlen(TEST_MSG); i++) {
+		for (int i = 0; i < len; i++) {
 			uart_poll_out(lp_uart, TEST_MSG[i]);
 		}
 	}
