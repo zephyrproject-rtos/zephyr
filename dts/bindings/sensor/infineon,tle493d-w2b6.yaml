@@ -1,0 +1,33 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Infineon TLE493D-W2B6 magnetic sensor.
+
+compatible: "infineon,tle493d-w2b6"
+
+include: [sensor-device.yaml, i2c-device.yaml]
+properties:
+  reg:
+    enum: [0x22, 0x35, 0x44, 0x78]
+
+  sensitivity-mult:
+    type: int
+    enum: [1, 2]
+    default: 1
+    description: |
+      Magnetic sensitivity multiplier, set with the X2 bit of the CONFIG
+      register.
+      1: 1.3 G/LSB (typical), linear range of at least +-160 mT.
+      2: 0.65 G/LSB (typical, double sensitivity), linear range of at least
+         +-100 mT.
+
+examples:
+  - |
+    &i2c1 {
+        tle493d_w2b6: tle493d-w2b6@35 {
+            compatible = "infineon,tle493d-w2b6";
+            reg = <0x35>;
+            sensitivity-mult = <2>;
+        };
+    };
