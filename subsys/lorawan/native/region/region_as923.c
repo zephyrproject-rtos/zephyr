@@ -60,16 +60,16 @@ LOG_MODULE_REGISTER(lorawan_native_as923, CONFIG_LORAWAN_LOG_LEVEL);
  *
  * DR7 is 50 kbps FSK and DR12/DR13 are SF6/SF5, none of which this region
  * describes yet; validate_dr() rejects them. The maximum payloads are the
- * repeater-compatible N values for DwellTime = 0 (Table 72).
+ * N values for DwellTime = 0 (Tables 72 and 73).
  */
 static const struct lwan_dr_params as923_dr_table[] = {
 	[0] = {.sf = SF_12, .bw = BW_125_KHZ, .max_payload = 51},
 	[1] = {.sf = SF_11, .bw = BW_125_KHZ, .max_payload = 51},
 	[2] = {.sf = SF_10, .bw = BW_125_KHZ, .max_payload = 115},
 	[3] = {.sf = SF_9, .bw = BW_125_KHZ, .max_payload = 115},
-	[4] = {.sf = SF_8, .bw = BW_125_KHZ, .max_payload = 222},
-	[5] = {.sf = SF_7, .bw = BW_125_KHZ, .max_payload = 222},
-	[6] = {.sf = SF_7, .bw = BW_250_KHZ, .max_payload = 222},
+	[4] = {.sf = SF_8, .bw = BW_125_KHZ, .max_payload = LWAN_MAX_REGION_PAYLOAD},
+	[5] = {.sf = SF_7, .bw = BW_125_KHZ, .max_payload = LWAN_MAX_REGION_PAYLOAD},
+	[6] = {.sf = SF_7, .bw = BW_250_KHZ, .max_payload = LWAN_MAX_REGION_PAYLOAD},
 };
 
 #define AS923_DR_COUNT ARRAY_SIZE(as923_dr_table)
@@ -87,8 +87,8 @@ static const struct lwan_dr_params as923_ul_dwell_dr_table[] = {
 	[0] = {.sf = SF_10, .bw = BW_125_KHZ, .max_payload = 11},
 	[1] = {.sf = SF_9, .bw = BW_125_KHZ, .max_payload = 53},
 	[2] = {.sf = SF_8, .bw = BW_125_KHZ, .max_payload = 125},
-	[3] = {.sf = SF_7, .bw = BW_125_KHZ, .max_payload = 222},
-	[4] = {.sf = SF_7, .bw = BW_250_KHZ, .max_payload = 222},
+	[3] = {.sf = SF_7, .bw = BW_125_KHZ, .max_payload = LWAN_MAX_REGION_PAYLOAD},
+	[4] = {.sf = SF_7, .bw = BW_250_KHZ, .max_payload = LWAN_MAX_REGION_PAYLOAD},
 };
 
 #define AS923_UL_DWELL_DR_MAX                                                                      \

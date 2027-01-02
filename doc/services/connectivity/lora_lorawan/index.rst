@@ -114,6 +114,8 @@ under :zephyr_file:`subsys/lorawan/native/Kconfig`:
 
 * :kconfig:option:`CONFIG_LORAWAN_NATIVE_DUTY_CYCLE`
 
+* :kconfig:option:`CONFIG_LORAWAN_NATIVE_REPEATER_COMPATIBLE`
+
 API Reference
 *************
 

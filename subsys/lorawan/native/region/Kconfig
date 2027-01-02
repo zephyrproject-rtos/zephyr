@@ -5,6 +5,16 @@
 
 if LORA_MODULE_BACKEND_NATIVE
 
+config LORAWAN_NATIVE_REPEATER_COMPATIBLE
+	bool "Use repeater-compatible payload limits"
+	default y
+	help
+	  Use the repeater-compatible maximum payload sizes defined in the
+	  LoRaWAN Regional Parameters. Disable this option only for devices
+	  that will never operate with a repeater. This allows up to 242 bytes
+	  of application payload at datarates that otherwise allow 222 bytes,
+	  before accounting for MAC commands in FOpts.
+
 config LORAWAN_NATIVE_DUTY_CYCLE
 	bool "Enforce regional duty cycle limits"
 	help

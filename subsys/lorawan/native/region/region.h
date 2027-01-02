@@ -12,6 +12,7 @@
 
 #include <zephyr/drivers/lora.h>
 #include <zephyr/lorawan/lorawan.h>
+#include <zephyr/sys/util.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -31,6 +32,9 @@ extern "C" {
 #define LWAN_CFLIST_FREQ_STEP_HZ 100
 
 #define LWAN_CFLIST_TYPE_CH_MASK 1
+
+/* Application payload ceiling at datarates that allow the largest frames. */
+#define LWAN_MAX_REGION_PAYLOAD (IS_ENABLED(CONFIG_LORAWAN_NATIVE_REPEATER_COMPATIBLE) ? 222 : 242)
 
 struct lwan_channel {
 	/* Frequency in Hz */

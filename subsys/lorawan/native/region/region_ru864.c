@@ -51,17 +51,16 @@ LOG_MODULE_REGISTER(lorawan_native_ru864, CONFIG_LORAWAN_LOG_LEVEL);
  * DR0 to DR5 are the certification minimum 3.13.3 requires; DR6 is the one
  * further datarate the backend can describe. DR7 is 50 kbps FSK and DR12 and
  * DR13 are SF6 and SF5, none of which this region carries; validate_dr()
- * rejects them. The maximum payloads are the repeater-compatible N values of
- * Table 107.
+ * rejects them. The maximum payloads are the N values of Tables 107 and 108.
  */
 static const struct lwan_dr_params ru864_dr_table[] = {
 	[0] = {.sf = SF_12, .bw = BW_125_KHZ, .max_payload = 51},
 	[1] = {.sf = SF_11, .bw = BW_125_KHZ, .max_payload = 51},
 	[2] = {.sf = SF_10, .bw = BW_125_KHZ, .max_payload = 51},
 	[3] = {.sf = SF_9, .bw = BW_125_KHZ, .max_payload = 115},
-	[4] = {.sf = SF_8, .bw = BW_125_KHZ, .max_payload = 222},
-	[5] = {.sf = SF_7, .bw = BW_125_KHZ, .max_payload = 222},
-	[6] = {.sf = SF_7, .bw = BW_250_KHZ, .max_payload = 222},
+	[4] = {.sf = SF_8, .bw = BW_125_KHZ, .max_payload = LWAN_MAX_REGION_PAYLOAD},
+	[5] = {.sf = SF_7, .bw = BW_125_KHZ, .max_payload = LWAN_MAX_REGION_PAYLOAD},
+	[6] = {.sf = SF_7, .bw = BW_250_KHZ, .max_payload = LWAN_MAX_REGION_PAYLOAD},
 };
 
 #define RU864_DR_COUNT ARRAY_SIZE(ru864_dr_table)

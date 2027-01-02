@@ -53,14 +53,14 @@ LOG_MODULE_REGISTER(lorawan_native_us915, CONFIG_LORAWAN_LOG_LEVEL);
  * pull in downlink DR14 and DR0, so the four stay out together and
  * validate_dr() rejects them.
  *
- * Maximum payloads are the repeater-compatible N values of Table 24.
+ * Maximum payloads are the N values of Tables 24 and 25.
  */
 static const struct lwan_dr_params us915_ul_dr_table[] = {
 	[0] = {.sf = SF_10, .bw = BW_125_KHZ, .max_payload = 11},
 	[1] = {.sf = SF_9, .bw = BW_125_KHZ, .max_payload = 53},
 	[2] = {.sf = SF_8, .bw = BW_125_KHZ, .max_payload = 125},
-	[3] = {.sf = SF_7, .bw = BW_125_KHZ, .max_payload = 222},
-	[4] = {.sf = SF_8, .bw = BW_500_KHZ, .max_payload = 222},
+	[3] = {.sf = SF_7, .bw = BW_125_KHZ, .max_payload = LWAN_MAX_REGION_PAYLOAD},
+	[4] = {.sf = SF_8, .bw = BW_500_KHZ, .max_payload = LWAN_MAX_REGION_PAYLOAD},
 };
 
 #define US915_UL_DR_COUNT ARRAY_SIZE(us915_ul_dr_table)
@@ -77,10 +77,10 @@ static const struct lwan_dr_params us915_ul_dr_table[] = {
 static const struct lwan_dr_params us915_dl_dr_table[] = {
 	[0] = {.sf = SF_12, .bw = BW_500_KHZ, .max_payload = 53},
 	[1] = {.sf = SF_11, .bw = BW_500_KHZ, .max_payload = 129},
-	[2] = {.sf = SF_10, .bw = BW_500_KHZ, .max_payload = 222},
-	[3] = {.sf = SF_9, .bw = BW_500_KHZ, .max_payload = 222},
-	[4] = {.sf = SF_8, .bw = BW_500_KHZ, .max_payload = 222},
-	[5] = {.sf = SF_7, .bw = BW_500_KHZ, .max_payload = 222},
+	[2] = {.sf = SF_10, .bw = BW_500_KHZ, .max_payload = LWAN_MAX_REGION_PAYLOAD},
+	[3] = {.sf = SF_9, .bw = BW_500_KHZ, .max_payload = LWAN_MAX_REGION_PAYLOAD},
+	[4] = {.sf = SF_8, .bw = BW_500_KHZ, .max_payload = LWAN_MAX_REGION_PAYLOAD},
+	[5] = {.sf = SF_7, .bw = BW_500_KHZ, .max_payload = LWAN_MAX_REGION_PAYLOAD},
 };
 
 #define US915_DL_DR_COUNT ARRAY_SIZE(us915_dl_dr_table)
