@@ -13,3 +13,9 @@ common:
 
 tests:
   debug.symtab: {}
+  debug.symtab.userspace:
+    filter: CONFIG_ARCH_HAS_USERSPACE
+    tags:
+      - userspace
+    extra_configs:
+      - CONFIG_TEST_USERSPACE=y
