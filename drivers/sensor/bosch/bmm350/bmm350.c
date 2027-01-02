@@ -757,7 +757,7 @@ static int bmm350_self_test_axis(const struct device *dev, uint8_t st_cmd, uint8
 
 int bmm350_self_test(const struct device *dev, struct bmm350_self_test_result *result)
 {
-	uint8_t last_pwr_mode;
+	uint8_t last_pwr_mode[3];
 	int ret;
 
 	if (result == NULL) {
@@ -765,7 +765,7 @@ int bmm350_self_test(const struct device *dev, struct bmm350_self_test_result *r
 	}
 
 	/* Remember the power mode so it can be restored after the test. */
-	ret = bmm350_reg_read(dev, BMM350_REG_PMU_CMD, &last_pwr_mode, 1);
+	ret = bmm350_reg_read(dev, BMM350_REG_PMU_CMD, last_pwr_mode, sizeof(last_pwr_mode));
 	if (ret != 0) {
 		return ret;
 	}
@@ -789,7 +789,7 @@ int bmm350_self_test(const struct device *dev, struct bmm350_self_test_result *r
 	k_usleep(BMM350_ST_USER_DELAY);
 
 	/* Restore normal mode if the device was in normal mode before the test. */
-	if (last_pwr_mode == BMM350_PMU_CMD_NM) {
+	if (last_pwr_mode[2] == BMM350_PMU_CMD_NM) {
 		int restore_ret = bmm350_set_powermode(dev, BMM350_NORMAL_MODE);
 
 		if (ret == 0) {
