@@ -1,0 +1,95 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Texas Instruments TRF7970A 13.56 MHz RFID/NFC transceiver connected over
+  SPI with slave select. Use SPI mode 1 and an active-low chip select.
+
+  The enable and clock properties follow the Linux binding. irq-gpios
+  describes the interrupt connection through Zephyr's GPIO API, including
+  GPIO nexus connectors, instead of requiring an interrupt controller.
+
+  Optional DATA_CLK and I/O_2, I/O_3, I/O_5, I/O_6, and I/O_7 connections
+  identify host GPIO-capable pads connected to the SPI and direct-mode
+  signals. These properties describe wiring; they do not select a
+  transceiver mode or configure the host pin mux. For hardware SPI, the
+  DATA_CLK, I/O_6, and I/O_7 references must match the controller's SCK,
+  MISO, and MOSI pin configuration respectively.
+
+compatible: "ti,trf7970a"
+
+include: spi-device.yaml
+
+properties:
+  irq-gpios:
+    type: phandle-array
+    required: true
+    description: |
+      Connection to the active-high IRQ output. The interrupt remains
+      asserted until the interrupt status is read.
+
+  ti,data-clk-gpios:
+    type: phandle-array
+    description: |
+      Host GPIO connected to DATA_CLK (pin 26 of the RHB package), the
+      SPI clock input. Use non-inverted GPIO polarity. Hardware SPI uses
+      the controller's pin configuration; this reference identifies the
+      corresponding signal pad without configuring it as a GPIO output.
+
+  ti,enable-gpios:
+    type: phandle-array
+    required: true
+    description: |
+      GPIO connected to the active-high EN input, optionally followed by a
+      GPIO connected to EN2. Omit the second entry when EN2 is tied low.
+
+  ti,io2-gpios:
+    type: phandle-array
+    description: |
+      Host GPIO connected to I/O_2 (pin 19 of the RHB package). This input
+      is the active-high transmit enable in SDM. It must be high when EN
+      rises to select the SPI host interface. External interface-selection
+      straps and pull-up resistors must be respected. Set I/O_2 and I/O_3
+      low before enabling SDM.
+
+  ti,io3-gpios:
+    type: phandle-array
+    description: |
+      Host GPIO connected to I/O_3 (pin 20 of the RHB package), the SDM
+      transmit-data input. Use non-inverted GPIO polarity. Software must
+      supply data with the timing required by the I/O_5 bit clock.
+
+  ti,io5-gpios:
+    type: phandle-array
+    description: |
+      Host GPIO connected to I/O_5 (pin 22 of the RHB package), the bit-clock
+      output used by SDM transmission and DM1 reception. Use non-inverted
+      GPIO polarity. The required edge detection and timing are configured
+      by software; this is separate from DATA_CLK and SYS_CLK.
+
+  ti,io6-gpios:
+    type: phandle-array
+    description: |
+      Host GPIO connected to I/O_6 (pin 23 of the RHB package), the SPI
+      MISO output, shared with DM1 receive data and the DM0 digitized
+      demodulated signal. Use non-inverted GPIO polarity. Software must
+      coordinate GPIO access with the SPI controller and pin mux when
+      changing modes.
+
+  ti,io7-gpios:
+    type: phandle-array
+    description: |
+      Host GPIO connected to I/O_7 (pin 24 of the RHB package), the SPI
+      MOSI input. Use non-inverted GPIO polarity. Hardware SPI uses the
+      controller's pin configuration; this reference identifies the
+      corresponding signal pad without configuring it as a GPIO output.
+
+  clock-frequency:
+    type: int
+    required: true
+    enum: [13560000, 27120000]
+    description: Frequency in Hz of the crystal or external oscillator.
+
+  vdd-io-supply:
+    type: phandle
+    description: Regulator supplying the VDD_I/O digital interface supply.
