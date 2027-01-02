@@ -1,0 +1,9 @@
+# Copyright (c) 2026 sensry.io
+# SPDX-License-Identifier: Apache-2.0
+
+board:
+  name: kallisto_sy021
+  full_name: Kallisto SY021
+  vendor: sensry
+  socs:
+    - name: nrf52840
