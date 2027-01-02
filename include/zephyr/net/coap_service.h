@@ -120,6 +120,22 @@ struct coap_service {
 #define __z_coap_service_oscore_data(...)
 #endif
 
+#if defined(CONFIG_COAP_EDHOC)
+struct coap_core_metadata;
+
+extern const char *const z_coap_edhoc_resource_path[];
+extern struct coap_core_metadata z_coap_edhoc_resource_metadata;
+
+#define __z_coap_edhoc_resource_define(_name)                                                      \
+	STRUCT_SECTION_ITERABLE_ALTERNATE(_CONCAT(coap_resource_, _name), coap_resource,           \
+					  _CONCAT(z_coap_edhoc_resource_, _name)) = {              \
+		.path = z_coap_edhoc_resource_path,                                                \
+		.metadata = &z_coap_edhoc_resource_metadata,                                       \
+	};
+#else
+#define __z_coap_edhoc_resource_define(_name)
+#endif
+
 /* clang-format off */
 #define __z_coap_service_define(_name, _host, _port, _flags, _res_begin, _res_end, _sec_tag_list,  \
 				_sec_tag_list_size, _oscore_required, _oscore_cache)               \
@@ -248,6 +264,10 @@ struct coap_service {
  * @note Requires @kconfig{CONFIG_COAP_OSCORE}. When that option is disabled the
  * service degrades to a plain @ref COAP_SERVICE_DEFINE.
  *
+ * @note With @kconfig{CONFIG_COAP_EDHOC}, the service includes a built-in
+ * /.well-known/edhoc resource. Applications must not define another resource
+ * with this path on the service.
+ *
  * @param _name Name of the service.
  * @param _host IP address or hostname associated with the service.
  * @param[inout] _port Pointer to port associated with the service.
@@ -258,7 +278,9 @@ struct coap_service {
 #define COAP_SERVICE_DEFINE_OSCORE(_name, _host, _port, _flags, _oscore_required)                 \
 	extern struct coap_resource _CONCAT(_CONCAT(_coap_resource_, _name), _list_start)[];       \
 	extern struct coap_resource _CONCAT(_CONCAT(_coap_resource_, _name), _list_end)[];         \
-	__z_coap_oscore_cache_define(_name) __z_coap_service_define(                               \
+	__z_coap_oscore_cache_define(_name)                                                        \
+	__z_coap_edhoc_resource_define(_name)                                                      \
+	__z_coap_service_define(                                                                   \
 		_name, _host, _port, _flags,                                                       \
 		&_CONCAT(_CONCAT(_coap_resource_, _name), _list_start)[0],                         \
 		&_CONCAT(_CONCAT(_coap_resource_, _name), _list_end)[0], NULL, 0,                  \
@@ -286,6 +308,7 @@ struct coap_service {
 	extern struct coap_resource _CONCAT(_CONCAT(_coap_resource_, _name), _list_start)[];       \
 	extern struct coap_resource _CONCAT(_CONCAT(_coap_resource_, _name), _list_end)[];         \
 	__z_coap_oscore_cache_define(_name)                                                        \
+	__z_coap_edhoc_resource_define(_name)                                                      \
 		__z_coap_service_define(_name, _host, _port, _flags,                               \
 					&_CONCAT(_CONCAT(_coap_resource_, _name), _list_start)[0], \
 					&_CONCAT(_CONCAT(_coap_resource_, _name), _list_end)[0],   \

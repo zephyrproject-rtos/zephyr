@@ -1,0 +1,31 @@
+tests:
+  net.coap.edhoc:
+    min_ram: 64
+    min_flash: 192
+    tags:
+      - net
+      - coap
+    depends_on: netif
+    filter: CONFIG_COAP_EDHOC
+  net.coap.edhoc_blockwise:
+    min_ram: 64
+    min_flash: 192
+    tags:
+      - net
+      - coap
+    depends_on: netif
+    filter: CONFIG_COAP_EDHOC
+    extra_configs:
+      - CONFIG_COAP_WELL_KNOWN_BLOCK_WISE=y
+  net.coap.edhoc_dtls:
+    min_ram: 64
+    min_flash: 192
+    tags:
+      - net
+      - coap
+    depends_on: netif
+    filter: CONFIG_COAP_EDHOC
+    extra_configs:
+      - CONFIG_NET_SOCKETS_SOCKOPT_TLS=y
+      - CONFIG_NET_SOCKETS_ENABLE_DTLS=y
+      - CONFIG_MBEDTLS_CIPHERSUITE_TLS_PSK_WITH_AES_256_CBC_SHA384=y

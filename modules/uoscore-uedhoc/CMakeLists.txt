@@ -80,6 +80,18 @@ if(CONFIG_UOSCORE OR CONFIG_UEDHOC)
 
     zephyr_library_compile_definitions(MBEDTLS)
 
+    if(CONFIG_COAP_EDHOC)
+      math(EXPR edhoc_cred_size "${CONFIG_COAP_EDHOC_MAX_CERT_SIZE} + 3")
+      # Preserve the backend's default capacity for other EDHOC users.
+      if(edhoc_cred_size LESS 400)
+        set(edhoc_cred_size 400)
+      endif()
+      zephyr_library_compile_definitions(
+        CRED_I_SIZE=${edhoc_cred_size}
+        CRED_R_SIZE=${edhoc_cred_size}
+      )
+    endif()
+
     if(CONFIG_UEDHOC_DEBUG)
       zephyr_library_compile_definitions(DEBUG_PRINT)
     endif()

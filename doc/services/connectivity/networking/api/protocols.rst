@@ -11,6 +11,7 @@ Protocols
    coap_client
    coap_server
    coap_oscore
+   coap_edhoc
    eap_peer
    ftp_client
    http_client

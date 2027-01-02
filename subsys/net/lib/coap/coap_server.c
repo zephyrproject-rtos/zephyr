@@ -21,6 +21,9 @@ LOG_MODULE_DECLARE(net_coap, CONFIG_COAP_LOG_LEVEL);
 #include <zephyr/zvfs/eventfd.h>
 
 #include "coap_internal.h"
+#if defined(CONFIG_COAP_EDHOC)
+#include "coap_edhoc_transport.h"
+#endif
 
 #if defined(CONFIG_COAP_OSCORE)
 #include <psa/crypto.h>
@@ -617,6 +620,16 @@ static int coap_server_process(int sock_fd)
 
 		goto unlock;
 	}
+
+#if defined(CONFIG_COAP_EDHOC)
+	if (coap_header_get_code(&request) == COAP_METHOD_POST &&
+	    coap_uri_path_match(COAP_WELL_KNOWN_EDHOC_PATH, options, opt_num) &&
+	    coap_edhoc_transport_is_served(service)) {
+		ret = coap_edhoc_transport_handle_request(service, &request, net_sad(&client_addr),
+							  client_addr_len);
+		goto unlock;
+	}
+#endif /* CONFIG_COAP_EDHOC */
 
 #if defined(CONFIG_COAP_OSCORE)
 	/* RFC 8613 Section 2: Validate OSCORE message format */
@@ -1532,6 +1545,19 @@ int coap_service_send(const struct coap_service *service, const struct coap_pack
 	};
 	return coap_service_send_internal(service, cpkt, addr, addr_len, params, &oscore_params);
 }
+
+#if defined(CONFIG_COAP_EDHOC)
+int coap_edhoc_transport_send(const struct coap_service *service, const struct coap_packet *cpkt,
+			      const struct net_sockaddr *addr, net_socklen_t addr_len)
+{
+	struct coap_oscore_protect_params oscore_params = {
+		.mode = OSCORE_PROTECT_SKIP,
+		.ctx = NULL,
+	};
+
+	return coap_service_send_internal(service, cpkt, addr, addr_len, NULL, &oscore_params);
+}
+#endif /* CONFIG_COAP_EDHOC */
 
 int coap_resource_send(const struct coap_resource *resource, const struct coap_packet *cpkt,
 		       const struct net_sockaddr *addr, net_socklen_t addr_len,

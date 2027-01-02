@@ -2869,6 +2869,353 @@ ZTEST(coap_oscore, test_oscore_context_pool_exhaustion)
 	zassert_ok(coap_oscore_context_remove(ctx_c), "Should remove third context");
 }
 
+/* RFC 8613 Section 7.2.1: a context whose Sender Sequence Number is exhausted
+ * must not process any more messages. Requests get a plaintext 4.01.
+ */
+ZTEST(coap_oscore, test_oscore_ssn_exhausted)
+{
+	uint8_t reqbuf[COAP_BUF_SIZE];
+	uint8_t recvbuf[COAP_BUF_SIZE];
+	uint8_t token[] = {0x41, 0x42, 0x43, 0x44};
+	struct net_sockaddr_in6 dst = oscore_loopback_dst(oscore_secure_service_port);
+	struct context *client = &oscore_client_uctx;
+	struct coap_oscore_context *ctx = NULL;
+	struct coap_packet req;
+	struct coap_packet rsp;
+	struct nvm_key_t nvm_key = {
+		.sender_id = {.len = sizeof(oscore_server_id), .ptr = (uint8_t *)oscore_server_id},
+		.recipient_id = {.len = sizeof(oscore_client_id),
+				 .ptr = (uint8_t *)oscore_client_id},
+		.id_context = {.len = 0, .ptr = NULL},
+	};
+	/* A reused context restores its Sender Sequence Number from NVM, which
+	 * places the server at the limit.
+	 */
+	struct coap_oscore_init_params params = {
+		.master_secret = oscore_master_secret,
+		.master_secret_len = sizeof(oscore_master_secret),
+		.sender_id = oscore_server_id,
+		.sender_id_len = sizeof(oscore_server_id),
+		.recipient_id = oscore_client_id,
+		.recipient_id_len = sizeof(oscore_client_id),
+		.master_salt = oscore_master_salt,
+		.master_salt_len = sizeof(oscore_master_salt),
+		.aead_alg = COAP_OSCORE_AEAD_AES_CCM_16_64_128,
+		.hkdf = COAP_OSCORE_HKDF_SHA_256,
+		.fresh_master_secret_salt = false,
+	};
+	int sock;
+	int ret;
+
+#if defined(CONFIG_SETTINGS)
+	if (settings_subsys_init() != 0) {
+		ztest_test_skip();
+	}
+#endif
+
+	zassert_equal(nvm_write_ssn(&nvm_key, OSCORE_SSN_OVERFLOW_VALUE), ok,
+		      "Failed to seed SSN in NVM");
+
+	ret = oscore_make_client_ctx(oscore_client_id, sizeof(oscore_client_id), oscore_server_id,
+				     sizeof(oscore_server_id), true, client);
+	zassert_ok(ret, "Client context init failed (%d)", ret);
+	ret = coap_oscore_context_add(&params, &ctx);
+	zassert_ok(ret, "Context add should succeed (%d)", ret);
+
+	ret = coap_service_start(&oscore_secure_service);
+	zassert_ok(ret, "Failed to start service (%d)", ret);
+	sock = oscore_client_socket();
+	zassert_true(sock >= 0, "Failed to create socket (%d)", -errno);
+
+	ret = oscore_build_request(&req, reqbuf, sizeof(reqbuf), COAP_TYPE_CON, COAP_METHOD_GET,
+				   token, sizeof(token), 0x9301, "e2e", -1);
+	zassert_ok(ret, "Failed to build request (%d)", ret);
+	ret = oscore_send_protected(sock, client, &dst, &req);
+	zassert_ok(ret, "Failed to send request (%d)", ret);
+
+	ret = oscore_recv(sock, LONG_TIMEOUT, recvbuf, sizeof(recvbuf));
+	zassert_true(ret > 0, "Timed out waiting for response (%d)", ret);
+	ret = coap_packet_parse(&rsp, recvbuf, ret, NULL, 0);
+	zassert_ok(ret, "Failed to parse response (%d)", ret);
+	zassert_false(coap_oscore_msg_has_oscore(&rsp), "Error response must be plaintext");
+	zassert_equal(coap_header_get_code(&rsp), COAP_RESPONSE_CODE_UNAUTHORIZED,
+		      "Expected 4.01 Unauthorized, got %u", coap_header_get_code(&rsp));
+
+	zassert_ok(zsock_close(sock), "Failed to close socket");
+	zassert_ok(coap_service_stop(&oscore_secure_service), "Failed to stop service");
+	zassert_ok(coap_oscore_context_remove(ctx), "Should remove context");
+}
+
+static int oscore_make_expiring_server_ctx(const uint8_t *sender_id, size_t sender_id_len,
+					   const uint8_t *recipient_id, size_t recipient_id_len,
+					   uint32_t lifetime_ms)
+{
+	struct coap_oscore_init_params params = {
+		.master_secret = oscore_master_secret,
+		.master_secret_len = sizeof(oscore_master_secret),
+		.sender_id = sender_id,
+		.sender_id_len = sender_id_len,
+		.recipient_id = recipient_id,
+		.recipient_id_len = recipient_id_len,
+		.master_salt = oscore_master_salt,
+		.master_salt_len = sizeof(oscore_master_salt),
+		.aead_alg = COAP_OSCORE_AEAD_AES_CCM_16_64_128,
+		.hkdf = COAP_OSCORE_HKDF_SHA_256,
+		.fresh_master_secret_salt = true,
+	};
+
+	return coap_oscore_context_add_expiring(&params, lifetime_ms);
+}
+
+/* An expiring context stops matching its Recipient ID once its lifetime has
+ * passed, and its slot is reused by the next add when the pool is full.
+ */
+ZTEST(coap_oscore, test_oscore_context_expiring_reclaimed)
+{
+	static const uint8_t client_c_id[] = {0x05};
+	static const uint8_t server_c_id[] = {0x06};
+	struct coap_oscore_context *ctx_b = NULL;
+	struct coap_oscore_context *ctx_c = NULL;
+	int ret;
+
+	zassert_equal(CONFIG_COAP_OSCORE_MAX_CONTEXTS, 2,
+		      "This test assumes a pool of exactly two contexts");
+
+	ret = oscore_make_expiring_server_ctx(oscore_server_id, sizeof(oscore_server_id),
+					      oscore_client_id, sizeof(oscore_client_id), 0U);
+	zassert_equal(ret, -EINVAL, "A zero lifetime must be rejected (%d)", ret);
+
+	ret = oscore_make_expiring_server_ctx(oscore_server_id, sizeof(oscore_server_id),
+					      oscore_client_id, sizeof(oscore_client_id), 100U);
+	zassert_ok(ret, "Expiring context add should succeed (%d)", ret);
+	ret = oscore_make_server_ctx(oscore_server_b_id, sizeof(oscore_server_b_id),
+				     oscore_client_b_id, sizeof(oscore_client_b_id), &ctx_b);
+	zassert_ok(ret, "Second context add should succeed (%d)", ret);
+	zassert_true(coap_oscore_recipient_id_in_use(oscore_client_id, sizeof(oscore_client_id)));
+
+	ret = oscore_make_server_ctx(server_c_id, sizeof(server_c_id), client_c_id,
+				     sizeof(client_c_id), &ctx_c);
+	zassert_equal(ret, -ENOMEM, "Unexpired context must not be reclaimed (%d)", ret);
+
+	k_msleep(150);
+
+	zassert_false(coap_oscore_recipient_id_in_use(oscore_client_id, sizeof(oscore_client_id)),
+		      "Expired context must not match its Recipient ID");
+	zassert_true(coap_oscore_recipient_id_in_use(oscore_client_b_id,
+						     sizeof(oscore_client_b_id)),
+		     "Non-expiring context must keep matching");
+
+	ret = oscore_make_server_ctx(server_c_id, sizeof(server_c_id), client_c_id,
+				     sizeof(client_c_id), &ctx_c);
+	zassert_ok(ret, "Expired context slot should be reclaimed (%d)", ret);
+
+	zassert_ok(coap_oscore_context_remove(ctx_b), "Should remove second context");
+	zassert_ok(coap_oscore_context_remove(ctx_c), "Should remove third context");
+}
+
+/* An expired context still referenced by an exchange or observer keeps its slot
+ * until the reference is released.
+ */
+ZTEST(coap_oscore, test_oscore_context_expiring_held_reference)
+{
+	static const uint8_t client_c_id[] = {0x05};
+	static const uint8_t server_c_id[] = {0x06};
+	uint8_t reqbuf[COAP_BUF_SIZE];
+	uint8_t protected[COAP_BUF_SIZE];
+	uint8_t plain[COAP_BUF_SIZE];
+	uint8_t token[] = {0x11, 0x12, 0x13, 0x14};
+	uint32_t protected_len = sizeof(protected);
+	uint32_t plain_len = sizeof(plain);
+	struct context *client = &oscore_client_uctx;
+	struct coap_oscore_context *held = NULL;
+	struct coap_oscore_context *ctx_b = NULL;
+	struct coap_oscore_context *ctx_c = NULL;
+	struct coap_packet req;
+	struct coap_packet preq;
+	uint8_t error_code;
+	int ret;
+
+	ret = oscore_make_client_ctx(oscore_client_id, sizeof(oscore_client_id), oscore_server_id,
+				     sizeof(oscore_server_id), true, client);
+	zassert_ok(ret, "Client context init failed (%d)", ret);
+	ret = oscore_make_expiring_server_ctx(oscore_server_id, sizeof(oscore_server_id),
+					      oscore_client_id, sizeof(oscore_client_id), 100U);
+	zassert_ok(ret, "Expiring context add should succeed (%d)", ret);
+	ret = oscore_make_server_ctx(oscore_server_b_id, sizeof(oscore_server_b_id),
+				     oscore_client_b_id, sizeof(oscore_client_b_id), &ctx_b);
+	zassert_ok(ret, "Second context add should succeed (%d)", ret);
+
+	/* A verified request leaves the context referenced, as an exchange does. */
+	ret = oscore_build_request(&req, reqbuf, sizeof(reqbuf), COAP_TYPE_CON, COAP_METHOD_GET,
+				   token, sizeof(token), 0x9001, "e2e", -1);
+	zassert_ok(ret, "Failed to build request (%d)", ret);
+	zassert_equal(coap2oscore(req.data, req.offset, protected, &protected_len, client), ok,
+		      "Failed to protect request");
+	ret = coap_packet_parse(&preq, protected, protected_len, NULL, 0);
+	zassert_ok(ret, "Failed to parse protected request (%d)", ret);
+	ret = coap_oscore_verify(&preq, protected, protected_len, plain, &plain_len, &held,
+				 &error_code, NULL);
+	zassert_ok(ret, "Request verify failed (%d)", ret);
+	zassert_not_null(held, "Verified request must return its context");
+
+	k_msleep(150);
+
+	ret = oscore_make_server_ctx(server_c_id, sizeof(server_c_id), client_c_id,
+				     sizeof(client_c_id), &ctx_c);
+	zassert_equal(ret, -ENOMEM, "Referenced expired context must not be reclaimed (%d)", ret);
+
+	zassert_ok(coap_oscore_context_dec_refcount(held));
+	ret = oscore_make_server_ctx(server_c_id, sizeof(server_c_id), client_c_id,
+				     sizeof(client_c_id), &ctx_c);
+	zassert_ok(ret, "Released expired context should be reclaimed (%d)", ret);
+
+	zassert_ok(coap_oscore_context_remove(ctx_b), "Should remove second context");
+	zassert_ok(coap_oscore_context_remove(ctx_c), "Should remove third context");
+}
+
+/* A verified request restarts the idle lifetime of an expiring context. */
+ZTEST(coap_oscore, test_oscore_context_expiring_refreshed_by_request)
+{
+	uint8_t reqbuf[COAP_BUF_SIZE];
+	uint8_t rawbuf[COAP_BUF_SIZE];
+	uint8_t innerbuf[COAP_BUF_SIZE];
+	uint32_t inner_len = sizeof(innerbuf);
+	uint8_t token[] = {0x21, 0x22, 0x23, 0x24};
+	struct net_sockaddr_in6 dst = oscore_loopback_dst(oscore_secure_service_port);
+	struct context *client = &oscore_client_uctx;
+	struct coap_packet req;
+	struct coap_packet inner;
+	int sock;
+	int len;
+	int ret;
+
+	ret = oscore_make_client_ctx(oscore_client_id, sizeof(oscore_client_id), oscore_server_id,
+				     sizeof(oscore_server_id), true, client);
+	zassert_ok(ret, "Client context init failed (%d)", ret);
+	ret = oscore_make_expiring_server_ctx(oscore_server_id, sizeof(oscore_server_id),
+					      oscore_client_id, sizeof(oscore_client_id), 500U);
+	zassert_ok(ret, "Expiring context add should succeed (%d)", ret);
+
+	ret = coap_service_start(&oscore_secure_service);
+	zassert_ok(ret, "Failed to start service (%d)", ret);
+	sock = oscore_client_socket();
+	zassert_true(sock >= 0, "Failed to create socket (%d)", -errno);
+
+	k_msleep(300);
+
+	ret = oscore_build_request(&req, reqbuf, sizeof(reqbuf), COAP_TYPE_CON, COAP_METHOD_GET,
+				   token, sizeof(token), 0x9101, "e2e", -1);
+	zassert_ok(ret, "Failed to build request (%d)", ret);
+	ret = oscore_send_protected(sock, client, &dst, &req);
+	zassert_ok(ret, "Failed to send request (%d)", ret);
+	len = oscore_recv(sock, LONG_TIMEOUT, rawbuf, sizeof(rawbuf));
+	zassert_true(len > 0, "Timed out waiting for response (%d)", len);
+	ret = oscore_verify_raw(rawbuf, len, client, innerbuf, &inner_len, &inner);
+	zassert_ok(ret, "Response verify/parse failed (%d)", ret);
+
+	/* Past the lifetime counted from the add, within the one from the request. */
+	k_msleep(300);
+	zassert_true(coap_oscore_recipient_id_in_use(oscore_client_id, sizeof(oscore_client_id)),
+		     "Verified request must restart the lifetime");
+
+	k_msleep(300);
+	zassert_false(coap_oscore_recipient_id_in_use(oscore_client_id, sizeof(oscore_client_id)),
+		      "Context must expire after its idle lifetime");
+
+	zassert_ok(zsock_close(sock), "Failed to close socket");
+	zassert_ok(coap_service_stop(&oscore_secure_service), "Failed to stop service");
+}
+
+/* An expiring context whose Sender Sequence Number is exhausted answers 4.01 and
+ * expires at once, so its slot is reused without waiting for the idle lifetime.
+ */
+ZTEST(coap_oscore, test_oscore_context_expiring_ssn_exhausted)
+{
+	static const uint8_t client_c_id[] = {0x05};
+	static const uint8_t server_c_id[] = {0x06};
+	uint8_t reqbuf[COAP_BUF_SIZE];
+	uint8_t recvbuf[COAP_BUF_SIZE];
+	uint8_t token[] = {0x31, 0x32, 0x33, 0x34};
+	struct net_sockaddr_in6 dst = oscore_loopback_dst(oscore_secure_service_port);
+	struct context *client = &oscore_client_uctx;
+	struct coap_oscore_context *ctx_b = NULL;
+	struct coap_oscore_context *ctx_c = NULL;
+	struct coap_packet req;
+	struct coap_packet rsp;
+	struct nvm_key_t nvm_key = {
+		.sender_id = {.len = sizeof(oscore_server_id), .ptr = (uint8_t *)oscore_server_id},
+		.recipient_id = {.len = sizeof(oscore_client_id),
+				 .ptr = (uint8_t *)oscore_client_id},
+		.id_context = {.len = 0, .ptr = NULL},
+	};
+	/* A reused context restores its Sender Sequence Number from NVM, which
+	 * places the server at the limit.
+	 */
+	struct coap_oscore_init_params params = {
+		.master_secret = oscore_master_secret,
+		.master_secret_len = sizeof(oscore_master_secret),
+		.sender_id = oscore_server_id,
+		.sender_id_len = sizeof(oscore_server_id),
+		.recipient_id = oscore_client_id,
+		.recipient_id_len = sizeof(oscore_client_id),
+		.master_salt = oscore_master_salt,
+		.master_salt_len = sizeof(oscore_master_salt),
+		.aead_alg = COAP_OSCORE_AEAD_AES_CCM_16_64_128,
+		.hkdf = COAP_OSCORE_HKDF_SHA_256,
+		.fresh_master_secret_salt = false,
+	};
+	int sock;
+	int ret;
+
+#if defined(CONFIG_SETTINGS)
+	if (settings_subsys_init() != 0) {
+		ztest_test_skip();
+	}
+#endif
+
+	zassert_equal(nvm_write_ssn(&nvm_key, OSCORE_SSN_OVERFLOW_VALUE), ok,
+		      "Failed to seed SSN in NVM");
+
+	ret = oscore_make_client_ctx(oscore_client_id, sizeof(oscore_client_id), oscore_server_id,
+				     sizeof(oscore_server_id), true, client);
+	zassert_ok(ret, "Client context init failed (%d)", ret);
+	ret = coap_oscore_context_add_expiring(&params, 60000U);
+	zassert_ok(ret, "Expiring context add should succeed (%d)", ret);
+	ret = oscore_make_server_ctx(oscore_server_b_id, sizeof(oscore_server_b_id),
+				     oscore_client_b_id, sizeof(oscore_client_b_id), &ctx_b);
+	zassert_ok(ret, "Second context add should succeed (%d)", ret);
+
+	ret = coap_service_start(&oscore_secure_service);
+	zassert_ok(ret, "Failed to start service (%d)", ret);
+	sock = oscore_client_socket();
+	zassert_true(sock >= 0, "Failed to create socket (%d)", -errno);
+
+	ret = oscore_build_request(&req, reqbuf, sizeof(reqbuf), COAP_TYPE_CON, COAP_METHOD_GET,
+				   token, sizeof(token), 0x9201, "e2e", -1);
+	zassert_ok(ret, "Failed to build request (%d)", ret);
+	ret = oscore_send_protected(sock, client, &dst, &req);
+	zassert_ok(ret, "Failed to send request (%d)", ret);
+
+	ret = oscore_recv(sock, LONG_TIMEOUT, recvbuf, sizeof(recvbuf));
+	zassert_true(ret > 0, "Timed out waiting for response (%d)", ret);
+	ret = coap_packet_parse(&rsp, recvbuf, ret, NULL, 0);
+	zassert_ok(ret, "Failed to parse response (%d)", ret);
+	zassert_false(coap_oscore_msg_has_oscore(&rsp), "Error response must be plaintext");
+	zassert_equal(coap_header_get_code(&rsp), COAP_RESPONSE_CODE_UNAUTHORIZED,
+		      "Expected 4.01 Unauthorized, got %u", coap_header_get_code(&rsp));
+
+	zassert_false(coap_oscore_recipient_id_in_use(oscore_client_id, sizeof(oscore_client_id)),
+		      "Exhausted context must expire at once");
+	ret = oscore_make_server_ctx(server_c_id, sizeof(server_c_id), client_c_id,
+				     sizeof(client_c_id), &ctx_c);
+	zassert_ok(ret, "Exhausted context slot should be reclaimed (%d)", ret);
+
+	zassert_ok(zsock_close(sock), "Failed to close socket");
+	zassert_ok(coap_service_stop(&oscore_secure_service), "Failed to stop service");
+	zassert_ok(coap_oscore_context_remove(ctx_b), "Should remove second context");
+	zassert_ok(coap_oscore_context_remove(ctx_c), "Should remove third context");
+}
+
 /* The critical options of the inner message are checked once the request is
  * decrypted. A Confirmable request with an Accept option of an invalid length
  * gets a protected 4.02 (Bad Option), a Non-confirmable one is rejected.
