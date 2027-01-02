@@ -99,8 +99,8 @@
 };
 
 &cpusw {
-	clocks = <&clk_hsi>;
-	clock-frequency = <DT_FREQ_M(64)>;
+	clocks = <&clk_hse>;
+	clock-frequency = <DT_FREQ_M(24)>;
 	status = "okay";
 };
 
