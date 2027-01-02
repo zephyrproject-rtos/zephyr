@@ -454,6 +454,9 @@ static struct gatt_sc {
 	struct k_work_delayable work;
 
 	ATOMIC_DEFINE(flags, SC_NUM_FLAGS);
+#if defined(CONFIG_BT_GATT_CACHING)
+	atomic_val_t db_generation;
+#endif
 } gatt_sc;
 #endif /* defined(CONFIG_BT_GATT_SERVICE_CHANGED) */
 
@@ -1723,14 +1726,9 @@ static inline void sc_work_submit(k_timeout_t timeout)
 }
 
 #if defined(CONFIG_BT_GATT_SERVICE_CHANGED)
-static void sc_indicate_rsp(struct bt_conn *conn,
-			    struct bt_gatt_indicate_params *params, uint8_t err)
+static void sc_indicate_destroy(struct bt_gatt_indicate_params *params)
 {
-#if defined(CONFIG_BT_GATT_CACHING)
-	struct gatt_cf_cfg *cfg;
-#endif
-
-	LOG_DBG("err 0x%02x", err);
+	ARG_UNUSED(params);
 
 	atomic_clear_bit(gatt_sc.flags, SC_INDICATE_PENDING);
 
@@ -1739,6 +1737,16 @@ static void sc_indicate_rsp(struct bt_conn *conn,
 		/* Reschedule without any delay since it is waiting already */
 		sc_work_submit(K_NO_WAIT);
 	}
+}
+
+static void sc_indicate_rsp(struct bt_conn *conn,
+			    struct bt_gatt_indicate_params *params, uint8_t err)
+{
+#if defined(CONFIG_BT_GATT_CACHING)
+	struct gatt_cf_cfg *cfg;
+#endif
+
+	LOG_DBG("err 0x%02x", err);
 
 #if defined(CONFIG_BT_GATT_CACHING)
 	/* BLUETOOTH CORE SPECIFICATION Version 5.3 | Vol 3, Part G page 1476:
@@ -1751,7 +1759,11 @@ static void sc_indicate_rsp(struct bt_conn *conn,
 	if (bt_att_fixed_chan_only(conn)) {
 		cfg = find_cf_cfg(conn);
 		if (cfg && CF_ROBUST_CACHING(cfg)) {
-			set_change_aware(cfg, true);
+			k_sched_lock();
+			if (atomic_get(&db_hash.db_generation) == gatt_sc.db_generation) {
+				set_change_aware(cfg, true);
+			}
+			k_sched_unlock();
 		}
 	}
 #endif /* CONFIG_BT_GATT_CACHING */
@@ -1768,27 +1780,36 @@ static void sc_process(struct k_work *work)
 
 	LOG_DBG("start 0x%04x end 0x%04x", sc->start, sc->end);
 
+#if defined(CONFIG_BT_GATT_CACHING)
+	k_sched_lock();
+	sc->db_generation = atomic_get(&db_hash.db_generation);
+#endif
 	sc_range[0] = sys_cpu_to_le16(sc->start);
 	sc_range[1] = sys_cpu_to_le16(sc->end);
 
 	atomic_clear_bit(sc->flags, SC_RANGE_CHANGED);
 	sc->start = 0U;
 	sc->end = 0U;
+#if defined(CONFIG_BT_GATT_CACHING)
+	k_sched_unlock();
+#endif
 
 	sc->params.attr = &_1_gatt_svc.attrs[2];
 	sc->params.func = sc_indicate_rsp;
+	sc->params.destroy = sc_indicate_destroy;
 	sc->params.data = &sc_range[0];
 	sc->params.len = sizeof(sc_range);
 #if defined(CONFIG_BT_EATT)
 	sc->params.chan_opt = BT_ATT_CHAN_OPT_NONE;
 #endif /* CONFIG_BT_EATT */
 
+	atomic_set_bit(sc->flags, SC_INDICATE_PENDING);
+
 	if (bt_gatt_indicate(NULL, &sc->params)) {
 		/* No connections to indicate */
+		sc_indicate_destroy(&sc->params);
 		return;
 	}
-
-	atomic_set_bit(sc->flags, SC_INDICATE_PENDING);
 }
 #endif /* defined(CONFIG_BT_GATT_SERVICE_CHANGED) */
 
@@ -4132,6 +4153,10 @@ int bt_gatt_deferred_error_rsp(uint32_t id, int err)
 }
 #endif /* CONFIG_BT_GATT_DEFERRED_RSP */
 
+#if defined(CONFIG_BT_GATT_CACHING)
+static atomic_val_t sc_restore_db_generation[CONFIG_BT_MAX_CONN];
+#endif
+
 static void sc_restore_rsp(struct bt_conn *conn,
 			   struct bt_gatt_indicate_params *params, uint8_t err)
 {
@@ -4153,7 +4178,13 @@ static void sc_restore_rsp(struct bt_conn *conn,
 	if (bt_att_fixed_chan_only(conn)) {
 		cfg = find_cf_cfg(conn);
 		if (cfg && CF_ROBUST_CACHING(cfg)) {
-			set_change_aware(cfg, true);
+			atomic_val_t gen = sc_restore_db_generation[bt_conn_index(conn)];
+
+			k_sched_lock();
+			if (atomic_get(&db_hash.db_generation) == gen) {
+				set_change_aware(cfg, true);
+			}
+			k_sched_unlock();
 		}
 	}
 #endif /* CONFIG_BT_GATT_CACHING */
@@ -4189,6 +4220,10 @@ static void sc_restore(struct bt_conn *conn)
 		cfg->data.end);
 
 	index = bt_conn_index(conn);
+
+#if defined(CONFIG_BT_GATT_CACHING)
+	sc_restore_db_generation[index] = atomic_get(&db_hash.db_generation);
+#endif
 
 	sc_range[index][0] = sys_cpu_to_le16(cfg->data.start);
 	sc_range[index][1] = sys_cpu_to_le16(cfg->data.end);
