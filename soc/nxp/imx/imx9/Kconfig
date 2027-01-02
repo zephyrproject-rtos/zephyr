@@ -2,5 +2,22 @@
 # SPDX-License-Identifier: Apache-2.0
 
 if SOC_SERIES_IMX9
+
+config SOC_IMX9_MPU
+	bool
+	depends on CPU_CORTEX_M7 || CPU_CORTEX_M33
+	select CPU_HAS_CUSTOM_FIXED_SOC_MPU_REGIONS
+	select ARM_MPU
+	select ARM_MPU_CM7_UNMAPPED_REGION if CPU_CORTEX_M7
+	select MPU_DISABLE_BACKGROUND_MAP
+	help
+	  Use the shared i.MX9 Cortex-M MPU region tables. SoCs select this
+	  option and describe the peripheral and system windows with the
+	  mpu_peripheral and mpu_ppb devicetree nodes. Cortex-M7 also uses
+	  mpu_ddr for the shared DDR window. Each node supplies its address
+	  and size through reg. Application code and RAM are mapped using
+	  the devicetree-selected memory; additional shared memory is
+	  described with devicetree memory attributes.
+
 rsource "*/Kconfig"
 endif
