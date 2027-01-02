@@ -376,6 +376,7 @@ void smf_set_state(struct smf_ctx *const ctx, const struct smf_state *new_state)
 	/* call all exit actions up to (but not including) the topmost */
 	if (smf_execute_all_exit_actions(ctx, topmost)) {
 		/* No need to continue if terminate was set in the exit action */
+		internal->is_exit = false;
 		return;
 	}
 
@@ -386,6 +387,7 @@ void smf_set_state(struct smf_ctx *const ctx, const struct smf_state *new_state)
 
 		/* No need to continue if terminate was set in the exit action */
 		if (internal->terminate) {
+			internal->is_exit = false;
 			return;
 		}
 	}
@@ -432,11 +434,11 @@ void smf_set_state(struct smf_ctx *const ctx, const struct smf_state *new_state)
 		internal->is_exit = true;
 		INVOKE_ACTION_HOOK(ctx, ctx->current, SMF_ACTION_EXIT);
 		ctx->current->exit(ctx);
+		internal->is_exit = false;
 		/* No need to continue if terminate was set in the exit action */
 		if (internal->terminate) {
 			return;
 		}
-		internal->is_exit = false;
 	}
 	/* update the state variables */
 	ctx->previous = ctx->current;

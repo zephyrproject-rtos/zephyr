@@ -332,3 +332,20 @@ ZTEST(smf_tests, test_smf_flat_instrumented_exit_terminate)
 
 	zassert_equal(error_log_count, 0);
 }
+
+/*
+ * Flat test: transition after terminate in exit action
+ *
+ * Run 0..2 as in the exit-terminate test above, then call smf_set_state()
+ * again from outside any action.  is_exit was cleared when the exit action
+ * terminated, so no SMF_ERR_TRANSITION_IN_EXIT error is reported.
+ */
+ZTEST(smf_tests, test_smf_flat_instrumented_exit_terminate_retry)
+{
+	zassert_equal(run_fsm(STATE_A, EXIT), 2, "Run 2 should return the terminate value");
+
+	reset_logs();
+	smf_set_state(SMF_CTX(&test_obj), &test_states[STATE_A]);
+
+	zassert_equal(error_log_count, 0);
+}
