@@ -8,5 +8,6 @@ config SPI_SDHC
 	select SPI
 	select CRC
 	select SDHC_SUPPORTS_SPI_MODE
+	imply SPI_INTERRUPT_DRIVEN
 	help
 	  Enable the SPI SD host controller driver
