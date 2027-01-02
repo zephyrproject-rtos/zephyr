@@ -652,6 +652,35 @@ def test_binaryhandler_handle(
         call_mock.assert_any_call(['stty', 'sane'], stdin=mock.ANY)
 
 
+@pytest.mark.skipif(os.name != "posix", reason="Negative return codes denote signals on POSIX")
+@pytest.mark.parametrize(
+    "returncode, terminated, reason",
+    [
+        (-signal.SIGSEGV, False, f"Terminated by SIGSEGV ({int(signal.SIGSEGV)})"),
+        (-signal.SIGTERM, True, f"rc={-signal.SIGTERM}"),
+        (-999, False, "rc=-999"),
+        (1, False, "rc=1"),
+    ],
+)
+def test_binaryhandler_exit_reason(mocked_instance, returncode, terminated, reason):
+    handler = BinaryHandler(mocked_instance, "native", mock.Mock(enable_valgrind=False))
+    handler.terminated = terminated
+    harness = mock.Mock(status=TwisterStatus.NONE, fault=False, is_robot_test=False)
+
+    with (
+        mock.patch.object(handler, "_create_command", return_value=["zephyr.exe"]),
+        mock.patch.object(handler, "_output_handler"),
+        mock.patch.object(handler, "_final_handle_actions"),
+        mock.patch("subprocess.Popen") as popen,
+        mock.patch("sys.stdout.isatty", return_value=False),
+    ):
+        popen.return_value.__enter__.return_value.returncode = returncode
+        handler.handle(harness)
+
+    assert mocked_instance.status == TwisterStatus.FAIL
+    assert mocked_instance.reason == reason
+
+
 TESTDATA_8 = [
     ('renode', True, True, False, False),
     ('native', False, False, False, True),

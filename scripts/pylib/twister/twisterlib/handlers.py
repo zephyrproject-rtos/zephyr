@@ -446,6 +446,11 @@ class BinaryHandler(Handler):
             if proc.returncode != 0:
                 self.instance.status = TwisterStatus.ERROR
                 self.instance.reason = f"rc={proc.returncode}"
+                if os.name == "posix" and proc.returncode < 0 and not self.terminated:
+                    # Real-time signals may not have a name in signal.Signals.
+                    with contextlib.suppress(ValueError):
+                        sig = signal.Signals(-proc.returncode)
+                        self.instance.reason = f"Terminated by {sig.name} ({sig.value})"
             self.try_kill_process_by_pid()
 
         self.execution_time = time.time() - start_time
