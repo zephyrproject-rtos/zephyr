@@ -1,0 +1,85 @@
+# Copyright (c) 2026 Zhanfei Wang <hkdwzfy@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+
+title: GigaDevice GD32F30x RCU Clock Tree Configuration
+
+description: |
+  GigaDevice GD32F30x Reset and Clock Unit (RCU) system clock tree
+  configuration.
+
+  This binding complements the MFD "gd,gd32-rcu" binding
+  (mfd/gd,gd32-rcu.yaml) and models the GD32F30x system clock source
+  selection and the AHB/APB bus prescalers. The RCU node keeps its MFD
+  role (parent of the CCTL and RCTL child nodes) and additionally carries
+  the clock tree configuration.
+
+  The GD32F30x PLL configuration is described by the gd,gd32f30x-pll-clock
+  node referenced from "clocks".
+
+  Example:
+
+    rcu: reset-clock-controller@40021000 {
+        compatible = "gd,gd32f30x-rcu", "gd,gd32-rcu";
+        clocks = <&pll>;                /* Select PLL as CK_SYS */
+        clock-frequency = <DT_FREQ_M(120)>; /* HCLK = SYSCLK / AHB prescaler */
+        ahb-prescaler = <1>;
+        apb1-prescaler = <2>;
+        apb2-prescaler = <1>;
+    };
+
+compatible: "gd,gd32f30x-rcu"
+
+include: gd,gd32-rcu.yaml
+
+properties:
+  clocks:
+    description: |
+      System clock source. Reference the pll, hxtal or irc8m node.
+      IRC8M is used when absent.
+
+  clock-frequency:
+    type: int
+    required: true
+    description: |
+      HCLK frequency (Hz) = SYSCLK / AHB prescaler. It is the single
+      source for SYS_CLOCK_HW_CYCLES_PER_SEC and bus clock rates, and is
+      checked at build time against the configured clock tree.
+
+  ahb-prescaler:
+    type: int
+    default: 1
+    enum:
+      - 1
+      - 2
+      - 4
+      - 8
+      - 16
+      - 64
+      - 128
+      - 256
+      - 512
+    description: |
+      AHB prescaler. Defines actual core/HCLK clock frequency.
+      SYSCLK must not exceed 120 MHz.
+
+  apb1-prescaler:
+    type: int
+    default: 2
+    enum:
+      - 1
+      - 2
+      - 4
+      - 8
+      - 16
+    description: APB1 prescaler. APB1 clock (HCLK / prescaler) must not exceed 60 MHz.
+
+  apb2-prescaler:
+    type: int
+    default: 1
+    enum:
+      - 1
+      - 2
+      - 4
+      - 8
+      - 16
+    description: APB2 prescaler. APB2 clock (HCLK / prescaler) must not exceed 120 MHz.

@@ -24,4 +24,16 @@
 #endif
 #endif
 
+#ifdef CONFIG_SOC_GD32F303_HD
+#ifndef GD32F30X_HD
+#define GD32F30X_HD 1
+#endif
+#endif
+
+#ifdef CONFIG_SOC_GD32F303_XD
+#ifndef GD32F30X_XD
+#define GD32F30X_XD 1
+#endif
+#endif
+
 #endif /* ZEPHYR_MODULES_HAL_GIGADEVICE_GD32_HAL_DEVICE_H_ */

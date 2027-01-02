@@ -130,7 +130,7 @@ static const uint32_t table_samp_time[] = {
 
 struct adc_gd32_config {
 	uint32_t reg;
-#ifdef CONFIG_SOC_SERIES_GD32F3X0
+#if defined(CONFIG_SOC_SERIES_GD32F3X0) || defined(CONFIG_SOC_SERIES_GD32F30X)
 	uint32_t rcu_clock_source;
 #endif
 	uint16_t clkid;
@@ -303,8 +303,8 @@ static int adc_gd32_start_read(const struct device *dev,
 	defined(CONFIG_SOC_SERIES_GD32L23X)
 	ADC_CTL0(cfg->reg) &= ~ADC_CTL0_DRES;
 	ADC_CTL0(cfg->reg) |= CTL0_DRES(resolution_id);
-#elif defined(CONFIG_SOC_SERIES_GD32F403) || \
-	defined(CONFIG_SOC_SERIES_GD32A50X)
+#elif defined(CONFIG_SOC_SERIES_GD32F403) || defined(CONFIG_SOC_SERIES_GD32A50X) ||                \
+	defined(CONFIG_SOC_SERIES_GD32F30X)
 	ADC_OVSAMPCTL(cfg->reg) &= ~ADC_OVSAMPCTL_DRES;
 	ADC_OVSAMPCTL(cfg->reg) |= OVSAMPCTL_DRES(resolution_id);
 #elif defined(CONFIG_SOC_SERIES_GD32VF103)
@@ -377,7 +377,7 @@ static int adc_gd32_init(const struct device *dev)
 		return ret;
 	}
 
-#ifdef CONFIG_SOC_SERIES_GD32F3X0
+#if defined(CONFIG_SOC_SERIES_GD32F3X0) || defined(CONFIG_SOC_SERIES_GD32F30X)
 	/* Select adc clock source and its prescaler. */
 	rcu_adc_clock_config(cfg->rcu_clock_source);
 #endif
@@ -387,10 +387,9 @@ static int adc_gd32_init(const struct device *dev)
 
 	(void)reset_line_toggle_dt(&cfg->reset);
 
-#if defined(CONFIG_SOC_SERIES_GD32F403) || \
-	defined(CONFIG_SOC_SERIES_GD32VF103) || \
-	defined(CONFIG_SOC_SERIES_GD32F3X0) || \
-	defined(CONFIG_SOC_SERIES_GD32L23X)
+#if defined(CONFIG_SOC_SERIES_GD32F403) || defined(CONFIG_SOC_SERIES_GD32VF103) ||                 \
+	defined(CONFIG_SOC_SERIES_GD32F3X0) || defined(CONFIG_SOC_SERIES_GD32L23X) ||              \
+	defined(CONFIG_SOC_SERIES_GD32F30X)
 	/* Set SWRCST as the regular channel external trigger. */
 	ADC_CTL1(cfg->reg) &= ~ADC_CTL1_ETSRC;
 	ADC_CTL1(cfg->reg) |= CTL1_ETSRC(7);
@@ -474,7 +473,7 @@ static void adc_gd32_global_irq_cfg(void)
 #endif
 }
 
-#ifdef CONFIG_SOC_SERIES_GD32F3X0
+#if defined(CONFIG_SOC_SERIES_GD32F3X0) || defined(CONFIG_SOC_SERIES_GD32F30X)
 #define ADC_CLOCK_SOURCE(n)									\
 	.rcu_clock_source = DT_INST_PROP(n, rcu_clock_source)
 #else
