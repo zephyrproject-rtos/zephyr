@@ -20,6 +20,7 @@
 #include <zephyr/debug/symtab.h>
 #include <zephyr/kernel.h>
 #include <zephyr/arch/cpu.h>
+#include <zephyr/arch/riscv/mmode_access.h>
 #include <zephyr/device.h>
 #include <zephyr/devicetree/interrupt_controller.h>
 #include <zephyr/shell/shell.h>
@@ -243,7 +244,8 @@ static uint32_t riscv_plic_irq_trig_val(const struct device *dev, uint32_t local
 	mem_addr_t trig_addr = config->trig + local_irq_to_reg_offset(local_irq);
 	uint32_t offset = local_irq * CONFIG_PLIC_TRIG_TYPE_BITWIDTH;
 
-	return sys_read32(trig_addr) & GENMASK(offset + CONFIG_PLIC_TRIG_TYPE_BITWIDTH - 1, offset);
+	return z_riscv_mmode_read32(trig_addr) &
+	       GENMASK(offset + CONFIG_PLIC_TRIG_TYPE_BITWIDTH - 1, offset);
 }
 #endif /* CONFIG_PLIC_SUPPORTS_TRIG_TYPE */
 
@@ -257,10 +259,10 @@ static void plic_irq_enable_set_state(uint32_t irq, bool enable)
 			get_context_en_addr(dev, cpu_num) + local_irq_to_reg_offset(local_irq);
 		uint32_t en_value;
 
-		en_value = sys_read32(en_addr);
+		en_value = z_riscv_mmode_read32(en_addr);
 		WRITE_BIT(en_value, local_irq & PLIC_REG_MASK,
 			  enable ? (get_irq_cpumask(dev, local_irq) & BIT(cpu_num)) != 0 : false);
-		sys_write32(en_value, en_addr);
+		z_riscv_mmode_write32(en_value, en_addr);
 	}
 }
 
@@ -284,15 +286,15 @@ static void plic_complete_interrupt(const struct device *dev, uint32_t local_irq
 	mem_addr_t claim_complete_addr = get_claim_complete_addr(dev);
 	mem_addr_t en_addr =
 		get_context_en_addr(dev, arch_curr_cpu()->id) + local_irq_to_reg_offset(local_irq);
-	uint32_t en_value = sys_read32(en_addr);
+	uint32_t en_value = z_riscv_mmode_read32(en_addr);
 	uint32_t en_bit = BIT(local_irq & PLIC_REG_MASK);
 
 	if ((en_value & en_bit) == 0U) {
-		sys_write32(en_value | en_bit, en_addr);
+		z_riscv_mmode_write32(en_value | en_bit, en_addr);
 	}
-	sys_write32(local_irq, claim_complete_addr);
+	z_riscv_mmode_write32(local_irq, claim_complete_addr);
 	if ((en_value & en_bit) == 0U) {
-		sys_write32(en_value, en_addr);
+		z_riscv_mmode_write32(en_value, en_addr);
 	}
 	k_spin_unlock(&data->lock, key);
 }
@@ -361,7 +363,7 @@ static int local_irq_is_enabled(const struct device *dev, uint32_t local_irq)
 	for (uint32_t cpu_num = 0; cpu_num < arch_num_cpus(); cpu_num++) {
 		mem_addr_t en_addr =
 			get_context_en_addr(dev, cpu_num) + local_irq_to_reg_offset(local_irq);
-		uint32_t en_value = sys_read32(en_addr);
+		uint32_t en_value = z_riscv_mmode_read32(en_addr);
 
 		if (IS_ENABLED(CONFIG_PLIC_IRQ_AFFINITY)) {
 			is_enabled |= !!(en_value & BIT(bit_position));
@@ -416,7 +418,7 @@ void riscv_plic_set_priority(uint32_t irq, uint32_t priority)
 		priority = config->max_prio;
 	}
 
-	sys_write32(priority, prio_addr);
+	z_riscv_mmode_write32(priority, prio_addr);
 }
 
 #ifdef CONFIG_PLIC_SUPPORTS_SOFT_INTERRUPT
@@ -431,7 +433,7 @@ void riscv_plic_irq_set_pending(uint32_t irq)
 	 * doesn't clear a pending bit, so write the pending register directly
 	 * instead of a read-modify-write.
 	 */
-	sys_write32(BIT(local_irq & PLIC_REG_MASK), pend_addr);
+	z_riscv_mmode_write32(BIT(local_irq & PLIC_REG_MASK), pend_addr);
 }
 #endif /* CONFIG_PLIC_SUPPORTS_SOFT_INTERRUPT */
 
@@ -557,7 +559,7 @@ static void plic_irq_handler(const struct device *dev)
 	const struct _isr_table_entry *ite;
 	uint32_t cpu_id = arch_curr_cpu()->id;
 	/* Get the IRQ number generating the interrupt */
-	const uint32_t local_irq = sys_read32(claim_complete_addr);
+	const uint32_t local_irq = z_riscv_mmode_read32(claim_complete_addr);
 
 #ifdef CONFIG_PLIC_SHELL_IRQ_COUNT
 	uint16_t *cpu_count = get_irq_hit_count_cpu(dev, cpu_id, local_irq);
@@ -623,13 +625,14 @@ static void plic_irq_handler(const struct device *dev)
 
 #ifdef CONFIG_RISCV_NESTED_INTERRUPTS
 	const mem_addr_t thres_addr = get_threshold_priority_addr(dev, cpu_id);
-	const uint32_t outer_thres = sys_read32(thres_addr);
+	const uint32_t outer_thres = z_riscv_mmode_read32(thres_addr);
+	const uint32_t irq_prio = z_riscv_mmode_read32(config->prio + local_irq * sizeof(uint32_t));
 
 	/*
 	 * The PLIC only takes a source above the threshold, so raising it to
 	 * this source's priority lets only higher priority sources preempt.
 	 */
-	sys_write32(sys_read32(config->prio + local_irq * sizeof(uint32_t)), thres_addr);
+	z_riscv_mmode_write32(irq_prio, thres_addr);
 	arch_irq_unlock(RV_STATUS_IE);
 #endif /* CONFIG_RISCV_NESTED_INTERRUPTS */
 
@@ -640,7 +643,7 @@ static void plic_irq_handler(const struct device *dev)
 #ifdef CONFIG_RISCV_NESTED_INTERRUPTS
 	/* Undo the above before completing, in the opposite order */
 	(void)arch_irq_lock();
-	sys_write32(outer_thres, thres_addr);
+	z_riscv_mmode_write32(outer_thres, thres_addr);
 
 	save_irq[cpu_id] = outer_irq;
 	save_dev[cpu_id] = outer_dev;
@@ -685,17 +688,17 @@ static int plic_init(const struct device *dev)
 
 		/* Ensure that all interrupts are disabled initially */
 		for (uint32_t i = 0; i < get_plic_enabled_size(dev); i++) {
-			sys_write32(0U, en_addr + (i * sizeof(uint32_t)));
+			z_riscv_mmode_write32(0U, en_addr + (i * sizeof(uint32_t)));
 		}
 
 		/* Set threshold priority to 0 */
-		sys_write32(0U, thres_prio_addr);
+		z_riscv_mmode_write32(0U, thres_prio_addr);
 	}
 
 #if !defined(CONFIG_PLIC_WARM_BOOT)
 	/* Set priority of each interrupt line to 0 initially */
 	for (uint32_t i = 0; i < config->nr_irqs; i++) {
-		sys_write32(0U, prio_addr + (i * sizeof(uint32_t)));
+		z_riscv_mmode_write32(0U, prio_addr + (i * sizeof(uint32_t)));
 	}
 #endif
 
