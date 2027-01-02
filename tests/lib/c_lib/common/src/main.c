@@ -20,6 +20,7 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include <zephyr/kernel.h>
+#include <zephyr/kernel/mm.h>
 #include <zephyr/sys/__assert.h>
 #include <zephyr/sys/util.h>
 #include <zephyr/ztest.h>
@@ -204,6 +205,37 @@ ZTEST(libc_common, test_strlen)
 
 	zassert_equal(strnlen(buffer, 3), 3, "strnlen failed");
 	zassert_equal(strnlen(buffer, BUFSIZE), 5, "strnlen failed");
+}
+
+/**
+ * @brief Test that strnlen() reads no more than maxlen bytes
+ *
+ * Place an unterminated string at the end of a mapped page. Reading
+ * the byte after it faults on the guard page that follows the mapping.
+ *
+ * @see strnlen().
+ */
+ZTEST(libc_common, test_strnlen_unterminated)
+{
+#ifdef CONFIG_MMU
+	/* Call through a pointer so the compiler cannot fold the result */
+	size_t (*volatile strnlen_fn)(const char *s, size_t maxlen) = strnlen;
+	char *page;
+	char *str;
+
+	page = k_mem_map(CONFIG_MMU_PAGE_SIZE, K_MEM_PERM_RW);
+	zassert_not_null(page, "failed to map a page");
+
+	str = page + CONFIG_MMU_PAGE_SIZE - 4;
+	(void)memcpy(str, "abcd", 4);
+
+	zassert_equal(strnlen_fn(str, 4), 4, "strnlen failed");
+	zassert_equal(strnlen_fn(str, 2), 2, "strnlen failed");
+
+	k_mem_unmap(page, CONFIG_MMU_PAGE_SIZE);
+#else
+	ztest_test_skip();
+#endif
 }
 
 /**
