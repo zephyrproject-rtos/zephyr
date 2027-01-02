@@ -309,11 +309,17 @@ struct z_shared_isr_table_entry z_shared_sw_isr_table[];
 #define _MK_ISR_ELEMENT_SECTION(counter) _MK_ISR_SECTION_NAME(irq, __FILE__, counter)
 #define _MK_IRQ_ELEMENT_SECTION(counter) _MK_ISR_SECTION_NAME(isr, __FILE__, counter)
 
+#ifdef CONFIG_DYNAMIC_INTERRUPTS
+#define _Z_ISR_TABLE_ENTRY_CONST
+#else
+#define _Z_ISR_TABLE_ENTRY_CONST const
+#endif
+
 /* Separated macro to create ISR table entry only.
  * Used by Z_ISR_DECLARE and ISR tables generation script.
  */
 #define _Z_ISR_TABLE_ENTRY(func, param, sect) \
-	static Z_DECL_ALIGN(struct _isr_table_entry)                                      \
+	static _Z_ISR_TABLE_ENTRY_CONST Z_DECL_ALIGN(struct _isr_table_entry)             \
 		__attribute__((section(sect)))                                            \
 		__used _MK_ISR_ELEMENT_NAME(func, __COUNTER__) = {                        \
 			.arg = (const void *)(param),                                     \
@@ -343,7 +349,7 @@ struct z_shared_isr_table_entry z_shared_sw_isr_table[];
  */
 #define _Z_ISR_DIRECT_TABLE_ENTRY(func, sect)                                                      \
 	COND_CODE_1(CONFIG_IRQ_VECTOR_TABLE_JUMP_BY_ADDRESS, (                                     \
-			static Z_DECL_ALIGN(uintptr_t)                                             \
+			static const Z_DECL_ALIGN(uintptr_t)                                       \
 			__attribute__((section(sect)))                                             \
 			__used _MK_IRQ_ELEMENT_NAME(func, __COUNTER__) = ((uintptr_t)(func));      \
 		), (                                                                               \

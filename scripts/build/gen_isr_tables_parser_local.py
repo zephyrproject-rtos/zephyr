@@ -288,9 +288,8 @@ BUILD_ASSERT(offsetof(struct _isr_table_entry, isr)
 
     def __write_shared_handlers(self, fp):
         array_name = self.__config.shared_array_name
-        if not self.__config.check_sym("CONFIG_DYNAMIC_INTERRUPTS"):
-            fp.write("const ")
-        fp.write(f"extern struct z_shared_isr_table_entry {array_name}[{self.__nv}];\n")
+        const_qual = "" if self.__config.check_sym("CONFIG_DYNAMIC_INTERRUPTS") else "const "
+        fp.write(f"extern {const_qual}struct z_shared_isr_table_entry {array_name}[{self.__nv}];\n")
 
         shared_cnt = self.__config.get_sym('CONFIG_SHARED_IRQ_MAX_NUM_CLIENTS')
         for i in range(self.__nv):
@@ -299,7 +298,7 @@ BUILD_ASSERT(offsetof(struct _isr_table_entry, isr)
                 if (swt_len <= 1) or (swt_len <= j):
                     # Add all unused entry
                     fp.write(
-                        'static Z_DECL_ALIGN(struct _isr_table_entry)\n'
+                        f'static {const_qual}Z_DECL_ALIGN(struct _isr_table_entry)\n'
                         + f'\tZ_GENERIC_SECTION({self.__shared_entry_section(i, j)})\n'
                         + f'\t__used isr_shared_empty_entry_0x{i:x}_0x{j:x} = {{\n'
                         + '\t\t.arg = (const void *)NULL,\n'
@@ -314,7 +313,7 @@ BUILD_ASSERT(offsetof(struct _isr_table_entry, isr)
             # Add information about clients count
             fp.write(
                 (
-                    'static size_t Z_GENERIC_SECTION({}) __used\n'
+                    f'static {const_qual}size_t Z_GENERIC_SECTION({{}}) __used\n'
                     + 'isr_shared_client_num_0x{:x} = {};\n\n'
                 ).format(self.__shared_client_num_section(i), i, 0 if swt_len < 2 else swt_len)
             )
