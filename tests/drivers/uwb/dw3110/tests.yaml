@@ -1,0 +1,16 @@
+# Copyright (c) 2026 A Blue Thing In The Cloud S.L.U.
+# SPDX-License-Identifier: Apache-2.0
+
+tests:
+  drivers.uwb.dw3110.build:
+    build_only: true
+    tags:
+      - drivers
+      - spi
+      - uwb
+    modules:
+      - hal_qorvo
+    platform_allow:
+      - nrf54l15dk/nrf54l15/cpuapp
+    integration_platforms:
+      - nrf54l15dk/nrf54l15/cpuapp
