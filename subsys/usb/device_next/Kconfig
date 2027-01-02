@@ -63,6 +63,7 @@ config USBD_THREAD_INIT_PRIO
 
 config USBD_THREAD_STACK_SIZE
 	int "USB device stack thread stack size"
+	default 2048 if ARM64 && UDC_DWC3
 	default 1024
 	help
 	  USB device stack thread stack size in bytes.

@@ -1,0 +1,8 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: Rockchip RK3588 USB 2.0 PHY general register files
+
+compatible: "rockchip,rk3588-usb2phy-grf"
+
+include: syscon.yaml

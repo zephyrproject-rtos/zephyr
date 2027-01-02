@@ -8,3 +8,4 @@ toolchain:
 ram: 131072
 supported:
   - sdhc
+  - usbd

@@ -9,3 +9,4 @@ ram: 131072
 supported:
   - sdhc
   - serial
+  - usbd

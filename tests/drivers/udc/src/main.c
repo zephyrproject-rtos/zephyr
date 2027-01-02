@@ -9,6 +9,10 @@
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/usb/usb_ch9.h>
 
+#if defined(CONFIG_UDC_SKELETON)
+#include "udc_common.h"
+#endif
+
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(udc_test, LOG_LEVEL_INF);
 
@@ -644,5 +648,42 @@ ZTEST(udc_driver_test, test_udc_ep_iso)
 {
 	test_udc_ep_mps(USB_EP_TYPE_ISO);
 }
+
+#if defined(CONFIG_UDC_SKELETON)
+static unsigned int dequeue_calls;
+
+static int observe_dequeue(const struct device *dev, struct udc_ep_config *cfg)
+{
+	ARG_UNUSED(dev);
+	zassert_true(k_fifo_is_empty(&cfg->fifo));
+	zassert_true(udc_ep_is_busy(cfg));
+	dequeue_calls++;
+	udc_ep_set_busy(cfg, false);
+	return -EIO;
+}
+
+ZTEST(udc_driver_test, test_empty_busy_dequeue)
+{
+	const struct device *dev = DEVICE_DT_GET(DT_NODELABEL(zephyr_udc0));
+	struct udc_api api = *(const struct udc_api *)dev->api;
+	struct device probe = *dev;
+	struct udc_ep_config *cfg;
+
+	/* Keep the real endpoint state and observe dispatch without changing the driver. */
+	api.ep_dequeue = observe_dequeue;
+	probe.api = &api;
+	dequeue_calls = 0;
+	zassert_ok(udc_init(dev, test_udc_event_handler, &test_event_ctx));
+	cfg = udc_get_ep_cfg(dev, BULK_OUT_EP_ADDR);
+	zassert_not_null(cfg);
+	zassert_true(k_fifo_is_empty(&cfg->fifo));
+	udc_ep_set_busy(cfg, true);
+	zassert_equal(udc_ep_dequeue(&probe, BULK_OUT_EP_ADDR), -EIO);
+	zassert_equal(dequeue_calls, 1);
+	zassert_ok(udc_ep_dequeue(&probe, BULK_OUT_EP_ADDR));
+	zassert_equal(dequeue_calls, 1);
+	zassert_ok(udc_shutdown(dev));
+}
+#endif
 
 ZTEST_SUITE(udc_driver_test, NULL, test_udc_device_get, NULL, NULL, NULL);

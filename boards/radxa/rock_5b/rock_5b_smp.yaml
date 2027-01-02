@@ -10,3 +10,4 @@ supported:
   - sdhc
   - serial
   - smp
+  - usbd

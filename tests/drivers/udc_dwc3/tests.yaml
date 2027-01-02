@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+tests:
+  drivers.usb.udc.dwc3:
+    tags:
+      - drivers
+      - usb
+    platform_allow:
+      - native_sim/native/64
