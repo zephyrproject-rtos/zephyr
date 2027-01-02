@@ -13,6 +13,7 @@ LOG_MODULE_REGISTER(LOG_MODULE_NAME, CONFIG_STREAM_FLASH_LOG_LEVEL);
 #include <zephyr/types.h>
 #include <string.h>
 #include <zephyr/drivers/flash.h>
+#include <zephyr/sys/util.h>
 
 #include <zephyr/storage/stream_flash.h>
 
@@ -37,34 +38,40 @@ static int settings_direct_loader(const char *key, size_t len,
 		}
 
 		/* Check that loaded progress is not outdated. */
-		if (bytes_written >= ctx->bytes_written) {
-			ctx->bytes_written = bytes_written;
-		} else {
+		if (bytes_written < ctx->bytes_written) {
 			LOG_WRN("Loaded outdated bytes_written %zu < %zu",
 				bytes_written, ctx->bytes_written);
 			return 0;
 		}
 
 #ifdef CONFIG_STREAM_FLASH_ERASE
-		int rc;
-		struct flash_pages_info page;
-		off_t offset = (off_t) (ctx->offset + ctx->bytes_written) - 1;
-
-		/* Update the last erased page to avoid deleting already
-		 * written data.
+		/* More data may have been written to this page after the
+		 * progress was saved. Go back to the start of the page, so that
+		 * the next write erases it.
 		 */
-		if (ctx->bytes_written > 0) {
-			rc = flash_get_page_info_by_offs(ctx->fdev, offset,
-							 &page);
+		if (bytes_written < ctx->available) {
+			off_t offset = (off_t)(ctx->offset + bytes_written);
+			struct flash_pages_info page;
+			int rc;
+
+			rc = flash_get_page_info_by_offs(ctx->fdev, offset, &page);
 			if (rc != 0) {
 				LOG_ERR("Error %d while getting page info", rc);
 				return rc;
 			}
-			ctx->erased_up_to = page.start_offset + page.size - ctx->offset;
-		} else {
-			ctx->erased_up_to = 0;
+
+			/* The stream may start in the middle of a page. */
+			bytes_written = MAX((size_t)page.start_offset, ctx->offset) - ctx->offset;
+
+			/* The context has already written past the start of the page. */
+			if (bytes_written < ctx->bytes_written) {
+				return 0;
+			}
 		}
+
+		ctx->erased_up_to = bytes_written;
 #endif /* CONFIG_STREAM_FLASH_ERASE */
+		ctx->bytes_written = bytes_written;
 	}
 
 	return 0;

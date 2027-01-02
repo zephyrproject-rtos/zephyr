@@ -84,9 +84,10 @@ path-only ``Location`` headers are accepted.
 
 With :kconfig:option:`CONFIG_FOTA_HTTP_RESUME` the download offset is saved
 in settings while the transfer runs and when it fails. A later download
-with the ``resume`` parameter set continues from that offset with an HTTP
-``Range`` request. The offset is only reused when the URL and image index
-match the interrupted download, and when the server sent an ``ETag`` or
+with the ``resume`` parameter set continues from that offset, or from the
+start of the flash page that holds it, with an HTTP ``Range`` request. The
+offset is only reused when the URL and image index match the interrupted
+download, and when the server sent an ``ETag`` or
 ``Last-Modified`` header the request carries ``If-Range`` with it, so a
 file that changed on the server is fetched again from the start. A server
 that ignores the ``Range`` header and answers with the full file restarts

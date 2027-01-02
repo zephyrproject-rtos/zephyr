@@ -149,6 +149,11 @@ int stream_flash_buffered_write(struct stream_flash_ctx *ctx, const uint8_t *dat
  * load previous stream write progress before writing any data. If the loaded
  * progress has fewer bytes written than @p ctx then it will be ignored.
  *
+ * With CONFIG_STREAM_FLASH_ERASE, a progress that ends inside a flash page is
+ * moved back to the start of that page, because the page has to be erased and
+ * written again. After the load, continue with the data at the offset returned
+ * by @ref stream_flash_bytes_written.
+ *
  * @param ctx context
  * @param settings_key key to use with the settings module for loading
  *                     the stream write progress

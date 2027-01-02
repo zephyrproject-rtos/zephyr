@@ -698,6 +698,43 @@ ZTEST(lib_stream_flash, test_stream_flash_progress_resume)
 		      "expected bytes_written to not be overwritten");
 }
 
+/* Progress is saved in the middle of a page and the writer goes on past it.
+ * A resume must erase that page again.
+ */
+ZTEST(lib_stream_flash, test_stream_flash_progress_resume_mid_page)
+{
+#if defined(CONFIG_STREAM_FLASH_ERASE)
+	int rc;
+	size_t bytes_written;
+
+	clear_all_progress();
+	init_target();
+
+	rc = stream_flash_buffered_write(&ctx, write_buf, page_size + page_size / 2, false);
+	zassert_equal(rc, 0, "expected success");
+	rc = stream_flash_progress_save(&ctx, progress_key);
+	zassert_equal(rc, 0, "expected success");
+	rc = stream_flash_buffered_write(&ctx, write_buf, page_size, false);
+	zassert_equal(rc, 0, "expected success");
+
+	/* Start again with a new context, the flash keeps its content */
+	memset(&ctx, 0, sizeof(ctx));
+	rc = stream_flash_init(&ctx, fdev, generic_buf, BUF_LEN, FLASH_BASE, FLASH_AVAILABLE,
+			       stream_flash_callback);
+	zassert_equal(rc, 0, "expected success");
+
+	bytes_written = load_progress(progress_key);
+	rc = stream_flash_buffered_write(&ctx, write_buf, page_size * 3 - bytes_written, true);
+	zassert_equal(rc, 0, "expected the resumed write to succeed");
+	VERIFY_WRITTEN(0, page_size * 3);
+
+	zassert_equal(bytes_written, page_size,
+		      "expected to resume from the start of the page with the saved progress");
+#else
+	ztest_test_skip();
+#endif
+}
+
 ZTEST(lib_stream_flash, test_stream_flash_progress_clear)
 {
 	int rc;
@@ -711,7 +748,7 @@ ZTEST(lib_stream_flash, test_stream_flash_progress_clear)
 	init_target();
 
 	/* Test that progress is cleared. */
-	(void) write_and_save_progress(BUF_LEN, progress_key);
+	(void) write_and_save_progress(page_size, progress_key);
 
 	rc = stream_flash_progress_clear(&ctx, progress_key);
 	zassert_equal(rc, 0, "expected success");

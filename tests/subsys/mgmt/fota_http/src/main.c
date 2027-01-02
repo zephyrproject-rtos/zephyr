@@ -49,10 +49,13 @@ static const unsigned char server_key[] = {
 #define SERVER_STACK_SIZE (IS_ENABLED(CONFIG_FOTA_HTTP_TLS) ? 16384 : 4096)
 
 #define IMAGE_HEADER_SIZE  32
-#define IMAGE_PAYLOAD_SIZE 3000
+#define IMAGE_PAYLOAD_SIZE 6000
 #define IMAGE_SIZE         (IMAGE_HEADER_SIZE + IMAGE_PAYLOAD_SIZE)
 #define CHUNK_SIZE         700
 #define TRAILER_PAGE_SIZE  4096
+#define SIM_PAGE_SIZE      4096
+/* Ends in the second flash page, so that a resume has something to keep */
+#define INTERRUPTED_LEN    5000
 
 struct server_cfg {
 	int status;
@@ -827,24 +830,23 @@ ZTEST(fota_http, test_reject_downgrade)
 ZTEST(fota_http, test_resume)
 {
 	char expected_range[32];
-	size_t resumed_from;
 
 	if (!IS_ENABLED(CONFIG_FOTA_HTTP_RESUME)) {
 		ztest_test_skip();
 	}
 
-	cfg.send_len = 1700;
+	cfg.send_len = INTERRUPTED_LEN;
 	cfg.honor_range = true;
 	cfg.connections = 2;
 	server_start();
 
 	zassert_equal(download(base_url(), false), -EMSGSIZE);
-	resumed_from = fota_http_nvm_bytes_written();
-	zassert_true(resumed_from > 0);
+	zassert_true(fota_http_nvm_bytes_written() > SIM_PAGE_SIZE);
 
 	cfg.send_len = IMAGE_SIZE;
 	zassert_ok(download(base_url(), true));
-	snprintf(expected_range, sizeof(expected_range), "Range: bytes=%zu-\r\n", resumed_from);
+	/* The resume goes back to the start of the second flash page */
+	snprintf(expected_range, sizeof(expected_range), "Range: bytes=%u-\r\n", SIM_PAGE_SIZE);
 	zassert_not_null(strstr(last_request, expected_range), "missing %s", expected_range);
 	zassert_equal(fota_http_nvm_bytes_written(), IMAGE_SIZE);
 	verify_slot_content(image, IMAGE_SIZE);
@@ -856,7 +858,7 @@ ZTEST(fota_http, test_resume_ignored_by_server)
 		ztest_test_skip();
 	}
 
-	cfg.send_len = 1700;
+	cfg.send_len = INTERRUPTED_LEN;
 	cfg.connections = 2;
 	server_start();
 
@@ -901,7 +903,7 @@ ZTEST(fota_http, test_resume_other_url)
 		ztest_test_skip();
 	}
 
-	cfg.send_len = 1700;
+	cfg.send_len = INTERRUPTED_LEN;
 	cfg.honor_range = true;
 	cfg.connections = 2;
 	server_start();
@@ -922,7 +924,7 @@ ZTEST(fota_http, test_resume_range_unsatisfiable)
 		ztest_test_skip();
 	}
 
-	cfg.send_len = 1700;
+	cfg.send_len = INTERRUPTED_LEN;
 	cfg.honor_range = true;
 	cfg.connections = 3;
 	server_start();
@@ -946,7 +948,7 @@ ZTEST(fota_http, test_resume_if_range)
 		ztest_test_skip();
 	}
 
-	cfg.send_len = 1700;
+	cfg.send_len = INTERRUPTED_LEN;
 	cfg.honor_range = true;
 	cfg.extra_headers = "ETag: \"v1\"\r\n";
 	cfg.connections = 2;
