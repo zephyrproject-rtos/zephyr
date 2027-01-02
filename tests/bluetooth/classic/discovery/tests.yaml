@@ -1,0 +1,19 @@
+common:
+  extra_args:
+    - EXTRA_DTC_OVERLAY_FILE="test.overlay"
+  platform_allow:
+    - native_sim
+    - native_sim/native/64
+  integration_platforms:
+    - native_sim
+  tags:
+    - bluetooth
+tests:
+  bluetooth.classic.discovery: {}
+  bluetooth.classic.discovery.no_tx_thread:
+    extra_configs:
+      - CONFIG_BT_TX_PROCESSOR_THREAD=n
+  # Use the shared HCI RX pool, which carries discovery events too.
+  bluetooth.classic.discovery.no_acl_flow_control:
+    extra_configs:
+      - CONFIG_BT_HCI_ACL_FLOW_CONTROL=n
