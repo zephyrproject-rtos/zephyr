@@ -421,6 +421,8 @@ static int http1_add_headers(struct http_client_ctx *client, struct http1_header
 {
 	int ret;
 	bool content_type_sent = false;
+	bool content_length_allowed;
+	bool chunked;
 	char alt_svc[ALT_SVC_HEADER_BUFFER_SIZE];
 	const char *header_template;
 
@@ -434,9 +436,14 @@ static int http1_add_headers(struct http_client_ctx *client, struct http1_header
 		return -EINVAL;
 	}
 
-	header_template = is_client_http10(client) || client->http1_no_body
-				  ? RESPONSE_TEMPLATE_DYNAMIC_HTTP_10_COMPATIBLE
-				  : RESPONSE_TEMPLATE_DYNAMIC_PART1;
+	chunked = !is_client_http10(client) && !client->http1_no_body;
+	header_template = chunked ? RESPONSE_TEMPLATE_DYNAMIC_PART1
+				  : RESPONSE_TEMPLATE_DYNAMIC_HTTP_10_COMPATIBLE;
+
+	/* Content-Length is not allowed with Transfer-Encoding (RFC 9112, section 6.2),
+	 * nor in a 1xx or 204 response (RFC 9110, section 8.6).
+	 */
+	content_length_allowed = !chunked && status >= HTTP_200_OK && status != HTTP_204_NO_CONTENT;
 
 	/* Response code and transfer encoding, the buffer is still empty here. The
 	 * status line keeps the space after the code when the reason phrase is empty,
@@ -461,6 +468,11 @@ static int http1_add_headers(struct http_client_ctx *client, struct http1_header
 		if (strcasecmp(hdr->name, "Transfer-Encoding") == 0) {
 			LOG_DBG("Application is not permitted to change Transfer-Encoding header");
 			return -EACCES;
+		}
+
+		if (!content_length_allowed && strcasecmp(hdr->name, "Content-Length") == 0) {
+			LOG_WRN("Content-Length not allowed in this response, dropping it");
+			continue;
 		}
 
 		if (strcasecmp(hdr->name, "Content-Type") == 0) {
