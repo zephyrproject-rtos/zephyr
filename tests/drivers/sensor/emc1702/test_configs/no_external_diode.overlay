@@ -1,0 +1,9 @@
+/*
+ * Copyright (c) 2026  Microchip Technology Inc. and its subsidiaries
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ */
+
+&emc1702_simulate_test {
+	/delete-property/ external-diode-is-present;
+};

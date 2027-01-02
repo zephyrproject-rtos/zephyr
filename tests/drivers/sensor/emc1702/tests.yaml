@@ -1,0 +1,36 @@
+# Copyright (c) 2026 Microchip Technology Inc. and its subsidiaries
+# SPDX-License-Identifier: Apache-2.0
+
+tests:
+  drivers.sensor.emc1702:
+    integration_platforms:
+      - native_sim
+    tags:
+      - drivers
+      - sensor
+      - subsys
+    platform_allow:
+      - native_sim
+
+  drivers.sensor.emc1702_without_ext_diode:
+    integration_platforms:
+      - native_sim
+    tags:
+      - drivers
+      - sensor
+      - subsys
+    platform_allow:
+      - native_sim
+    extra_args: EXTRA_DTC_OVERLAY_FILE=./test_configs/no_external_diode.overlay
+
+  drivers.sensor.emc1702_trigger:
+    integration_platforms:
+      - native_sim
+    tags:
+      - drivers
+      - sensor
+      - subsys
+    platform_allow:
+      - native_sim
+    extra_conf_files:
+      - trigger.conf
