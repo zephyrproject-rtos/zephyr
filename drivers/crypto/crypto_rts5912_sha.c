@@ -13,6 +13,7 @@
 #include <zephyr/init.h>
 #include <zephyr/crypto/crypto.h>
 #include <zephyr/sys/byteorder.h>
+#include <zephyr/sys/minmax.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(sha256_hw_rtk, CONFIG_CRYPTO_LOG_LEVEL);
@@ -226,17 +227,25 @@ static int rts5912_sha256_handler(struct hash_ctx *ctx, struct hash_pkt *pkt, bo
 {
 	struct rts5912_sha256_context *rts5912_sha256_ctx =
 		(struct rts5912_sha256_context *)(ctx->device)->data;
+	size_t offset = 0;
 	int ret_val = 0;
 
-	k_mutex_lock(&(rts5912_sha256_ctx->crypto_rts5912_in_use), K_FOREVER);
-	memcpy(rts5912_sha256_ctx->sha2_data_in_sram, pkt->in_buf, pkt->in_len);
-	k_mutex_unlock(&(rts5912_sha256_ctx->crypto_rts5912_in_use));
-	ret_val = rts5912_sha256_update(ctx->device, rts5912_sha256_ctx->sha2_data_in_sram,
-					pkt->in_len);
+	while (offset < pkt->in_len) {
+		size_t chunk_len =
+			min(pkt->in_len - offset, sizeof(rts5912_sha256_ctx->sha2_data_in_sram));
 
-	if (ret_val) {
-		return ret_val;
-	} else if (finish) {
+		k_mutex_lock(&(rts5912_sha256_ctx->crypto_rts5912_in_use), K_FOREVER);
+		memcpy(rts5912_sha256_ctx->sha2_data_in_sram, pkt->in_buf + offset, chunk_len);
+		k_mutex_unlock(&(rts5912_sha256_ctx->crypto_rts5912_in_use));
+		ret_val = rts5912_sha256_update(ctx->device, rts5912_sha256_ctx->sha2_data_in_sram,
+						chunk_len);
+		if (ret_val != 0) {
+			return ret_val;
+		}
+		offset += chunk_len;
+	}
+
+	if (finish) {
 		ret_val = rts5912_sha256_finish(ctx->device, pkt->out_buf);
 	}
 
