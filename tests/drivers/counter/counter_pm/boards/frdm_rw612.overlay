@@ -1,0 +1,13 @@
+/* SPDX-FileCopyrightText: Copyright 2026 NXP */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/ {
+	aliases {
+		counter-pm-counter = &ctimer1;
+		counter-pm-owner = &ctimer1;
+	};
+};
+
+&ctimer1 {
+	status = "okay";
+};
