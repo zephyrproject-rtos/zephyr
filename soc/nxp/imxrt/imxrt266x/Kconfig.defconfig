@@ -4,6 +4,9 @@
 
 if SOC_SERIES_IMXRT266X
 
+config WUC
+	default y if DT_HAS_NXP_POWERCON_WUC_ENABLED
+
 config GPIO
 	default y
 
