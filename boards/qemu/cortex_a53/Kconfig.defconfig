@@ -17,6 +17,8 @@ config HAS_COVERAGE_SUPPORT
 configdefault ETH_DRIVER
 	default y
 
+if SOC_QEMU_CORTEX_A53_EXECUTION_STATE_AARCH64
+
 # QEMU PCI requires at least 256M of virtual space
 config KERNEL_VM_SIZE
 	default 0x80000000 if PCIE
@@ -29,6 +31,8 @@ endchoice
 choice ARM64_PA_BITS
 	default ARM64_PA_BITS_40 if PCIE
 endchoice
+
+endif # SOC_QEMU_CORTEX_A53_EXECUTION_STATE_AARCH64
 
 if QEMU_ICOUNT
 
