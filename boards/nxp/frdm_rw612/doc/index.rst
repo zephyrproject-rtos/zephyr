@@ -97,6 +97,11 @@ The board uses iBuck supplies and retains the CAU reference clock needed by
 LPOSC. PM1 and PM2 use the OS Timer for timed wakeup. PM3 requires the RTC
 high-resolution companion for timed wakeup and time compensation.
 
+When PM3 and system-managed device power management are enabled, the board
+defaults :kconfig:option:`CONFIG_IDLE_STACK_SIZE` to 2048 bytes if the FlexSPI
+NOR driver is configured to restore the controller on wake. The restore
+runs on the idle thread.
+
 Power management test
 =====================
 

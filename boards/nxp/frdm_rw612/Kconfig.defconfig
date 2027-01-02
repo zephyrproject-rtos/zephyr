@@ -1,6 +1,6 @@
 # FRDM_RW612 board
 
-# Copyright 2024-25 NXP
+# Copyright 2024-26 NXP
 # SPDX-License-Identifier: Apache-2.0
 
 if BOARD_FRDM_RW612
@@ -22,6 +22,11 @@ configdefault ZVFS_POLL_MAX
 # FlexSPI configuration when that domain is turned back on.
 configdefault FLASH_MCUX_FLEXSPI_NOR_PM_RESTORE
 	default y if PM_DEVICE
+
+# PM3 wake re-probes the FlexSPI NOR flash on the idle stack.
+configdefault IDLE_STACK_SIZE
+	default 2048 if "$(dt_nodelabel_enabled,standby)" && PM_DEVICE_SYSTEM_MANAGED && \
+			FLASH_MCUX_FLEXSPI_NOR && FLASH_MCUX_FLEXSPI_NOR_PM_RESTORE
 
 if LVGL
 
