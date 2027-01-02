@@ -12,7 +12,7 @@ Architecture
 ============
 Each *strategy* is an independent analyser.  A strategy receives the list of
 changed files and returns a list of :class:`TwisterCall` descriptors - each
-descriptor maps to exactly one ``twister --save-tests`` invocation.  The
+descriptor maps to exactly one ``twister`` invocation.  The
 orchestrator executes all calls, merges the resulting test-suite lists, removes
 duplicates and writes the consolidated ``testplan.json``.
 
@@ -34,8 +34,8 @@ Current strategies (execution order)
    downstream strategies never see them.
 2. :class:`DirectTestStrategy` - for changed files that live directly
    inside a ``tests/`` or ``samples/`` tree, walks up to find the
-   ``tests.yaml`` root and runs
-   so the exact test suite is exercised end-to-end.
+   ``tests.yaml`` root and runs the corresponding test suite. Changes to
+   test metadata also trigger full-tree discovery to catch duplicate names.
    Consumes matched files so downstream strategies do not inflate the plan.
 3. :class:`SnippetStrategy` - for changed files under ``snippets/``, reads
    the snippet name from ``snippet.yml`` then finds and runs tests
@@ -194,7 +194,7 @@ class ComplexityMetrics:
 
 @dataclass
 class TwisterCall:
-    """Describes a single ``twister -c --save-tests …`` invocation.
+    """Describes a single ``twister -c`` invocation.
 
     Attributes
     ----------
@@ -464,8 +464,8 @@ class TwisterExecutionError(RuntimeError):
 class TwisterExecutor:
     """Executes :class:`TwisterCall` descriptors and collects results.
 
-    Each call saves its results to a temporary JSON file (``--save-tests``).
-    The file is read and its ``testsuites`` list is returned for accumulation.
+    Plan calls save their results to a temporary JSON file (``--save-tests``).
+    Discovery-only calls (``--list-tests``) contribute no suites to the plan.
     """
 
     def __init__(
@@ -490,10 +490,16 @@ class TwisterExecutor:
         try:
             cmd = self._build_cmd(call, partial_path)
             log.info("Running: %s", " ".join(cmd))
+            # Discovery validates the full tree. Keep diagnostics, but discard
+            # the list of every test case in the repository.
+            list_tests = "--list-tests" in call.extra_args
             res = subprocess.run(  # noqa: S603
-                cmd, text=True, capture_output=True, check=False
+                cmd,
+                text=True,
+                stdout=subprocess.DEVNULL if list_tests else subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                check=False,
             )
-            # Forward twister's own output so CI logs keep the full detail.
             if res.stdout:
                 sys.stdout.write(res.stdout)
             if res.stderr:
@@ -503,6 +509,9 @@ class TwisterExecutor:
                 raise TwisterExecutionError(
                     f"twister exited with code {res.returncode} for call '{call.description}'"
                 )
+
+            if list_tests:
+                return []
 
             # Exit 0: success. The results file is absent when twister matched
             # no tests (it exits 0 without writing one) - a valid empty result.
@@ -547,7 +556,8 @@ class TwisterExecutor:
             cmd += ["--quarantine-list", q]
 
         cmd += call.extra_args
-        cmd += ["--save-tests", save_path]
+        if "--list-tests" not in call.extra_args:
+            cmd += ["--save-tests", save_path]
 
         return cmd
 
@@ -3653,7 +3663,10 @@ class DirectTestStrategy(SelectionStrategy):
     3. Deduplicate: multiple changed files that resolve to the same root
        are merged into a single :class:`TwisterCall`.
 
-    4. Emit one :class:`TwisterCall` per unique root so that twister builds and
+    4. When a manifest changes, run discovery across all test and sample
+       roots once to detect duplicate scenario names outside the changed roots.
+
+    5. Emit one :class:`TwisterCall` per unique root so that twister builds and
        runs the suite end-to-end rather than just collecting it.
 
     This strategy is a *consumer* (``consumes = True``): once a test/sample
@@ -3711,6 +3724,18 @@ class DirectTestStrategy(SelectionStrategy):
 
         calls = []
         handled = set()
+
+        if any(
+            Path(f).name in self._YAML_MARKERS and (self._zephyr_base / f).is_file()
+            for f in test_files
+        ):
+            calls.append(
+                TwisterCall(
+                    description="Check for duplicate test scenarios",
+                    testsuite_roots=["tests", "samples"],
+                    extra_args=["--list-tests"],
+                )
+            )
 
         for rel_root, files in sorted(root_to_files.items()):
             log.info(
@@ -4081,8 +4106,8 @@ def main():
         log.error("Test plan generation FAILED: %s", err)
         log.error(
             "Not emitting a test plan. Failing the job so the change is not "
-            "built/merged with an incomplete or empty plan. Fix the twister "
-            "environment (e.g. missing Python dependencies) and re-run."
+            "built/merged with an incomplete or empty plan. Check the twister "
+            "diagnostics above and re-run."
         )
         return 1
 
