@@ -219,6 +219,77 @@ static void test_client_cancel_retrying(void)
 	TEST_PASS("PASS");
 }
 
+static void cancel_read_cb(struct bt_conn *conn, bt_security_t level, enum bt_security_err err)
+{
+	/* The host has resent the read before calling this callback, so the
+	 * cancel finds it resent with its response still due.
+	 */
+	bt_gatt_cancel(conn, &read_params);
+}
+
+DEFINE_FLAG_STATIC(flag_name_read);
+
+static uint8_t gatt_name_read_cb(struct bt_conn *conn, uint8_t att_err,
+				 struct bt_gatt_read_params *params, const void *data, uint16_t len)
+{
+	/* The response to the cancelled read would carry the empty value of
+	 * the test characteristic instead of the name set by the server.
+	 */
+	TEST_ASSERT(att_err == BT_ATT_ERR_SUCCESS, "Unexpected ATT error 0x%02x", att_err);
+	TEST_ASSERT(len == strlen("d1") && memcmp(data, "d1", len) == 0, "Unexpected value");
+
+	SET_FLAG(flag_name_read);
+
+	return BT_GATT_ITER_STOP;
+}
+
+static void test_client_cancel_resent(void)
+{
+	static const struct bt_uuid_16 name_uuid = BT_UUID_INIT_16(BT_UUID_GAP_DEVICE_NAME_VAL);
+	static struct bt_gatt_read_params name_params = {
+		.func = gatt_name_read_cb,
+		.by_uuid.start_handle = BT_ATT_FIRST_ATTRIBUTE_HANDLE,
+		.by_uuid.end_handle = BT_ATT_LAST_ATTRIBUTE_HANDLE,
+		.by_uuid.uuid = &name_uuid.uuid,
+	};
+	static struct bt_conn_cb cancel_cb = {
+		.security_changed = cancel_read_cb,
+	};
+	struct bt_conn *conn = NULL;
+	bt_addr_le_t scan_result;
+	int err;
+
+	err = bt_enable(NULL);
+	TEST_ASSERT(err == 0, "bt_enable failed (err %d)", err);
+
+	err = bt_conn_cb_register(&cancel_cb);
+	TEST_ASSERT(err == 0, "bt_conn_cb_register failed (err %d)", err);
+
+	err = bt_testlib_scan_find_name(&scan_result, "d1");
+	TEST_ASSERT(err == 0, "Scan failed (err %d)", err);
+
+	err = bt_testlib_connect(&scan_result, &conn);
+	TEST_ASSERT(err == 0, "Connect failed (err %d)", err);
+
+	/* The read is rejected for insufficient security, and
+	 * cancel_read_cb() cancels it once pairing has completed.
+	 */
+	gatt_attr_read(conn, gatt_attr_read_cancelled_cb);
+	WAIT_FOR_FLAG(flag_attr_read_cancelled);
+
+	/* The response to the cancelled read must not complete this one */
+	err = bt_gatt_read(conn, &name_params);
+	TEST_ASSERT(err == 0, "bt_gatt_read failed (err %d)", err);
+	WAIT_FOR_FLAG(flag_name_read);
+
+	err = bt_conn_disconnect(conn, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
+	TEST_ASSERT(err == 0, "Disconnect failed (err %d)", err);
+
+	bt_conn_drop(&conn);
+
+	TEST_PASS("PASS");
+}
+
 static const struct bst_test_instance client_tests[] = {
 	{
 		.test_id = "test_client",
@@ -231,6 +302,10 @@ static const struct bst_test_instance client_tests[] = {
 	{
 		.test_id = "test_client_cancel_retrying",
 		.test_main_f = test_client_cancel_retrying,
+	},
+	{
+		.test_id = "test_client_cancel_resent",
+		.test_main_f = test_client_cancel_resent,
 	},
 	BSTEST_END_MARKER,
 };
