@@ -1820,7 +1820,9 @@ int bt_conn_le_set_default_phy(uint8_t pref_tx_phy, uint8_t pref_rx_phy);
  *  For an established ACL connection the function does not wait for the
  *  controller: a return value of zero means that the disconnect request has
  *  been queued. The request holds its own reference to @p conn, so the caller
- *  may release its reference as soon as the call returns. The
+ *  may release its reference as soon as the call returns. The connection stays
+ *  connected until the controller has accepted the request. Until then, data can
+ *  be sent and is received, unless @p reason is @ref BT_HCI_ERR_AUTH_FAIL. The
  *  @ref bt_conn_cb.disconnected callback is called when the connection has
  *  been terminated. If the controller rejects the request, a warning is
  *  logged, the connection stays connected and the callback is not called. A
