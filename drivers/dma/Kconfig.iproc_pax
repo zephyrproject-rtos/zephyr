@@ -1,4 +1,4 @@
-# Copyright 2020 Broadcom
+# SPDX-FileCopyrightText: Copyright 2020 Broadcom
 # SPDX-License-Identifier: Apache-2.0
 
 config DMA_IPROC_PAX
@@ -6,6 +6,7 @@ config DMA_IPROC_PAX
 	prompt "Broadcom PAX(PCIE<->AXI) DMA driver"
 	default y
 	depends on DT_HAS_BRCM_IPROC_PAX_DMA_V1_ENABLED
+	depends on PCIE_ENDPOINT_HAS_DRIVER
 	select PCIE_ENDPOINT
 
 config DMA_IPROC_PAX_V2
@@ -13,6 +14,7 @@ config DMA_IPROC_PAX_V2
 	prompt "Broadcom PAX(PCIE<->AXI) DMA driver version 2"
 	default y
 	depends on DT_HAS_BRCM_IPROC_PAX_DMA_V2_ENABLED
+	depends on PCIE_ENDPOINT_HAS_DRIVER
 	select PCIE_ENDPOINT
 
 config DMA_IPROC_PAX_V2_INIT_PRIORITY

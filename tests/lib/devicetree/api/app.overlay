@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020 Nordic Semiconductor ASA
+ * SPDX-FileCopyrightText: Copyright (c) 2020 Nordic Semiconductor ASA
  *
  * SPDX-License-Identifier: Apache-2.0
  *
@@ -17,6 +17,7 @@
 
 	chosen {
 		ztest,gpio = &test_nodelabel;
+		ztest,spi-device = &test_spi_dev_no_cs;
 	};
 
 	zephyr,user {

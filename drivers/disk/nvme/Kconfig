@@ -1,9 +1,10 @@
-# Copyright (c) 2022 Intel Corporation
+# SPDX-FileCopyrightText: Copyright (c) 2022 Intel Corporation
 # SPDX-License-Identifier: Apache-2.0
 
 menuconfig NVME
 	bool "NVMe disk"
-	select PCIE
+	depends on PCIE_HOST_HAS_DRIVER
+	select PCIE_HOST
 	select PCIE_MSI
 	select PCIE_MSI_X
 	select PCIE_MSI_MULTI_VECTOR

@@ -1,3 +1,4 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
 # SPDX-License-Identifier: Apache-2.0
 # The contents of this file is based on include/zephyr/linker/common-ram.ld
 # Please keep in sync
@@ -135,7 +136,7 @@ if(CONFIG_LOG)
   zephyr_iterable_section(NAME log_msg_ptr GROUP DATA_REGION ${XIP_ALIGN_WITH_INPUT})
 endif()
 
-if(CONFIG_PCIE)
+if(CONFIG_PCIE_HOST)
   zephyr_iterable_section(NAME pcie_dev GROUP DATA_REGION ${XIP_ALIGN_WITH_INPUT})
 endif()
 

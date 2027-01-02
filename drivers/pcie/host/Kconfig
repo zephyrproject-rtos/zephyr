@@ -1,16 +1,16 @@
 # PCIe/new PCI configuration options
 
-# Copyright (c) 2019 Intel Corporation
+# SPDX-FileCopyrightText: Copyright (c) 2019 Intel Corporation
 # SPDX-License-Identifier: Apache-2.0
 
-menuconfig PCIE
-	bool "New PCI/PCIe Root Complex support"
-	help
-	  This option enables support for new PCI(e) drivers.
+menuconfig PCIE_HOST
+	bool "PCIe Root Complex support"
+	default y if X86
+	depends on PCIE_HOST_HAS_DRIVER
 
-if PCIE
+if PCIE_HOST
 
-module = PCIE
+module = PCIE_HOST
 module-str = pcie
 source "subsys/logging/Kconfig.template.log_config"
 
@@ -19,16 +19,6 @@ config PCIE_INIT_PRIORITY
 	default 41
 	help
 	  PCIe host drivers initialization priority.
-
-ZEPHYR_PCIE_CONTROLLER := zephyr,pcie-controller
-
-config PCIE_CONTROLLER
-	bool "PCIe Controller management"
-	depends on $(dt_chosen_enabled,$(ZEPHYR_PCIE_CONTROLLER))
-	default y
-	help
-	  Add support for PCIe Controller management when not handled by a
-	  system firmware like on x86 platforms.
 
 config PCIE_MSI
 	bool "Support for PCI(e) MSI"
@@ -79,4 +69,4 @@ config PCIE_SHELL
 	help
 	  Enable commands for debugging PCI(e) using the built-in shell.
 
-endif # PCIE
+endif # PCIE_HOST

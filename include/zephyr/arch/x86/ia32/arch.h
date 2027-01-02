@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2014 Wind River Systems, Inc.
+ * SPDX-FileCopyrightText: Copyright (c) 2010-2014 Wind River Systems, Inc.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -221,13 +221,13 @@ typedef struct s_isrList {
 				   (flags_p)); \
 }
 
-#ifdef CONFIG_PCIE
+#ifdef CONFIG_PCIE_HOST
 
 #define ARCH_PCIE_IRQ_CONNECT(bdf_p, irq_p, priority_p,			\
 			      isr_p, isr_param_p, flags_p)		\
 	ARCH_IRQ_CONNECT(irq_p, priority_p, isr_p, isr_param_p, flags_p)
 
-#endif /* CONFIG_PCIE */
+#endif /* CONFIG_PCIE_HOST */
 
 /* Direct interrupts won't work as expected with KPTI turned on, because
  * all non-user accessible pages in the page table are marked non-present.

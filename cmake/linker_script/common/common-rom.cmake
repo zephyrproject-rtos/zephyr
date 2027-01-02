@@ -1,3 +1,4 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
 # SPDX-License-Identifier: Apache-2.0
 # The contents of this file is based on include/zephyr/linker/common-rom.ld
 # and some of include/zephyr/linker/common-rom/*.ld
@@ -174,7 +175,7 @@ if(CONFIG_DNS_SD)
   zephyr_iterable_section(NAME dns_sd_rec KVMA RAM_REGION GROUP RODATA_REGION)
 endif()
 
-if(CONFIG_PCIE)
+if(CONFIG_PCIE_HOST)
   zephyr_iterable_section(NAME irq_alloc KVMA RAM_REGION GROUP RODATA_REGION)
 endif()
 

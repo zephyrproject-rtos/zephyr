@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
 CONFIG_ARM_ARCH_TIMER=y
 
 # Cache management
@@ -15,3 +18,5 @@ CONFIG_UART_INTERRUPT_DRIVEN=y
 
 # Avoid timing skew in tests
 CONFIG_QEMU_ICOUNT=y
+
+CONFIG_PCIE=y
