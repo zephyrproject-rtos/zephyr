@@ -249,6 +249,8 @@
 		reg = <0x16000 0x1000>;
 		interrupts = <21 0>;
 		active-dcdc-output-microvolt = <2500000>;
+		/* LPWKUP_DELAY in SPC timer cycles (10 MHz nominal) */
+		wakeup-delay = <0xaa>;
 	};
 
 	wuu: system-modules@19000 {

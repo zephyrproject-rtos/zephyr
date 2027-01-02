@@ -396,6 +396,8 @@
 		compatible = "nxp,spc";
 		reg = <0x0 0x504>;
 		interrupts = <23 0>;
+		/* LPWKUP_DELAY in SPC timer cycles (10 MHz nominal) */
+		wakeup-delay = <0xcc>;
 	};
 
 	clk_ctrl: clock-controller {

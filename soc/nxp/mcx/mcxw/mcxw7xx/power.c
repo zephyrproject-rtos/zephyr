@@ -12,6 +12,9 @@
 #if DT_HAS_COMPAT_STATUS_OKAY(nxp_vbat)
 #include <fsl_vbat.h>
 #endif
+#if defined(CONFIG_SOC_MCXW70AC)
+#include <zephyr/sys/barrier.h>
+#endif
 
 #include <zephyr/logging/log.h>
 
@@ -23,7 +26,72 @@ LOG_MODULE_DECLARE(soc, CONFIG_SOC_LOG_LEVEL);
 #endif
 #define MCXW7_SPC_ADDR (SPC_Type *)DT_REG_ADDR(DT_INST(0, nxp_spc))
 
-#define MCXW7_LPWKUP_DELAY_10MHz (0xAAU)
+/*
+ * SPC LPWKUP_DELAY in SPC timer cycles (nominal 10 MHz), taken from the
+ * nxp,spc "wakeup-delay" device tree property. The SPC keeps its reset value
+ * when the property is absent.
+ */
+#if DT_NODE_HAS_PROP(DT_INST(0, nxp_spc), wakeup_delay)
+#define MCXW7_LPWKUP_DELAY_10MHz DT_PROP(DT_INST(0, nxp_spc), wakeup_delay)
+#endif
+
+#if defined(CONFIG_SOC_MCXW70AC)
+/*
+ * SPC power up to isolation wake up delay trim (PWR_DELAY_WKUP_TRIM PU2ISO).
+ * The default value is overridden at init to ensure reliable wake up from
+ * low power modes.
+ *
+ * TRIM_LOCK and PWR_DELAY_WKUP_TRIM are internal trim registers that are not
+ * exposed in the SPC_Type structure, so they are accessed with explicit
+ * offsets from the SPC base. Offsets and bit fields come from the SoC
+ * reference manual.
+ */
+#define MCXW70_SPC_PWR_DELAY_WKUP_TRIM_PU2ISO (0x40U)
+
+#define MCXW70_SPC_REG(offset) (*(volatile uint32_t *)((uintptr_t)MCXW7_SPC_ADDR + (offset)))
+
+/* TRIM_LOCK register, offset 0x18 */
+#define MCXW70_SPC_TRIM_LOCK             MCXW70_SPC_REG(0x18U)
+#define MCXW70_SPC_TRIM_LOCK_KEY_MASK    (0xFFFF0000U)
+#define MCXW70_SPC_TRIM_LOCK_KEY_SHIFT   (16U)
+#define MCXW70_SPC_TRIM_LOCK_KEY(x)                                                                \
+	(((uint32_t)(x) << MCXW70_SPC_TRIM_LOCK_KEY_SHIFT) & MCXW70_SPC_TRIM_LOCK_KEY_MASK)
+/* Key pattern expected by the SPC to allow a trim register update */
+#define MCXW70_SPC_TRIM_LOCK_KEY_PATTERN (0x5A5AU)
+#define MCXW70_SPC_TRIM_UNLOCK_MASK      (0x1U)
+
+/* PWR_DELAY_WKUP_TRIM register, offset 0x12C */
+#define MCXW70_SPC_PWR_DELAY_WKUP_TRIM MCXW70_SPC_REG(0x12CU)
+#define MCXW70_SPC_PU2ISO_TRIM_MASK    (0xFF0000U)
+#define MCXW70_SPC_PU2ISO_TRIM_SHIFT   (16U)
+#define MCXW70_SPC_PU2ISO_TRIM(x)                                                                  \
+	(((uint32_t)(x) << MCXW70_SPC_PU2ISO_TRIM_SHIFT) & MCXW70_SPC_PU2ISO_TRIM_MASK)
+
+/*
+ * Override the PU2ISO wake up trim. Only this field is updated, the other
+ * trim fields of the register keep the value loaded from the IFR.
+ */
+static void mcxw70_set_spc_wakeup_trim(void)
+{
+	uint32_t trim;
+
+	/* The trim registers are write protected: unlock them with the key */
+	MCXW70_SPC_TRIM_LOCK = MCXW70_SPC_TRIM_LOCK_KEY(MCXW70_SPC_TRIM_LOCK_KEY_PATTERN) |
+			       MCXW70_SPC_TRIM_UNLOCK_MASK;
+	barrier_dsync_fence_full();
+
+	trim = MCXW70_SPC_PWR_DELAY_WKUP_TRIM;
+	trim &= ~MCXW70_SPC_PU2ISO_TRIM_MASK;
+	trim |= MCXW70_SPC_PU2ISO_TRIM(MCXW70_SPC_PWR_DELAY_WKUP_TRIM_PU2ISO);
+	MCXW70_SPC_PWR_DELAY_WKUP_TRIM = trim;
+
+	/* Commit the trim update before locking the registers again */
+	barrier_dsync_fence_full();
+
+	/* Lock the trim registers back by clearing the unlock bit */
+	MCXW70_SPC_TRIM_LOCK = MCXW70_SPC_TRIM_LOCK_KEY(MCXW70_SPC_TRIM_LOCK_KEY_PATTERN);
+}
+#endif /* CONFIG_SOC_MCXW70AC */
 
 #ifdef CONFIG_SOC_SERIES_MCXW7XX_SHUTDOWN_UNUSED_RAM
 
@@ -356,7 +424,13 @@ __weak void set_spc_configuration(void)
 		LOG_ERR("SPC low-power regulator config failed (%d)", status);
 	}
 
+#if defined(MCXW7_LPWKUP_DELAY_10MHz)
 	SPC_SetLowPowerWakeUpDelay(MCXW7_SPC_ADDR, MCXW7_LPWKUP_DELAY_10MHz);
+#endif
+
+#if defined(CONFIG_SOC_MCXW70AC)
+	mcxw70_set_spc_wakeup_trim();
+#endif
 }
 
 void nxp_mcxw7x_power_init(void)
