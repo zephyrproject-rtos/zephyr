@@ -25,3 +25,11 @@ tests:
       - stm32h5f5j_dk
     integration_platforms:
       - stm32h5f5j_dk
+  sample.net.pps_out.dwmac:
+    platform_allow:
+      - nucleo_h563zi
+      - stm32h5f5j_dk
+    integration_platforms:
+      - nucleo_h563zi
+      - stm32h5f5j_dk
+    extra_args: CONF_FILE="prj.conf;dwmac.conf"

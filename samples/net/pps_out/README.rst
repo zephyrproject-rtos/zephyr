@@ -82,16 +82,23 @@ Twister also builds the sample for :zephyr:board:`stm32h5f5j_dk` to cover the
 native FlexPPS pulse-train path without single-pulse rearming. This is build-only
 coverage, not a calibrated or hardware-validated sample setup.
 
-STM32 FlexPPS provider
-======================
+STM32 FlexPPS providers
+=======================
 
-The STM32 HAL driver supports scheduled output only on STM32H5. It exposes
+The default STM32 HAL driver supports scheduled output only on STM32H5. It exposes
 channel 0 when the MAC supports FlexPPS and :kconfig:option:`CONFIG_PTP_CLOCK_STM32_HAL_OUTPUT`
 is enabled. The first edge must align to the resolution set by
 :kconfig:option:`CONFIG_ETH_STM32_HAL_PTP_CLOCK_SRC_HZ`, meet the minimum lead
 time, and fit the MAC's 32-bit seconds register. If the configured source
 frequency exceeds the MAC timestamp reference, no scheduled channel is
 advertised; timestamping is unchanged.
+
+The generic DesignWare Ethernet QoS (DWMAC) driver exposes the same channel on
+STM32H5 with :kconfig:option:`CONFIG_PTP_CLOCK_DWC_MAC_OUTPUT`. It selects the
+smallest timestamp increment at least as large as its normal increment that
+divides one second exactly. This changes the resolution from 17 ns to 20 ns on
+the Nucleo and from 9 ns to 10 ns on the Discovery Kit. The driver rejects
+unaligned first edges, periods, and exact widths rather than rounding them.
 
 The Nucleo overlay selects ``eth_pps_out_pg8`` in the default pinctrl state of
 ``&ptp_clock``, not the Ethernet MAC node. The Discovery Kit build reuses the
@@ -110,9 +117,14 @@ one-second period. The maximum pulse width depends on the configured rate
 limits, the PTP adjustment API's ±100 percent range, the MAC timestamp
 reference, and the time needed to rearm. The width is at most 500 milliseconds
 and the falling edge plus its guard must fit the MAC's 32-bit seconds range.
-This workaround differs from ST's coarse-correction workaround and has been
-measured on STM32H563. For native pulse trains, the exact high-pulse width must
-be at least one resolution tick shorter than the period.
+This workaround differs from ST's coarse-correction workaround. The STM32H563
+measurements used the HAL driver, not DWMAC.
+
+On these affected devices, DWMAC limits clock rate adjustments to 90% through
+110% of nominal whenever the channel is available, even while idle. Native
+pulse trains on the Discovery Kit retain the normal adjustment range. Their
+exact high-pulse width must be at least one resolution tick shorter than the
+period.
 
 The following STM32H7 devices have the same pulse-train erratum. Scheduled
 output is disabled on these devices because the single-pulse workaround has
@@ -146,12 +158,24 @@ Start ``ptp4l`` on the PTP-capable Ethernet interface:
 Building and Running
 ********************
 
-Build and flash the sample as follows:
+Build and flash the sample with the default STM32 HAL driver:
 
 .. zephyr-app-commands::
    :zephyr-app: samples/net/pps_out
    :board: nucleo_h563zi/stm32h563xx
    :goals: build flash
+   :compact:
+
+To use DWMAC instead, select both configuration files explicitly. Use
+``CONF_FILE`` rather than ``EXTRA_CONF_FILE`` to skip the HAL-specific board
+configuration while retaining the PPS pin overlay. The same selection works
+with ``-b stm32h5f5j_dk``.
+
+.. zephyr-app-commands::
+   :zephyr-app: samples/net/pps_out
+   :board: nucleo_h563zi/stm32h563xx
+   :gen-args: -DCONF_FILE="prj.conf;dwmac.conf"
+   :goals: build
    :compact:
 
 After startup, the sample logs the service-armed configuration and periodic
