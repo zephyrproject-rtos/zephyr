@@ -499,6 +499,8 @@ static int bflb_wpa_supp_set_supp_port(void *if_priv, int authorized, char *bssi
 	rxcntrl |= NXMAC_RX_ACCEPT_DECRYPT_ERR;
 	sys_write32(rxcntrl, NXMAC_RX_CNTRL_REG);
 
+	net_if_dormant_off(bflb_wifi.iface);
+
 	return 0;
 }
 

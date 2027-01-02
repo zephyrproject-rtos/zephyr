@@ -84,14 +84,14 @@ static enum ethernet_hw_caps bflb_wifi_get_capabilities(const struct device *dev
 							struct net_if *iface);
 static int bflb_wifi_init(const struct device *dev);
 
-/* 802.11 assoc complete; bring L2 up so the supplicant can run the 4-way
- * handshake over the data path, and tell it association succeeded.
+/* 802.11 assoc complete; turn the carrier on so the supplicant can run the
+ * 4-way handshake over the data path, and tell it association succeeded. The
+ * interface stays dormant until the supplicant authorizes the port.
  */
 static void handle_associated_event(struct bflb_wifi_dev *d)
 {
 	d->connected = true;
 	net_if_carrier_on(d->iface);
-	net_if_dormant_off(d->iface);
 	bflb_wpa_supp_assoc_event();
 }
 
@@ -100,7 +100,6 @@ static void handle_connected_event(struct bflb_wifi_dev *d, int status)
 	if (status == 0) {
 		d->connected = true;
 		net_if_carrier_on(d->iface);
-		net_if_dormant_off(d->iface);
 	} else {
 		d->connected = false;
 	}
@@ -262,6 +261,7 @@ static void bflb_wifi_iface_init(struct net_if *iface)
 
 	eth_ctx->eth_if_type = L2_ETH_IF_TYPE_WIFI;
 	net_if_carrier_off(iface);
+	net_if_dormant_on(iface);
 	ethernet_init(iface);
 }
 

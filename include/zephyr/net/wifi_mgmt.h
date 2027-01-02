@@ -2722,6 +2722,12 @@ __subsystem struct wifi_native_driver_api {
 	/** Wi-Fi supplicant driver API */
 	const void *wifi_drv_ops;
 #endif
+
+	/** The driver starts the DHCPv4 client of the station itself, so the Wi-Fi
+	 * management layer must not start it on a successful connection. For
+	 * vendor code that reports the connection only once DHCPv4 is done.
+	 */
+	bool sta_dhcpv4_driver_managed;
 };
 
 /** @cond INTERNAL_HIDDEN */

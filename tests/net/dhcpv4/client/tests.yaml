@@ -9,6 +9,9 @@ tests:
   net.dhcpv4_client:
     extra_configs:
       - CONFIG_NET_TC_THREAD_COOPERATIVE=y
+  net.dhcpv4_client.no_init_reboot:
+    extra_configs:
+      - CONFIG_NET_DHCPV4_INIT_REBOOT=n
   net.dhcpv4_client.preempt:
     extra_configs:
       - CONFIG_NET_TC_THREAD_PREEMPTIVE=y

@@ -404,9 +404,15 @@ err_free:
 static int hwsim_supp_deauthenticate(void *if_priv, const char *addr,
 				     unsigned short reason_code)
 {
-	ARG_UNUSED(if_priv);
+	struct hwsim_radio *radio = (struct hwsim_radio *)if_priv;
+
 	ARG_UNUSED(addr);
 	ARG_UNUSED(reason_code);
+
+	/* The station link is lost until the port is authorized again. */
+	if (!radio->ap_mode) {
+		net_if_dormant_on(radio->iface);
+	}
 	return 0;
 }
 
@@ -542,6 +548,7 @@ static int hwsim_supp_start_ap(void *if_priv, struct wpa_driver_ap_params *param
 
 	/* AP is ready to serve clients. */
 	net_if_carrier_on(radio->iface);
+	net_if_dormant_off(radio->iface);
 
 	if (params == NULL) {
 		return -EINVAL;
@@ -688,9 +695,13 @@ static int hwsim_supp_associate(void *if_priv,
 
 static int hwsim_supp_set_supp_port(void *if_priv, int authorized, char *bssid)
 {
-	ARG_UNUSED(if_priv);
-	ARG_UNUSED(authorized);
+	struct hwsim_radio *radio = (struct hwsim_radio *)if_priv;
+
 	ARG_UNUSED(bssid);
+
+	if (authorized) {
+		net_if_dormant_off(radio->iface);
+	}
 	return 0;
 }
 

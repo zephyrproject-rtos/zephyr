@@ -33,6 +33,7 @@
 #include <radio_test/fmac_api.h>
 #endif /* !CONFIG_NRF70_RADIO_TEST */
 #include <host_rpu_umac_if.h>
+#include "sta_link.h"
 
 #define NRF70_DRIVER_VERSION "1."KERNEL_VERSION_STRING
 
@@ -79,6 +80,7 @@ struct nrf_wifi_vif_ctx_zep {
 #endif /* CONFIG_NET_STATISTICS_ETHERNET */
 #ifdef NRF70_OPER_STATE_TRACKED
 	bool authorized;
+	struct nrf_wifi_sta_link sta_link;
 	enum nrf_wifi_fmac_if_carr_state if_carr_state;
 	struct k_work nrf_wifi_net_iface_work;
 #endif /* NRF70_OPER_STATE_TRACKED */
@@ -193,6 +195,7 @@ static inline void nrf_wifi_clear_session_state(struct nrf_wifi_vif_ctx_zep *vif
 	nrf_wifi_clear_txinjection(vif_ctx_zep);
 #ifdef NRF70_OPER_STATE_TRACKED
 	vif_ctx_zep->authorized = false;
+	nrf_wifi_sta_link_lost(&vif_ctx_zep->sta_link);
 	vif_ctx_zep->if_carr_state = NRF_WIFI_FMAC_IF_CARR_STATE_OFF;
 #endif /* NRF70_OPER_STATE_TRACKED */
 }
@@ -213,15 +216,18 @@ static inline void nrf_wifi_refresh_oper_state(struct nrf_wifi_vif_ctx_zep *vif_
  */
 static inline bool nrf_wifi_iface_operational(struct nrf_wifi_vif_ctx_zep *vif_ctx_zep)
 {
-	if (vif_ctx_zep->if_carr_state != NRF_WIFI_FMAC_IF_CARR_STATE_ON) {
-		return false;
-	}
+	bool carrier_on = vif_ctx_zep->if_carr_state == NRF_WIFI_FMAC_IF_CARR_STATE_ON;
 
 	if (vif_ctx_zep->if_type != NRF_WIFI_IFTYPE_STATION) {
+		return carrier_on;
+	}
+
+	if (nrf_wifi_sta_link_operational(&vif_ctx_zep->sta_link, carrier_on,
+					  vif_ctx_zep->authorized)) {
 		return true;
 	}
 
-	return vif_ctx_zep->authorized || nrf_wifi_txinjection_active(vif_ctx_zep);
+	return carrier_on && nrf_wifi_txinjection_active(vif_ctx_zep);
 }
 #endif /* NRF70_OPER_STATE_TRACKED */
 #endif /* !CONFIG_NRF70_RADIO_TEST */

@@ -403,6 +403,10 @@ void nrf_wifi_wpa_supp_event_proc_deauth(void *if_priv,
 		event.deauth_info.locally_generated = 1;
 	}
 
+	nrf_wifi_sta_link_disconnected(&vif_ctx_zep->sta_link, mgmt->bssid,
+				       vif_ctx_zep->authorized);
+	nrf_wifi_refresh_oper_state(vif_ctx_zep);
+
 	if (vif_ctx_zep->supp_drv_if_ctx && vif_ctx_zep->supp_callbk_fns.deauth) {
 		vif_ctx_zep->supp_callbk_fns.deauth(vif_ctx_zep->supp_drv_if_ctx,
 			&event, mgmt);
@@ -443,6 +447,10 @@ void nrf_wifi_wpa_supp_event_proc_disassoc(void *if_priv,
 		event.disassoc_info.ie = mgmt->u.disassoc.variable;
 		event.disassoc_info.ie_len = (frame + frame_len - mgmt->u.disassoc.variable);
 	}
+
+	nrf_wifi_sta_link_disconnected(&vif_ctx_zep->sta_link, mgmt->bssid,
+				       vif_ctx_zep->authorized);
+	nrf_wifi_refresh_oper_state(vif_ctx_zep);
 
 	if (vif_ctx_zep->supp_drv_if_ctx && vif_ctx_zep->supp_callbk_fns.disassoc)	{
 		vif_ctx_zep->supp_callbk_fns.disassoc(vif_ctx_zep->supp_drv_if_ctx, &event);
@@ -521,6 +529,9 @@ int nrf_wifi_wpa_supp_scan2(void *if_priv, struct wpa_driver_scan_params *params
 		LOG_DBG("%s: RPU context not initialized", __func__);
 		goto out;
 	}
+
+	nrf_wifi_sta_link_scan(&vif_ctx_zep->sta_link, vif_ctx_zep->authorized);
+	nrf_wifi_refresh_oper_state(vif_ctx_zep);
 
 	if (vif_ctx_zep->scan_in_progress) {
 		LOG_ERR("%s: Scan already in progress", __func__);
@@ -729,6 +740,9 @@ int nrf_wifi_wpa_supp_deauthenticate(void *if_priv, const char *addr, unsigned s
 		goto out;
 	}
 
+	nrf_wifi_sta_link_lost(&vif_ctx_zep->sta_link);
+	nrf_wifi_refresh_oper_state(vif_ctx_zep);
+
 	memset(&deauth_info, 0, sizeof(deauth_info));
 
 	deauth_info.reason_code = reason_code;
@@ -824,6 +838,7 @@ int nrf_wifi_wpa_supp_authenticate(void *if_priv, struct wpa_driver_auth_params 
 
 	if (params->bssid) {
 		memcpy(auth_info.nrf_wifi_bssid, params->bssid, ETH_ALEN);
+		nrf_wifi_sta_link_join(&vif_ctx_zep->sta_link, params->bssid);
 	}
 
 	if (params->freq) {
@@ -924,6 +939,7 @@ int nrf_wifi_wpa_supp_associate(void *if_priv, struct wpa_driver_associate_param
 
 	if (params->bssid) {
 		memcpy(assoc_info.nrf_wifi_bssid, params->bssid, sizeof(assoc_info.nrf_wifi_bssid));
+		nrf_wifi_sta_link_join(&vif_ctx_zep->sta_link, params->bssid);
 	}
 
 	if (params->freq.freq) {
@@ -1179,12 +1195,19 @@ int nrf_wifi_wpa_set_supp_port(void *if_priv, int authorized, char *bssid)
 
 	if (status != NRF_WIFI_STATUS_SUCCESS) {
 		LOG_ERR("%s: nrf_wifi_sys_fmac_chg_sta failed", __func__);
+		if (authorized) {
+			nrf_wifi_sta_link_lost(&vif_ctx_zep->sta_link);
+			nrf_wifi_refresh_oper_state(vif_ctx_zep);
+		}
 		ret = -1;
 		goto out;
 	}
 
 	if (vif_ctx_zep->if_type == NRF_WIFI_IFTYPE_STATION) {
 		sys_dev_ctx->tx_config.peers[0].authorized = authorized;
+		if (authorized) {
+			nrf_wifi_sta_link_authorized(&vif_ctx_zep->sta_link);
+		}
 		update_dormant = true;
 	}
 
