@@ -34,8 +34,6 @@ struct xpt2046_data {
 	struct k_work work;
 	struct k_work_delayable dwork;
 	uint8_t rbuf[9];
-	uint32_t last_x;
-	uint32_t last_y;
 	bool pressed;
 };
 
@@ -71,7 +69,7 @@ struct measurement {
  * Each follow-up command interleaves with previous conversion.
  * So first command starts at byte 0. Second command starts at byte 2.
  */
-static uint8_t tbuf[9] = {
+static const uint8_t tbuf[9] = {
 	[0] = START | CHANNEL(CH_Z1) | POWER_ON,
 	[2] = START | CHANNEL(CH_Z2) | POWER_ON,
 	[4] = START | CHANNEL(CH_X) | POWER_ON,
@@ -110,7 +108,7 @@ static void xpt2046_release_handler(struct k_work *kw)
 {
 	struct k_work_delayable *dw = k_work_delayable_from_work(kw);
 	struct xpt2046_data *data = CONTAINER_OF(dw, struct xpt2046_data, dwork);
-	struct xpt2046_config *config = (struct xpt2046_config *)data->dev->config;
+	const struct xpt2046_config *config = data->dev->config;
 
 	if (!data->pressed) {
 		return;
@@ -130,10 +128,10 @@ static void xpt2046_release_handler(struct k_work *kw)
 static void xpt2046_work_handler(struct k_work *kw)
 {
 	struct xpt2046_data *data = CONTAINER_OF(kw, struct xpt2046_data, work);
-	struct xpt2046_config *config = (struct xpt2046_config *)data->dev->config;
+	const struct xpt2046_config *config = data->dev->config;
 	int ret;
 
-	const struct spi_buf txb = {.buf = tbuf, .len = sizeof(tbuf)};
+	const struct spi_buf txb = {.buf = (void *)tbuf, .len = sizeof(tbuf)};
 	const struct spi_buf rxb = {.buf = data->rbuf, .len = sizeof(data->rbuf)};
 	const struct spi_buf_set tx_bufs = {.buffers = &txb, .count = 1};
 	const struct spi_buf_set rx_bufs = {.buffers = &rxb, .count = 1};
@@ -180,8 +178,6 @@ static void xpt2046_work_handler(struct k_work *kw)
 		input_report_key(data->dev, INPUT_BTN_TOUCH, 1);
 		input_sync(data->dev);
 
-		data->last_x = x;
-		data->last_y = y;
 		data->pressed = pressed;
 
 		/* Ensure that we send released event */

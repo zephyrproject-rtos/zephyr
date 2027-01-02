@@ -32,8 +32,8 @@ LOG_MODULE_REGISTER(cap12xx, CONFIG_INPUT_LOG_LEVEL);
 #define INTERRUPT_DISABLE    0x00
 
 #define REG_REPEAT_ENABLE 0x28
-#define REPEAT_ENABLE     0xFF
-#define REPEAT_DISABLE    0x00
+#define REPEAT_ENABLE     0xFFU
+#define REPEAT_DISABLE    0x00U
 
 #define REG_SIGNAL_GUARD_ENABLE 0x29
 
@@ -47,7 +47,7 @@ struct cap12xx_config {
 	struct i2c_dt_spec i2c;
 	const uint8_t input_channels;
 	const uint16_t *input_codes;
-	struct gpio_dt_spec *int_gpio;
+	const struct gpio_dt_spec *int_gpio;
 	bool repeat;
 	const uint16_t poll_interval_ms;
 	const uint8_t sensor_gain;
@@ -282,22 +282,13 @@ static int cap12xx_init(const struct device *dev)
 			LOG_ERR("Could not configure interrupt");
 			return ret;
 		}
-		if (config->repeat) {
-			ret = i2c_reg_write_byte_dt(&config->i2c, REG_REPEAT_ENABLE, REPEAT_ENABLE);
-			if (ret < 0) {
-				LOG_ERR("Could not disable repeated interrupts");
-				return ret;
-			}
-			LOG_DBG("cap12xx enabled repeated interrupts");
-		} else {
-			ret = i2c_reg_write_byte_dt(&config->i2c, REG_REPEAT_ENABLE,
-						    REPEAT_DISABLE);
-			if (ret < 0) {
-				LOG_ERR("Could not enable repeated interrupts");
-				return ret;
-			}
-			LOG_DBG("cap12xx disabled repeated interrupts");
+		ret = i2c_reg_write_byte_dt(&config->i2c, REG_REPEAT_ENABLE,
+					    config->repeat ? REPEAT_ENABLE : REPEAT_DISABLE);
+		if (ret < 0) {
+			LOG_ERR("Could not configure repeated interrupts");
+			return ret;
 		}
+		LOG_DBG("cap12xx repeated interrupts %s", config->repeat ? "enabled" : "disabled");
 	}
 	LOG_DBG("%d channels configured", config->input_channels);
 	return 0;
@@ -305,7 +296,7 @@ static int cap12xx_init(const struct device *dev)
 
 #define CAP12XX_INIT(index)                                                                        \
 	IF_ENABLED(DT_INST_NODE_HAS_PROP(index, int_gpios), (                                      \
-	static struct gpio_dt_spec cap12xx_int_gpio_##index =                                      \
+	static const struct gpio_dt_spec cap12xx_int_gpio_##index =                                \
 		GPIO_DT_SPEC_INST_GET(index, int_gpios);))                                         \
 	static const uint16_t cap12xx_input_codes_##index[] = DT_INST_PROP(index, input_codes);    \
 	static const uint8_t cap12xx_signal_guard_##index[] =                                      \
