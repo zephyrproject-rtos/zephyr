@@ -162,7 +162,7 @@ static void adxl345_process_fifo_samples_cb(struct rtio *r, const struct rtio_sq
 	struct adxl345_dev_data *data = (struct adxl345_dev_data *) dev->data;
 	const struct adxl345_dev_config *cfg = (const struct adxl345_dev_config *) dev->config;
 	struct rtio_iodev_sqe *current_sqe = data->sqe;
-	uint16_t fifo_samples = (data->fifo_ent[0]) & SAMPLE_MASK;
+	uint16_t fifo_samples = MIN((data->fifo_ent[0]) & SAMPLE_MASK, ADXL345_MAX_FIFO_SIZE);
 	size_t sample_set_size = SAMPLE_SIZE;
 	uint16_t fifo_bytes = fifo_samples * SAMPLE_SIZE;
 
@@ -247,6 +247,13 @@ static void adxl345_process_fifo_samples_cb(struct rtio *r, const struct rtio_sq
 		struct rtio_sqe *write_fifo_addr = rtio_sqe_acquire(data->rtio_ctx);
 		struct rtio_sqe *read_fifo_data = rtio_sqe_acquire(data->rtio_ctx);
 
+		if (write_fifo_addr == NULL || read_fifo_data == NULL) {
+			LOG_ERR("Failed to acquire RTIO SQE for FIFO read");
+			rtio_sqe_drop_all(data->rtio_ctx);
+			adxl345_stream_fail(data, current_sqe, -ENOMEM);
+			return;
+		}
+
 		data->fifo_samples--;
 		const uint8_t reg_addr = ADXL345_REG_READ(ADXL345_X_AXIS_DATA_0_REG)
 				| ADXL345_MULTIBYTE_FLAG;
@@ -264,13 +271,19 @@ static void adxl345_process_fifo_samples_cb(struct rtio *r, const struct rtio_sq
 		if (i == read_samples - 1U) {
 			struct rtio_sqe *complete_op = rtio_sqe_acquire(data->rtio_ctx);
 
+			if (complete_op == NULL) {
+				LOG_ERR("Failed to acquire RTIO SQE for FIFO completion");
+				rtio_sqe_drop_all(data->rtio_ctx);
+				adxl345_stream_fail(data, current_sqe, -ENOMEM);
+				return;
+			}
+
 			read_fifo_data->flags |= RTIO_SQE_CHAINED;
 			rtio_sqe_prep_callback(complete_op, adxl345_fifo_read_cb, (void *)dev,
 				current_sqe);
 		}
-		rtio_submit(data->rtio_ctx, 0);
-		ARG_UNUSED(rtio_cqe_consume(data->rtio_ctx));
 	}
+	rtio_submit(data->rtio_ctx, 0);
 }
 
 static void adxl345_process_status1_cb(struct rtio *r, const struct rtio_sqe *sqe,
