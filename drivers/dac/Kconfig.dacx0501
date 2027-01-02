@@ -8,7 +8,8 @@ config DAC_DACX0501
 	bool "TI DACx0501 DAC driver"
 	default y
 	depends on DT_HAS_TI_DACX0501_ENABLED
-	select I2C
+	select I2C if $(dt_compat_on_bus,$(DT_COMPAT_TI_DACX0501),i2c)
+	select SPI if $(dt_compat_on_bus,$(DT_COMPAT_TI_DACX0501),spi)
 	help
 	  Enable the driver for the TI DACx0501.
 
@@ -18,6 +19,7 @@ config DAC_DACX0501_INIT_PRIORITY
 	int "Init priority"
 	default 80
 	help
-	  TI DACx0501 DAC device driver initialization priority. Must be greater than I2C_INIT_PRIORITY.
+	  TI DACx0501 DAC device driver initialization priority. Must be greater than
+	  I2C_INIT_PRIORITY or SPI_INIT_PRIORITY.
 
 endif # DAC_DACX0501

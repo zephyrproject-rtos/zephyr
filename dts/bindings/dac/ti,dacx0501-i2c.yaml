@@ -1,0 +1,23 @@
+# Copyright (c) 2024 Google, LLC.
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  TI DACx0501 12 to 16 bit DAC series for DAC60501, DAC70501 and DAC80501 devices,
+  on an I2C bus (SPI2C pin high, sampled at power-up).
+
+  The driver reads the resolution from the DEVICE_ID register, and fails to
+  initialize when the STATUS register reports a reference alarm (REF-ALARM).
+
+compatible: "ti,dacx0501"
+
+include: ["i2c-device.yaml", "ti,dacx0501-common.yaml"]
+
+examples:
+  - |
+    /* VDD=3.3V, internal reference */
+    dac80501: dac80501@48 {
+      compatible = "ti,dacx0501";
+      voltage-reference = "internal";
+      output-gain = "div2-mul2";
+      reg = <0x48>;
+    }
