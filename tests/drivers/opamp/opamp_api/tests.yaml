@@ -21,3 +21,7 @@ tests:
   drivers.opamp.api.am13_pga:
     depends_on: opamp
     filter: dt_compat_enabled("ti,am13-pga")
+
+  drivers.opamp.api.mspm0_gpamp:
+    depends_on: opamp
+    filter: dt_compat_enabled("ti,mspm0-gpamp")

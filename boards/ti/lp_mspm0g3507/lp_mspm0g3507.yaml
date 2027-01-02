@@ -17,6 +17,7 @@ supported:
   - dac
   - dma
   - hwinfo
+  - opamp
   - pwm
   - i2c
   - spi

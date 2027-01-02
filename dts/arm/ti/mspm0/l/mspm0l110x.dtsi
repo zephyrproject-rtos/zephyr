@@ -9,6 +9,13 @@
 #include <ti/mspm0/l/mspm0l.dtsi>
 #include <ti/mspm0/l/mspm0l110x-pinctrl.dtsi>
 
+&sysctl {
+	gpamp: gpamp {
+		compatible = "ti,mspm0-gpamp";
+		status = "disabled";
+	};
+};
+
 /delete-node/ &gpiob;
 
 &gpioa {

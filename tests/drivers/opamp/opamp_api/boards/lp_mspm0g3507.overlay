@@ -1,0 +1,18 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Texas Instruments
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	zephyr,user {
+		opamp = <&gpamp>;
+	};
+};
+
+&gpamp {
+	functional-mode = "follower";
+	/* The follower has a fixed gain of 1. Listing it makes the test call opamp_set_gain() */
+	programmable-gain = "OPAMP_GAIN_1";
+	ti,outpin-enable;
+	status = "okay";
+};
