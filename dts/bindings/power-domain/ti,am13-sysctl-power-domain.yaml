@@ -1,0 +1,39 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Texas Instruments Incorporated
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Texas Instruments AM13E SYSCTL peripheral power domain.
+
+  One node per peripheral power enable bit in the SYSCTL PWREN_MCPERIPH and
+  PWREN_SYSPERIPH registers (AM13E230x TRM, SPRUJF2). The node is a child of
+  the SYSCTL node, and its reg is the domain ID, encoded with AM13_PD() from
+  <zephyr/dt-bindings/power/ti_am13_power.h>. Peripherals reference their
+  node through the power-domains property.
+
+compatible: "ti,am13-sysctl-power-domain"
+
+include: power-domain.yaml
+
+properties:
+  reg:
+    required: true
+    description: |
+      Power domain ID, encoded with AM13_PD(bank, bit).
+
+  "#power-domain-cells":
+    const: 0
+
+examples:
+  - |
+    #include <zephyr/dt-bindings/power/ti_am13_power.h>
+
+    &sysctl {
+        #address-cells = <1>;
+        #size-cells = <0>;
+
+        pd_xbar: power-domain@e {
+            compatible = "ti,am13-sysctl-power-domain";
+            reg = <AM13_PD(AM13_PD_MCPERIPH, 14)>;
+            #power-domain-cells = <0>;
+        };
+    };
