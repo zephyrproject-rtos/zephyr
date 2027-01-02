@@ -1,0 +1,35 @@
+board:
+  name: nrf54ls05dk
+  full_name: nRF54LS05 DK
+  vendor: nordic
+  socs:
+  - name: nrf54ls05a
+  - name: nrf54ls05b
+runners:
+  run_once:
+    '--recover':
+    - runners:
+      - nrfutil
+      run: first
+      groups:
+      - boards:
+        - nrf54ls05dk/nrf54ls05a/cpuapp
+        - nrf54ls05dk/nrf54ls05b/cpuapp
+    '--erase':
+    - runners:
+      - jlink
+      - nrfutil
+      run: first
+      groups:
+      - boards:
+        - nrf54ls05dk/nrf54ls05a/cpuapp
+        - nrf54ls05dk/nrf54ls05b/cpuapp
+    '--reset':
+    - runners:
+      - jlink
+      - nrfutil
+      run: last
+      groups:
+      - boards:
+        - nrf54ls05dk/nrf54ls05a/cpuapp
+        - nrf54ls05dk/nrf54ls05b/cpuapp

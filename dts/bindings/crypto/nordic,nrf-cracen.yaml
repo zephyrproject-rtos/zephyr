@@ -8,7 +8,8 @@ description: |
   engine), the RNG (true random number generator) and the PKE/IKG (public key
   engine) modules. The device instance owns initialisation of the nrfx CRACEN
   library, and arbitrates access to the hardware between its users, such as
-  the "nordic,nrf-cracen-ctrdrbg" entropy driver, which must be a child node.
+  the "nordic,nrf-cracen-ctrdrbg" or "nordic,nrf-cracen-trng" entropy driver,
+  which must be a child node.
 
 compatible: "nordic,nrf-cracen"
 

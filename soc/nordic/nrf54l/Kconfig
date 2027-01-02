@@ -62,6 +62,14 @@ config SOC_NRF54LM20B_CPUAPP
 	select CPU_HAS_FPU
 	select HAS_SWO
 
+config SOC_NRF54LS05A_CPUAPP
+	select SOC_NRF54L_CPUAPP_COMMON
+	select CPU_HAS_ARM_MPU
+
+config SOC_NRF54LS05B_CPUAPP
+	select SOC_NRF54L_CPUAPP_COMMON
+	select CPU_HAS_ARM_MPU
+
 config SOC_NRF54LV10A_CPUAPP
 	select SOC_NRF54L_CPUAPP_COMMON
 	select ARMV8_M_DSP
@@ -122,6 +130,13 @@ config SOC_NRF54LM20A_DEVELOP_IN_NRF54LM20B
 	help
 	  The nrf54lm20dk board can be used to develop the nRF54LM20A or nRF54LM20B SoCs
 	  onto the nRF54LM20B DK. This symbol needs to be considered by certain system
+	  initialization functionality residing in SoC erratas.
+
+config SOC_NRF54LS05A_DEVELOP_IN_NRF54LS05B
+	bool
+	help
+	  The nrf54ls05dk board can be used to develop the nRF54LS05A or nRF54LS05B SoCs
+	  onto the nRF54LS05B DK. This symbol needs to be considered by certain system
 	  initialization functionality residing in SoC erratas.
 
 config SOC_NRF54L10_DEVELOP_IN_NRF54L15

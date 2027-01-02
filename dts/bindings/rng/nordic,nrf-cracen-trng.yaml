@@ -1,0 +1,19 @@
+# Copyright (c) 2026 Nordic Semiconductor ASA
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+    Nordic nRF CRACEN TRNG (True Random Number Generator)
+
+    Entropy source reading the CRACEN TRNG directly, for devices whose CRACEN has no
+    CryptoMaster and therefore cannot run the "nordic,nrf-cracen-ctrdrbg" driver.
+
+    This driver cannot be used in conjunction with the nRF security PSA solution, as both
+    would attempt to use the CRACEN HW exclusively; When that is enabled, zephyr,psa-crypto-rng
+    should be selected instead.
+
+    The node must be a child of the "nordic,nrf-cracen" peripheral node, which initialises the
+    CRACEN library and synchronises access to the hardware.
+
+compatible: "nordic,nrf-cracen-trng"
+
+include: base.yaml
