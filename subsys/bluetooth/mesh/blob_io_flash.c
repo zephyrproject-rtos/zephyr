@@ -41,10 +41,17 @@ static int test_flash_area(uint8_t area_id, off_t offset)
 		return -ENODEV;
 	}
 
-	if ((flash_params_get_erase_cap(fparam) & FLASH_ERASE_C_EXPLICIT) &&
+	/* The per-chunk write buffer is sized by the configured maximum, so it
+	 * only fits the aligned writes of a device whose write block size
+	 * divides it. Devices without explicit erase read-modify-write through
+	 * the same buffer, so the check applies to them too unless the block
+	 * cache is used instead.
+	 */
+	if ((!IS_ENABLED(CONFIG_BT_MESH_BLOB_IO_FLASH_BLOCK_CACHE) ||
+	     (flash_params_get_erase_cap(fparam) & FLASH_ERASE_C_EXPLICIT)) &&
 	    CONFIG_BT_MESH_BLOB_IO_FLASH_WRITE_BLOCK_SIZE_MAX % align) {
 		LOG_ERR("CONFIG_BT_MESH_BLOB_IO_FLASH_WRITE_BLOCK_SIZE_MAX must be set to a\n"
-			"multiple of the write block size for the flash deviced used.");
+			"multiple of the write block size (%u) for the flash device used.", align);
 		return -EINVAL;
 	}
 
@@ -267,6 +274,13 @@ static int wr_chunk(const struct bt_mesh_blob_io *io,
 	int start_pad = area_offset % write_block_size;
 	off_t aligned_offset = ROUND_DOWN(area_offset, write_block_size);
 	size_t write_size = ROUND_UP(start_pad + chunk->size, write_block_size);
+
+	/* Guaranteed by test_flash_area() and the BLOB Server chunk size limit;
+	 * checked here as well since the buffer is filled from flash below.
+	 */
+	if (write_size > sizeof(buf)) {
+		return -EINVAL;
+	}
 
 	if (!(flash_params_get_erase_cap(fparam) & FLASH_ERASE_C_EXPLICIT)) {
 		/*
