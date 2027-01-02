@@ -348,20 +348,35 @@ static uint8_t bits2bytes(spi_operation_t operation)
  */
 static __aligned(32) uint32_t dummy_rx_tx_buffer __nocache;
 
+static void spi_stm32_dma_set_size(struct spi_stm32_data *data, uint8_t dfs)
+{
+	struct dma_config *rx_cfg = &data->dma_rx.dma_cfg, *tx_cfg = &data->dma_tx.dma_cfg;
+
+	if (rx_cfg->source_data_size != dfs) {
+		/* Data size change => force DMA reconfiguration */
+		data->dma_tx.dma_blk_cfg.dest_address = 0;
+		data->dma_rx.dma_blk_cfg.source_address = 0;
+	}
+
+	rx_cfg->source_data_size = rx_cfg->source_burst_length = dfs;
+	rx_cfg->dest_data_size   = rx_cfg->dest_burst_length   = dfs;
+	tx_cfg->source_data_size = tx_cfg->source_burst_length = dfs;
+	tx_cfg->dest_data_size   = tx_cfg->dest_burst_length   = dfs;
+}
+
 static int spi_stm32_dma_tx_load(const struct device *dev, const uint8_t *buf, size_t len)
 {
 	const struct spi_stm32_config *cfg = dev->config;
 	struct spi_stm32_data *data = dev->data;
 	struct dma_block_config *blk_cfg;
+	uint32_t src_adj;
+	uintptr_t src_addr = 0;
+	int ret;
 
 	/* remember active TX DMA channel (used in callback) */
 	struct stream *stream = &data->dma_tx;
 
 	blk_cfg = &stream->dma_blk_cfg;
-
-	/* prepare the block for this TX DMA channel */
-	memset(blk_cfg, 0, sizeof(struct dma_block_config));
-	blk_cfg->block_size = len;
 
 	/* tx direction has memory as source and periph as dest. */
 	if (buf == NULL || len == 0) {
@@ -370,22 +385,34 @@ static int spi_stm32_dma_tx_load(const struct device *dev, const uint8_t *buf, s
 #if SPI_STM32_MANUAL_CACHE_COHERENCY_REQUIRED
 		sys_cache_data_flush_range((void *)&dummy_rx_tx_buffer, sizeof(uint32_t));
 #endif /* SPI_STM32_MANUAL_CACHE_COHERENCY_REQUIRED */
-		blk_cfg->source_address = (uint32_t)&dummy_rx_tx_buffer;
-		blk_cfg->source_addr_adj = DMA_ADDR_ADJ_NO_CHANGE;
+		src_adj = DMA_ADDR_ADJ_NO_CHANGE;
+		src_addr = (uintptr_t)&dummy_rx_tx_buffer;
 	} else {
+		if (data->dma_tx.src_addr_increment) {
+			src_adj = DMA_ADDR_ADJ_INCREMENT;
+		} else {
+			src_adj = DMA_ADDR_ADJ_NO_CHANGE;
+		}
+		src_addr = (uintptr_t)buf;
 #ifdef CONFIG_SPI_STM32_DMA_CACHED_MEMORY
 		if (stm32_buf_is_cached((uintptr_t)buf, len)) {
 			sys_cache_data_flush_range((void *)buf, len);
 		}
 #endif /* CONFIG_SPI_STM32_DMA_CACHED_MEMORY */
-		blk_cfg->source_address = (uint32_t)buf;
-		if (data->dma_tx.src_addr_increment) {
-			blk_cfg->source_addr_adj = DMA_ADDR_ADJ_INCREMENT;
-		} else {
-			blk_cfg->source_addr_adj = DMA_ADDR_ADJ_NO_CHANGE;
-		}
 	}
 
+	/* Check if we can call dma_reload instead of dma_config */
+	if ((blk_cfg->dest_address == ll_dma_get_reg_addr(cfg->spi, SPI_STM32_DMA_TX)) &&
+	    (src_adj == blk_cfg->source_addr_adj)) {
+		return dma_reload(data->dma_tx.dma_dev, data->dma_tx.channel, src_addr,
+				  blk_cfg->dest_address, len);
+	}
+
+	/* prepare the block for this TX DMA channel */
+	memset(blk_cfg, 0, sizeof(struct dma_block_config));
+	blk_cfg->block_size = len;
+	blk_cfg->source_addr_adj = src_adj;
+	blk_cfg->source_address = src_addr;
 	blk_cfg->dest_address = ll_dma_get_reg_addr(cfg->spi, SPI_STM32_DMA_TX);
 	/* fifo mode NOT USED there */
 	if (data->dma_tx.dst_addr_increment) {
@@ -402,7 +429,13 @@ static int spi_stm32_dma_tx_load(const struct device *dev, const uint8_t *buf, s
 	/* Pass SPI device as callback context */
 	stream->dma_cfg.user_data = (void *)dev;
 	/* pass our client origin to the dma: data->dma_tx.dma_channel */
-	return dma_config(data->dma_tx.dma_dev, data->dma_tx.channel, &stream->dma_cfg);
+	ret = dma_config(data->dma_tx.dma_dev, data->dma_tx.channel, &stream->dma_cfg);
+	/* the channel is the actual stream from 0 */
+	if (ret != 0) {
+		/* Prevent dma_reload after failed dma_config */
+		blk_cfg->dest_address = 0;
+	}
+	return ret;
 }
 
 static int spi_stm32_dma_rx_load(const struct device *dev, uint8_t *buf, size_t len)
@@ -410,37 +443,47 @@ static int spi_stm32_dma_rx_load(const struct device *dev, uint8_t *buf, size_t 
 	const struct spi_stm32_config *cfg = dev->config;
 	struct spi_stm32_data *data = dev->data;
 	struct dma_block_config *blk_cfg;
+	uint32_t dest_adj;
+	uintptr_t dest_addr = 0;
+	int ret;
 
 	/* retrieve active RX DMA channel (used in callback) */
 	struct stream *stream = &data->dma_rx;
 
 	blk_cfg = &stream->dma_blk_cfg;
 
-	/* prepare the block for this RX DMA channel */
-	memset(blk_cfg, 0, sizeof(struct dma_block_config));
-	blk_cfg->block_size = len;
-
-
 	/* rx direction has periph as source and mem as dest. */
 	if (buf == NULL || len == 0) {
 		/* if rx buff is null, then write data to dummy address. */
-		blk_cfg->dest_address = (uint32_t)&dummy_rx_tx_buffer;
-		blk_cfg->dest_addr_adj = DMA_ADDR_ADJ_NO_CHANGE;
+		dest_adj = DMA_ADDR_ADJ_NO_CHANGE;
+		dest_addr = (uintptr_t)&dummy_rx_tx_buffer;
 	} else {
+		if (data->dma_rx.dst_addr_increment) {
+			dest_adj = DMA_ADDR_ADJ_INCREMENT;
+		} else {
+			dest_adj = DMA_ADDR_ADJ_NO_CHANGE;
+		}
+		dest_addr = (uintptr_t)buf;
 #ifdef CONFIG_SPI_STM32_DMA_CACHED_MEMORY
 		/* Clean too: the TX buffer may share these lines and is cleaned only later */
 		if (stm32_buf_is_cached((uintptr_t)buf, len)) {
 			sys_cache_data_flush_and_invd_range(buf, len);
 		}
 #endif /* CONFIG_SPI_STM32_DMA_CACHED_MEMORY */
-		blk_cfg->dest_address = (uint32_t)buf;
-		if (data->dma_rx.dst_addr_increment) {
-			blk_cfg->dest_addr_adj = DMA_ADDR_ADJ_INCREMENT;
-		} else {
-			blk_cfg->dest_addr_adj = DMA_ADDR_ADJ_NO_CHANGE;
-		}
 	}
 
+	/* Check if we can call dma_reload instead of dma_config */
+	if ((blk_cfg->source_address == ll_dma_get_reg_addr(cfg->spi, SPI_STM32_DMA_RX)) &&
+	    (dest_adj == blk_cfg->dest_addr_adj)) {
+		return dma_reload(data->dma_rx.dma_dev, data->dma_rx.channel,
+				  blk_cfg->source_address, dest_addr, len);
+	}
+
+	/* prepare the block for this RX DMA channel */
+	memset(blk_cfg, 0, sizeof(struct dma_block_config));
+	blk_cfg->block_size = len;
+	blk_cfg->dest_addr_adj = dest_adj;
+	blk_cfg->dest_address = dest_addr;
 	blk_cfg->source_address = ll_dma_get_reg_addr(cfg->spi, SPI_STM32_DMA_RX);
 	if (data->dma_rx.src_addr_increment) {
 		blk_cfg->source_addr_adj = DMA_ADDR_ADJ_INCREMENT;
@@ -457,38 +500,42 @@ static int spi_stm32_dma_rx_load(const struct device *dev, uint8_t *buf, size_t 
 
 
 	/* pass our client origin to the dma: data->dma_rx.channel */
-	return dma_config(data->dma_rx.dma_dev, data->dma_rx.channel, &stream->dma_cfg);
+	ret = dma_config(data->dma_rx.dma_dev, data->dma_rx.channel, &stream->dma_cfg);
+	/* the channel is the actual stream from 0 */
+	if (ret != 0) {
+		/* Prevent dma_reload after failed dma_config */
+		blk_cfg->source_address = 0;
+	}
+	return ret;
 }
 
-static int spi_dma_move_rx_buffers(const struct device *dev, size_t len)
-{
-	struct spi_stm32_data *data = dev->data;
-	size_t dma_segment_len;
-
-	dma_segment_len = len * data->dma_rx.dma_cfg.dest_data_size;
-	return spi_stm32_dma_rx_load(dev, data->ctx.rx_buf, dma_segment_len);
-}
-
-static int spi_dma_move_tx_buffers(const struct device *dev, size_t len)
-{
-	struct spi_stm32_data *data = dev->data;
-	size_t dma_segment_len;
-
-	dma_segment_len = len * data->dma_tx.dma_cfg.source_data_size;
-	return spi_stm32_dma_tx_load(dev, data->ctx.tx_buf, dma_segment_len);
-}
-
-static int spi_dma_move_buffers(const struct device *dev, size_t len)
+static int spi_dma_move_buffers(const struct device *dev, uint32_t transfer_dir)
 {
 	int ret;
+	struct spi_stm32_data *data = dev->data;
+	uint32_t max_len = 0xFFFFU / data->dma_tx.dma_cfg.source_data_size;
 
-	ret = spi_dma_move_rx_buffers(dev, len);
+	if (transfer_dir == STM32_SPI_FULL_DUPLEX) {
+		uint32_t len = spi_context_max_continuous_chunk(&data->ctx);
 
-	if (ret != 0) {
-		return ret;
+		data->tx_len = data->rx_len = MIN(len, max_len);
+		ret = spi_stm32_dma_rx_load(dev, data->ctx.rx_buf,
+					    data->rx_len * data->dma_rx.dma_cfg.dest_data_size);
+		if (ret != 0) {
+			return ret;
+		}
+
+		return spi_stm32_dma_tx_load(dev, data->ctx.tx_buf,
+					     data->tx_len * data->dma_tx.dma_cfg.source_data_size);
+	} else if (transfer_dir == STM32_SPI_HALF_DUPLEX_TX) {
+		data->tx_len = MIN(data->ctx.tx_len, max_len);
+		return spi_stm32_dma_tx_load(dev, data->ctx.tx_buf,
+					     data->tx_len * data->dma_tx.dma_cfg.source_data_size);
+	} else {
+		data->rx_len = MIN(data->ctx.rx_len, max_len);
+		return spi_stm32_dma_rx_load(dev, data->ctx.rx_buf,
+					     data->rx_len * data->dma_rx.dma_cfg.dest_data_size);
 	}
-
-	return spi_dma_move_tx_buffers(dev, len);
 }
 
 static void spi_dma_enable_requests(SPI_TypeDef *spi)
@@ -543,7 +590,6 @@ static void spi_stm32_dma_rx_done(const struct device *dev, const struct spi_con
 	}
 #endif /* CONFIG_SPI_STM32_ERRATA_BUSY */
 
-#ifndef CONFIG_SPI_RTIO
 #ifdef CONFIG_SPI_STM32_DMA_CACHED_MEMORY
 	if (transfer_dir != STM32_SPI_HALF_DUPLEX_TX) {
 		size_t rx_bytes = data->rx_len * dfs;
@@ -562,7 +608,6 @@ static void spi_stm32_dma_rx_done(const struct device *dev, const struct spi_con
 	} else {
 		spi_context_update_rx(&data->ctx, dfs, data->rx_len);
 	}
-#endif /* !CONFIG_SPI_RTIO */
 
 	data->tx_len = data->rx_len = 0U;
 }
@@ -1202,33 +1247,15 @@ static void spi_stm32_iodev_msg_start(const struct device *dev, struct spi_confi
 		}
 #endif /* CONFIG_DCACHE */
 		uint32_t transfer_dir = LL_SPI_GetTransferDirection(spi);
-		size_t dma_len;
 		int ret = 0;
 
-		struct dma_config *rx_cfg = &data->dma_rx.dma_cfg;
-		struct dma_config *tx_cfg = &data->dma_tx.dma_cfg;
-
-		rx_cfg->source_data_size = rx_cfg->source_burst_length = dfs;
-		rx_cfg->dest_data_size   = rx_cfg->dest_burst_length   = dfs;
-		tx_cfg->source_data_size = tx_cfg->source_burst_length = dfs;
-		tx_cfg->dest_data_size   = tx_cfg->dest_burst_length   = dfs;
+		spi_stm32_dma_set_size(data, dfs);
 
 		spi_dma_enable_requests(spi);
 
 		data->status_flags = 0;
-		data->tx_len = data->ctx.tx_len;
-		data->rx_len = data->ctx.rx_len;
 
-		if (transfer_dir == STM32_SPI_FULL_DUPLEX) {
-			dma_len = spi_context_max_continuous_chunk(&data->ctx);
-			ret = spi_dma_move_buffers(dev, dma_len);
-		} else if (transfer_dir == STM32_SPI_HALF_DUPLEX_TX) {
-			dma_len = data->ctx.tx_len;
-			ret = spi_dma_move_tx_buffers(dev, dma_len);
-		} else {
-			dma_len = data->ctx.rx_len;
-			ret = spi_dma_move_rx_buffers(dev, dma_len);
-		}
+		ret = spi_dma_move_buffers(dev, transfer_dir);
 		if (ret != 0) {
 			LOG_ERR("Failed to configure SPI DMA transfer");
 			spi_stm32_iodev_complete(dev, -EIO);
@@ -1309,8 +1336,27 @@ static void spi_stm32_iodev_complete(const struct device *dev, int status)
 {
 	struct spi_stm32_data *data = dev->data;
 	struct spi_rtio *rtio_ctx = data->rtio_ctx;
+	struct spi_dt_spec *dt_spec = rtio_ctx->txn_curr->sqe.iodev->data;
+	struct spi_config *config = &dt_spec->config;
 
-	if (status == 0 && (rtio_ctx->txn_curr->sqe.flags & RTIO_SQE_TRANSACTION) != 0) {
+	if (status == 0 && ((data->ctx.rx_len > 0) || (data->ctx.tx_len > 0))) {
+		const struct spi_stm32_config *cfg = dev->config;
+		SPI_TypeDef *spi = cfg->spi;
+		uint32_t transfer_dir = ll_get_transfer_direction(spi);
+		uint8_t dfs = bits2bytes(config->operation);
+
+		if (transfer_dir == STM32_SPI_FULL_DUPLEX) {
+			spi_stm32_iodev_msg_start(dev, config, data->ctx.tx_buf,
+						  data->ctx.rx_buf, data->ctx.tx_len * dfs);
+		} else if (transfer_dir == STM32_SPI_HALF_DUPLEX_TX) {
+			spi_stm32_iodev_msg_start(dev, config, data->ctx.tx_buf,
+						  NULL, data->ctx.tx_len * dfs);
+		} else {
+			spi_stm32_iodev_msg_start(dev, config, NULL,
+						  data->ctx.rx_buf, data->ctx.rx_len * dfs);
+		}
+
+	} else if (status == 0 && (rtio_ctx->txn_curr->sqe.flags & RTIO_SQE_TRANSACTION) != 0) {
 		rtio_ctx->txn_curr = rtio_txn_next(rtio_ctx->txn_curr);
 		spi_stm32_iodev_start(dev);
 	} else {
@@ -2208,7 +2254,6 @@ static void dma_callback_async(const struct device *spi_dev, uint32_t channel, i
 	SPI_TypeDef *spi = cfg->spi;
 	unsigned int key = irq_lock();
 	int ret = 0;
-	__maybe_unused size_t dma_len;
 
 	if (status < 0) {
 		LOG_ERR("DMA callback error with channel %d.", channel);
@@ -2262,13 +2307,9 @@ static void dma_callback_async(const struct device *spi_dev, uint32_t channel, i
 
 	if ((data->status_flags & SPI_STM32_DMA_DONE_FLAG) == SPI_STM32_DMA_DONE_FLAG) {
 #ifndef CONFIG_SPI_RTIO
-		dma_len = spi_context_max_continuous_chunk(&data->ctx);
-		if (dma_len != 0U) {
-			data->tx_len = data->ctx.tx_len;
-			data->rx_len = data->ctx.rx_len;
+		if (spi_context_max_continuous_chunk(&data->ctx) != 0U) {
 			data->status_flags = 0U;
-
-			ret = spi_dma_move_buffers(spi_dev, dma_len);
+			ret = spi_dma_move_buffers(spi_dev, STM32_SPI_FULL_DUPLEX);
 			if (ret != 0) {
 				LOG_ERR("spi_dma_move_buffers err %d", ret);
 				goto end;
@@ -2367,7 +2408,6 @@ static int transceive_dma(const struct device *dev,
 	const struct spi_stm32_config *cfg = dev->config;
 	struct spi_stm32_data *data = dev->data;
 	SPI_TypeDef *spi = cfg->spi;
-	struct dma_config *rx_cfg = &data->dma_rx.dma_cfg, *tx_cfg = &data->dma_tx.dma_cfg;
 	uint32_t transfer_dir = ll_get_transfer_direction(spi);
 	int ret;
 	int err;
@@ -2381,10 +2421,7 @@ static int transceive_dma(const struct device *dev,
 
 	k_sem_reset(&data->status_sem);
 
-	rx_cfg->source_data_size = rx_cfg->source_burst_length = dfs;
-	rx_cfg->dest_data_size = rx_cfg->dest_burst_length = dfs;
-	tx_cfg->source_data_size = tx_cfg->source_burst_length = dfs;
-	tx_cfg->dest_data_size = tx_cfg->dest_burst_length = dfs;
+	spi_stm32_dma_set_size(data, dfs);
 
 #ifdef CONFIG_SPI_STM32_DMA_RX_AUTO_SUSPEND
 	/*
@@ -2408,17 +2445,7 @@ static int transceive_dma(const struct device *dev,
 	do {
 		data->status_flags = 0;
 
-		if (transfer_dir == STM32_SPI_FULL_DUPLEX) {
-			data->tx_len = data->rx_len = spi_context_max_continuous_chunk(&data->ctx);
-			ret = spi_dma_move_buffers(dev, data->tx_len);
-		} else if (transfer_dir == STM32_SPI_HALF_DUPLEX_TX) {
-			data->tx_len = data->ctx.tx_len;
-			ret = spi_dma_move_tx_buffers(dev, data->tx_len);
-		} else {
-			data->rx_len = data->ctx.rx_len;
-			ret = spi_dma_move_rx_buffers(dev, data->rx_len);
-		}
-
+		ret = spi_dma_move_buffers(dev, transfer_dir);
 		if (ret != 0) {
 			break;
 		}
