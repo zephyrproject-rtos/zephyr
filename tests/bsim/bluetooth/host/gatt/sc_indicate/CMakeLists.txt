@@ -20,6 +20,9 @@ target_sources(app PRIVATE
   src/central.c
   src/peripheral.c
   src/bs_bt_utils.c
+  src/sc_common.c
+  src/unconfirmed.c
+  src/keep.c
 )
 
 zephyr_include_directories(
