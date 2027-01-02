@@ -24,7 +24,6 @@
 
 	chosen {
 		zephyr,console = &uart120;
-		zephyr,code-partition = &cpuflpr_code_partition;
 		zephyr,flash = &mram1x;
 		zephyr,sram = &cpuflpr_code_data;
 		zephyr,shell-uart = &uart120;
