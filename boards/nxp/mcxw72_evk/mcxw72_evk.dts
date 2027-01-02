@@ -24,3 +24,7 @@
 		zephyr,crc = &crc;
 	};
 };
+
+&edma {
+	status = "okay";
+};
