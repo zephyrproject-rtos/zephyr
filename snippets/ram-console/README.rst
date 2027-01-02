@@ -13,7 +13,7 @@ Overview
 This snippet redirects console output to a RAM buffer. The RAM console
 buffer is a global array located in RAM region by default, whose address
 is unknown before building. The RAM console driver also supports using
-a dedicated section for the RAM console buffer with prefined address.
+a dedicated section for the RAM console buffer with predefined address.
 
 How to enable RAM console buffer section
 ****************************************

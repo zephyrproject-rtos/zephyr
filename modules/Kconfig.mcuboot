@@ -194,7 +194,7 @@ choice MCUBOOT_BOOTLOADER_MODE
 	default MCUBOOT_BOOTLOADER_MODE_SWAP_USING_OFFSET
 	help
 	  Informs application build on assumed MCUboot mode of operation.
-	  This is important for validataing application against DT configuration,
+	  This is important for validating application against DT configuration,
 	  which is done by west sign.
 
 config MCUBOOT_BOOTLOADER_MODE_SINGLE_APP
