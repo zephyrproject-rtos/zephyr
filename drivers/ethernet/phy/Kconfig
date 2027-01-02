@@ -126,6 +126,17 @@ config PHY_TI_DP83825
 	help
 	  Enable TI DP83825 Ethernet PHY Driver
 
+config PHY_TI_DP83TC81X
+	bool "TI DP83TC81X PHY Driver"
+	default y
+	depends on DT_HAS_TI_DP83TC81X_ENABLED
+	select MDIO
+	select GPIO if ($(dt_compat_any_has_prop,$(DT_COMPAT_TI_DP83TC81X),reset-gpios) || \
+			$(dt_compat_any_has_prop,$(DT_COMPAT_TI_DP83TC81X),int-gpios))
+	help
+	  Enable TI DP83TC811, DP83TC812, DP83TC813 and DP83TC814 100BASE-T1
+	  Ethernet PHY Driver
+
 config PHY_TI_DP83867
 	bool "TI DP83867 PHY Driver"
 	default y
