@@ -14,3 +14,12 @@ tests:
     extra_configs:
       - CONFIG_NET_TC_THREAD_COOPERATIVE=y
       - CONFIG_NET_IPV6_ND=y
+  net.dhcpv6.decline:
+    extra_configs:
+      - CONFIG_NET_TC_THREAD_COOPERATIVE=y
+      - CONFIG_NET_IPV6_DAD=y
+  net.dhcpv6.direct_events:
+    extra_configs:
+      - CONFIG_NET_TC_THREAD_COOPERATIVE=y
+      - CONFIG_NET_MGMT_EVENT_DIRECT=y
+      - CONFIG_NET_IPV6_ND=y
