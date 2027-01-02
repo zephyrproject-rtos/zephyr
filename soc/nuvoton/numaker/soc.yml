@@ -19,3 +19,6 @@ family:
   - name: m031x
     socs:
     - name: m031xxx
+  - name: cm303x
+    socs:
+    - name: cm303xx

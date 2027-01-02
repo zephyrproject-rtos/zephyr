@@ -1,0 +1,6 @@
+board:
+  name: numaker_cm3034hs8
+  full_name: NuMaker-CM3034HS8
+  vendor: nuvoton
+  socs:
+    - name: cm303xx
