@@ -1,0 +1,18 @@
+# Copyright 2026 NXP
+# SPDX-License-Identifier: Apache-2.0
+
+config TEST_L2CAP_CHAN_MAX_COUNT
+	int "Number of BR/EDR L2CAP channel slots"
+	range 1 10
+	default 10
+
+config TEST_L2CAP_RX_MTU
+	int "Initial BR/EDR L2CAP receive MTU"
+	range 48 200
+	default 48
+
+module = BT_L2CAP_APPL
+module-str = "Bluetooth L2CAP application"
+source "subsys/logging/Kconfig.template.log_config"
+
+source "Kconfig.zephyr"

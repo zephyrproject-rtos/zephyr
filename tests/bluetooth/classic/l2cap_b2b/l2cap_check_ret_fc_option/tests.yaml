@@ -1,0 +1,36 @@
+# SPDX-FileCopyrightText: Copyright 2026 NXP
+# SPDX-License-Identifier: Apache-2.0
+
+common:
+  tags:
+    - bluetooth
+    - l2cap
+  timeout: 900
+  platform_allow:
+    - mimxrt1170_evk@B/mimxrt1176/cm7
+
+tests:
+  bluetooth.classic.l2cap.test_l2cap_eret_fc_option.b2b:
+    filter: CONFIG_TAINT_BLOBS
+    harness: pytest
+    harness_config:
+      pytest_dut_scope: session
+      fixture: b2b
+      required_devices:
+        - application: bluetooth.classic.l2cap.eret_fc_option_peer
+  bluetooth.classic.l2cap.test_l2cap_eret_fc_option.b2b.no_blobs: &no_blobs
+    integration_platforms:
+      - mimxrt1170_evk@B/mimxrt1176/cm7
+    extra_args:
+      - CONFIG_BUILD_ONLY_NO_BLOBS=y
+    build_only: true
+  bluetooth.classic.l2cap.eret_fc_option_peer:
+    filter: CONFIG_TAINT_BLOBS
+    build_only: true
+    extra_configs: &peer_configs
+      - CONFIG_BT_L2CAP_MAX_WINDOW_SIZE=7
+      - CONFIG_BT_L2CAP_BR_RET_TIMEOUT=1000
+      - CONFIG_BT_L2CAP_BR_MONITOR_TIMEOUT=1000
+  bluetooth.classic.l2cap.eret_fc_option_peer.no_blobs:
+    <<: *no_blobs
+    extra_configs: *peer_configs
