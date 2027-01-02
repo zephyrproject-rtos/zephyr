@@ -1104,7 +1104,7 @@ static DEVICE_API(i2s, ifx_i2s_api) = {
 					.tx_waiting_to_start = false,                              \
 	};                                                                                         \
                                                                                                    \
-	static struct ifx_i2s_config i2s_config_##index = {                                        \
+	static const struct ifx_i2s_config i2s_config_##index = {                                  \
 		.reg_addr = (TDM_STRUCT_Type *)DT_INST_REG_ADDR(index),                            \
 		.pcfg = PINCTRL_DT_INST_DEV_CONFIG_GET(index),                                     \
 		.clk_dst = DT_INST_PROP(index, clk_dst),                                           \

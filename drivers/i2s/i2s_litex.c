@@ -664,7 +664,7 @@ static DEVICE_API(i2s, i2s_litex_driver_api) = {
                                                                                                    \
 	static void i2s_litex_irq_config_func_##n(const struct device *dev);                       \
                                                                                                    \
-	static struct i2s_litex_cfg i2s_litex_cfg_##n = {                                          \
+	static const struct i2s_litex_cfg i2s_litex_cfg_##n = {                                    \
 		.ev_pending = DT_INST_REG_ADDR_BY_NAME(n, ev_pending),                             \
 		.ev_enable = DT_INST_REG_ADDR_BY_NAME(n, ev_enable),                               \
 		.ctl = I2S_LITEX_REG(n, ctl),                                                      \

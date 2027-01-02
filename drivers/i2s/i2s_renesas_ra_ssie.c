@@ -1301,7 +1301,7 @@ static DEVICE_API(i2s, i2s_renesas_ra_drv_api) = {
 	}                                                                                          \
 	PINCTRL_DT_INST_DEFINE(index);                                                             \
                                                                                                    \
-	static struct renesas_ra_ssie_config renesas_ra_ssie_config_##index = {                    \
+	static const struct renesas_ra_ssie_config renesas_ra_ssie_config_##index = {              \
 		.pcfg = PINCTRL_DT_INST_DEV_CONFIG_GET(index),                                     \
 		.irq_config_func = renesas_ra_i2s_ssie_irq_config_func##index,                     \
 		.clock_dev = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR(index)),                            \
