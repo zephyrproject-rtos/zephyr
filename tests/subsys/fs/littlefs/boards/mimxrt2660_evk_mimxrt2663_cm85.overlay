@@ -1,0 +1,30 @@
+/*
+ * Copyright 2026 NXP
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* Restrict test erases and writes to the original storage partition. */
+/delete-node/ &storage_partition;
+
+&w25h512 {
+	partitions {
+		large_partition: partition@3f00000 {
+			compatible = "zephyr,mapped-partition";
+			reg = <0x03f00000 DT_SIZE_K(768)>;
+			label = "large";
+		};
+
+		medium_partition: partition@3fc0000 {
+			compatible = "zephyr,mapped-partition";
+			reg = <0x03fc0000 DT_SIZE_K(192)>;
+			label = "medium";
+		};
+
+		small_partition: partition@3ff0000 {
+			compatible = "zephyr,mapped-partition";
+			reg = <0x03ff0000 DT_SIZE_K(64)>;
+			label = "small";
+		};
+	};
+};
