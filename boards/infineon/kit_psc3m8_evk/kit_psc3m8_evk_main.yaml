@@ -18,6 +18,7 @@ supported:
   - gpio
   - uart
   - clock_control
+  - comparator
   - pinctrl
   - spi
   - watchdog
