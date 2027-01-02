@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+source "Kconfig.zephyr"
+
+choice TEST_ISR_WAIT_SERVICE
+	prompt "Kernel service that the interrupt service routine waits in"
+	default TEST_ISR_WAIT_SEM
+
+config TEST_ISR_WAIT_SEM
+	bool "Take a semaphore that is not available"
+
+config TEST_ISR_WAIT_MUTEX
+	bool "Lock a mutex that another thread owns"
+
+endchoice
