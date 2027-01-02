@@ -229,3 +229,29 @@ def test_hardwareutil_reserve_duts(
     hwmgr.release_duts()
     assert len(hwmgr.reserved_duts) == 0
     assert all(d.available == 1 for d in hwmgr.hwm.duts)
+
+
+def test_hardwareutil_shields(hwmap: HardwareMap):
+    hwmap.duts.append(
+        DUT(id='dut-shield', platform='platform1', serial='serial4', shields=['shield1'])
+    )
+    hwmgr = HardwareReservationManager(hwmap, platform='platform1', harness_config=HarnessConfig())
+
+    # DUTs with a mounted shield still run tests that do not need it
+    assert hwmap.duts[-1] in hwmgr._get_matched_duts('platform1')
+    assert hwmgr._get_matched_duts('platform1', shields=['shield1']) == [hwmap.duts[-1]]
+    assert hwmgr._get_matched_duts('platform1', shields=['shield2'], raise_exception=False) == []
+    with pytest.raises(TwisterException, match="shields=\\['shield2'\\]"):
+        hwmgr._get_matched_duts('platform1', shields=['shield2'])
+
+    hwmgr = HardwareReservationManager(
+        hwmap, platform='platform1', harness_config=HarnessConfig(), required_shields=['shield1']
+    )
+    assert hwmgr.is_runnable()
+    hwmgr.reserve_duts()
+    assert [d.id for d in hwmgr.reserved_duts] == ['dut-shield']
+
+    hwmgr = HardwareReservationManager(
+        hwmap, platform='platform1', harness_config=HarnessConfig(), required_shields=['shield2']
+    )
+    assert not hwmgr.is_runnable()

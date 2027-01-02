@@ -5,3 +5,8 @@ shield:
   supported_features:
     - display
     - input
+  supported_boards:
+    - mimxrt1160_evk/mimxrt1166/cm7
+    - mimxrt1170_evk/mimxrt1176/cm7
+    - mimxrt595_evk/mimxrt595s/cm33
+    - mimxrt700_evk/mimxrt798s/cm33_cpu0

@@ -4,3 +4,6 @@ shields:
     vendor: others
     supported_features:
       - display
+    supported_boards:
+      - nrf52840dk/nrf52840
+      - nrf5340dk/nrf5340/cpuapp

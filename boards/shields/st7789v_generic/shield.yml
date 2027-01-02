@@ -4,9 +4,14 @@ shields:
     vendor: others
     supported_features:
       - display
+    supported_boards:
+      - nrf52840dk/nrf52840
+      - nrf52dk/nrf52832
 
   - name: st7789v_waveshare_240x240
     full_name: Waveshare 240x240 1.3inch IPS LCD
     vendor: waveshare
     supported_features:
       - display
+    supported_boards:
+      - mimxrt1010_evk/mimxrt1011

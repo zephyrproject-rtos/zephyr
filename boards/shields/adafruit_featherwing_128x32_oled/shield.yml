@@ -5,3 +5,5 @@ shields:
     supported_features:
       - display
       - input
+    supported_boards:
+      - adafruit_feather_nrf52840/nrf52840

@@ -7,3 +7,5 @@ shield:
     - rtc
     - display
     - sdhc
+  supported_boards:
+    - xiao_ble/nrf52840

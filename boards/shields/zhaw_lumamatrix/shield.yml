@@ -6,3 +6,5 @@ shield:
     - led_strip
     - display
     - input
+  supported_boards:
+    - rpi_pico/rp2040

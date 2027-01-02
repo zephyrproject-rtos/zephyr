@@ -16,6 +16,9 @@ shields:
     vendor: waveshare
     supported_features:
       - display
+    supported_boards:
+      - mimxrt685_evk/mimxrt685s/cm33
+      - nrf52840dk/nrf52840
 
   - name: waveshare_epaper_gdeh0213b72
     full_name: WAVESHARE e-Paper GDEH0213B72
@@ -34,6 +37,8 @@ shields:
     vendor: waveshare
     supported_features:
       - display
+    supported_boards:
+      - nucleo_l433rc_p/stm32l433xx
 
   - name: waveshare_epaper_gdew075t7
     full_name: WAVESHARE e-Paper GDEW075T7

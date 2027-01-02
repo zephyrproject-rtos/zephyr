@@ -5,3 +5,5 @@ shield:
   supported_features:
     - input
     - display
+  supported_boards:
+    - nrf52840dk/nrf52840
