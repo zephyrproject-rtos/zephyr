@@ -1,0 +1,27 @@
+# Synopsys DesignWare MIPI-DSI driver configuration options
+
+# Copyright (C) 2024 Alif Semiconductor
+# SPDX-License-Identifier: Apache-2.0
+
+config MIPI_DSI_DW_CORE
+	bool
+	help
+	  Enable Synopsys DesignWare MIPI DSI Host controller core.
+
+config MIPI_DSI_DW_DPHY
+	bool
+	depends on MIPI_DSI_DW_CORE
+	help
+	  Enable the programming helpers for the Synopsys DesignWare MIPI
+	  D-PHY v1.2 transmitter. The SoC glue code provides access to the
+	  D-PHY test and control interface and system control signals.
+
+config MIPI_DSI_DW_ALIF
+	bool "Alif MIPI-DSI Host Controller"
+	default y
+	select MIPI_DSI_DW_CORE
+	select MIPI_DSI_DW_DPHY
+	select REGULATOR
+	depends on DT_HAS_ALIF_MIPI_DSI_ENABLED
+	help
+	  Enable Alif-specific MIPI DSI Host controller glue code

@@ -1,0 +1,32 @@
+# Copyright (C) 2024 Alif Semiconductor
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Alif implementation of designware MIPI DSI host controller with
+  integrated Synopsys MIPI D-PHY.
+
+compatible: "alif,mipi-dsi"
+
+include:
+  - mipi-dsi-host.yaml
+  - snps,designware-dsi.yaml
+
+properties:
+  reg-names:
+    description: |
+      Must contain "dsi_regs" for the DSI host controller registers and
+      "clkctl_regs" for the CLKCTL_PER_MST block holding the D-PHY
+      control registers.
+
+  ldo-phy:
+    required: true
+    description: "LDO PHY regulator"
+    type: phandle
+  tx-dphy:
+    required: true
+    description: "TX D-PHY controller"
+    type: phandle
+  pll-dphy:
+    required: true
+    description: "PLL D-PHY controller"
+    type: phandle
