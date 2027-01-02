@@ -178,3 +178,9 @@
 	prescaler = <8>;
 	status = "okay";
 };
+
+&dac {
+	pinctrl-0 = <&dac_default>;
+	pinctrl-names = "default";
+	status = "okay";
+};

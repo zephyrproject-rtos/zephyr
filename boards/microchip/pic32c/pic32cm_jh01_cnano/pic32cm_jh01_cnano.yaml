@@ -13,6 +13,7 @@ supported:
   - clock_control
   - comparator
   - counter
+  - dac
   - flash
   - gpio
   - pinctrl
