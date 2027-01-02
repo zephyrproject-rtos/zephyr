@@ -26,6 +26,8 @@ tests:
     platform_allow:
       - apollo3p_evb
       - apollo510_evb
+      - arduino_portenta_h7@1.0.0/stm32h747xx/m7
+      - arduino_portenta_h7@4.10.0/stm32h747xx/m7
       - armfly_stm32h743xih6
       - b_l4s5i_iot01a
       - fk723m1_zgt6
