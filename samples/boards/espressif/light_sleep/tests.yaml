@@ -1,26 +1,32 @@
 sample:
   description: Sample application to test ESP32 light-sleep mode
   name: ESP32 Light-sleep
+common:
+  tags: esp32
+  harness: console
+  harness_config:
+    type: multi_line
+    regex:
+      - "GPIO 5 held high across light sleep"
+      - "Entering light sleep"
+      - "Returned from light sleep, reason: timer"
 tests:
   sample.boards.esp32.light_sleep:
-    platform_allow:
-    - esp32_devkitc/esp32/procpu
-    - esp32c3_devkitc
-    - esp32s2_devkitc
-    - esp32s3_devkitc/esp32s3/procpu
-    - esp8684_devkitm
-    tags: esp32
-    build_only: true
+    extra_args:
+      - platform:esp32_devkitc/esp32/procpu:CONFIG_SOC_ESP32_USE_UNSUPPORTED_REVISION=y
     extra_configs:
-    - CONFIG_SOC_FAMILY_ESPRESSIF_SLEEP_POWER_DOWN_FLASH=y
+      - CONFIG_SOC_FAMILY_ESPRESSIF_SLEEP_POWER_DOWN_FLASH=y
+    platform_allow:
+      - esp32_devkitc/esp32/procpu
+      - esp32c3_devkitc
+      - esp32s2_devkitc
+      - esp32s3_devkitc/esp32s3/procpu
+      - esp8684_devkitm
   sample.board.esp32.light_sleep.periph_pd:
     platform_allow:
-    - esp32c5_devkitc/esp32c5/hpcore
-    - esp32c6_devkitc/esp32c6/hpcore
-    - esp32h2_devkitm
-    tags: esp32
-    build_only: true
+      - esp32c5_devkitc/esp32c5/hpcore
+      - esp32c6_devkitc/esp32c6/hpcore
+      - esp32h2_devkitm
     extra_configs:
-    - CONFIG_SOC_FAMILY_ESPRESSIF_SLEEP_POWER_DOWN_FLASH=y
-    - CONFIG_SOC_FAMILY_ESPRESSIF_PM_POWER_DOWN_PERIPHERAL_IN_LIGHT_SLEEP=y
-    - CONFIG_HEAP_MEM_POOL_SIZE=8192
+      - CONFIG_SOC_FAMILY_ESPRESSIF_PM_POWER_DOWN_PERIPHERAL_IN_LIGHT_SLEEP=y
+      - CONFIG_HEAP_MEM_POOL_SIZE=8192

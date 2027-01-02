@@ -9,6 +9,10 @@
 		wakeup-pins = &wakeup_pins;
 	};
 
+	zephyr,user {
+		hold-gpios = <&gpio0 5 GPIO_ACTIVE_HIGH>;
+	};
+
 	gpio_keys {
 		compatible = "gpio-keys";
 
