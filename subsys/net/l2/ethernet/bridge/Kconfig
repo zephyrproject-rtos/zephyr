@@ -140,6 +140,14 @@ config NET_ETHERNET_BRIDGE_STP
 	  role or state, the root bridge changes, or a topology change starts.
 	  Each bridge port takes about 230 bytes of RAM.
 
+config NET_BRIDGE_HW_OFFLOAD
+	bool "Hardware offloaded bridge support"
+	depends on NET_BRIDGE_HW_OFFLOAD_SUPPORTED
+	default y
+	help
+	  Enable hardware offloaded bridge support, which allows to add interfaces
+	  to a hardware offloaded bridge.
+
 module = NET_ETHERNET_BRIDGE
 module-dep = NET_LOG
 module-str = Log level for Ethernet Bridging

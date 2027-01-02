@@ -224,4 +224,10 @@ config NET_TX_CHECKSUM_OFFLOAD
 	  Skip calculating the checksums of transmitted packets in software
 	  when the interface reports that its controller inserts them.
 
+config NET_BRIDGE_HW_OFFLOAD_SUPPORTED
+	bool
+	help
+	  Has to be selected by a drivers, that support hardware bridge
+	  offloading.
+
 endif # NET_L2_ETHERNET

@@ -112,6 +112,7 @@ enum net_verdict eth_bridge_input_process(struct net_if *iface, struct net_pkt *
 {
 	struct ethernet_context *ctx = net_if_l2_data(iface);
 	struct net_if *bridge = net_eth_get_bridge(ctx);
+	struct eth_bridge_iface_context *br_ctx = net_if_get_device(bridge)->data;
 	struct net_eth_addr *dst_addr = (struct net_eth_addr *)(net_pkt_lladdr_dst(pkt)->addr);
 	struct net_linkaddr *bridge_lladdr = net_if_get_link_addr(bridge);
 	struct net_eth_addr *bridge_addr;
@@ -162,7 +163,8 @@ enum net_verdict eth_bridge_input_process(struct net_if *iface, struct net_pkt *
 	 * delivered locally whatever the FDB has for its address.
 	 */
 #if defined(CONFIG_NET_ETHERNET_BRIDGE_FDB)
-	if (memcmp(bridge_addr, dst_addr, NET_ETH_ADDR_LEN) != 0 &&
+	if (!eth_bridge_is_hw_offloaded(br_ctx) &&
+	    memcmp(bridge_addr, dst_addr, NET_ETH_ADDR_LEN) != 0 &&
 	    eth_bridge_fdb_forward(bridge, iface, pkt)) {
 		LOG_DBG("FDB handled forwarding pkt %p from iface %p to bridge %p",
 			pkt, iface, bridge);
@@ -179,7 +181,8 @@ enum net_verdict eth_bridge_input_process(struct net_if *iface, struct net_pkt *
 		/* Handle broadcast and multicast */
 
 		/* Forward broadcast/multicast packets */
-		if (eth_bridge_forward(bridge, iface, pkt) < 0) {
+		if (!eth_bridge_is_hw_offloaded(br_ctx) &&
+		    eth_bridge_forward(bridge, iface, pkt) < 0) {
 			LOG_ERR("Failed to forward broadcast/multicast pkt %p from iface %p to "
 				"bridge %p",
 				pkt, iface, bridge);
@@ -202,7 +205,9 @@ enum net_verdict eth_bridge_input_process(struct net_if *iface, struct net_pkt *
 		}
 	} else {
 		/* Packet not meant for us, but forward it to other interfaces */
-		eth_bridge_forward(bridge, iface, pkt);
+		if (!eth_bridge_is_hw_offloaded(br_ctx)) {
+			eth_bridge_forward(bridge, iface, pkt);
+		}
 		/* Always drop forwarded pkt for original iface */
 		NET_DBG("DROP: unicast to other address");
 		return NET_DROP;
