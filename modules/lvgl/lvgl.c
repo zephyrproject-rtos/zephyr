@@ -334,6 +334,38 @@ void lvgl_unlock(void)
 
 #endif /* CONFIG_LV_Z_LVGL_MUTEX */
 
+int lvgl_display_set_orientation(lv_display_t *display, enum display_orientation orientation)
+{
+	struct lvgl_disp_data *data;
+	uint16_t hor_res;
+	uint16_t ver_res;
+	int ret;
+
+	if (display == NULL) {
+		return -EINVAL;
+	}
+
+	data = lv_display_get_user_data(display);
+	if (data == NULL || data->display_dev == NULL) {
+		return -EINVAL;
+	}
+
+	ret = display_set_orientation(data->display_dev, orientation);
+	if (ret < 0) {
+		return ret;
+	}
+
+	/* The driver keeps reporting the physical resolution, so refresh the
+	 * cached capabilities to pick up the new orientation and update the
+	 * logical geometry used by LVGL.
+	 */
+	display_get_capabilities(data->display_dev, &data->cap);
+	lvgl_display_logical_resolution(&data->cap, &hor_res, &ver_res);
+	lv_display_set_resolution(display, hor_res, ver_res);
+
+	return 0;
+}
+
 void lv_mem_init(void)
 {
 #ifdef CONFIG_LV_Z_MEM_POOL_SYS_HEAP
@@ -419,12 +451,15 @@ int lvgl_init(void)
 #endif
 
 	for (int i = 0; i < DT_ZEPHYR_DISPLAYS_COUNT; i++) {
+		uint16_t hor_res;
+		uint16_t ver_res;
+
 		p_disp_data = &disp_data[i];
 		p_disp_data->display_dev = display_dev[i];
 		display_get_capabilities(display_dev[i], &p_disp_data->cap);
+		lvgl_display_logical_resolution(&p_disp_data->cap, &hor_res, &ver_res);
 
-		lv_displays[i] = lv_display_create(p_disp_data->cap.x_resolution,
-						   p_disp_data->cap.y_resolution);
+		lv_displays[i] = lv_display_create(hor_res, ver_res);
 		if (!lv_displays[i]) {
 			LOG_ERR("Failed to create display %d LV object.", i);
 			return -ENOMEM;
