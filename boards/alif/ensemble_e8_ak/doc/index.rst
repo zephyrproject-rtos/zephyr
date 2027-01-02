@@ -124,6 +124,12 @@ Alternatively, the board can be flashed using a SEGGER J-Link debug probe with
 ``PRG USB`` connector. The sample application :zephyr:code-sample:`hello_world`
 is used for this example.
 
+When the ``ALIF_SE_TOOLS_DIR`` environment variable is set at build time,
+RTSS-HE and RTSS-HP builds also generate a bootable ATOC package with SETOOLS
+and merge it with the application into :file:`zephyr/zephyr_atoc.hex` in the
+build directory, for programming with J-Link or another debug probe. These
+merged images can be programmed with ``west flash -r jlink``.
+
 Building and flashing for the High Performance core (RTSS-HP):
 
 .. zephyr-app-commands::
