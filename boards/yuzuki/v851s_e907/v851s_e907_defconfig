@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+CONFIG_CONSOLE=y
+
+# UART3 is left to the application, so the console goes to RAM (the A7 side
+# can read it over OpenAMP). There is no enabled serial node by default, so
+# the serial driver stays off until an application enables uart3.
+CONFIG_RAM_CONSOLE=y
+
+# The whole image is loaded into DRAM by the A7-side remoteproc driver and
+# executed in place from RAM. There is no XIP flash on the E907.
+CONFIG_XIP=n
