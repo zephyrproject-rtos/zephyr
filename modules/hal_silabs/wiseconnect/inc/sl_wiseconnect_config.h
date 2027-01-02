@@ -73,10 +73,23 @@
 #define RNG_ROMDRIVER_PRESENT 1
 #endif
 
-/* Replace rsi_qspi.c */
+/* Replace rsi_qspi.c; PSRAM unified API when SiWx917 QSPI memc is enabled. */
 #ifdef CONFIG_MEMC_SILABS_SIWX91X_QSPI
-#define QSPI_ROMDRIVER_PRESENT 1
+#define QSPI_ROMDRIVER_PRESENT               1
+#define SLI_SI91X_MCU_PSRAM_PRESENT            1
+#define SLI_SI91X_MCU_ENABLE_PSRAM_FEATURE     1
+
+#if DT_NODE_HAS_STATUS(DT_NODELABEL(psram), okay)
+#if DT_PROP(DT_NODELABEL(psram), silabs_half_sleep_supported)
+#define PSRAM_HALF_SLEEP_SUPPORTED             1
 #endif
+#if DT_PROP(DT_NODELABEL(psram), silabs_external_ldo)
+#define SLI_SI91X_MCU_EXTERNAL_LDO_FOR_PSRAM   1
+#else
+#define SLI_SI91X_MCU_INTERNAL_LDO_FOR_PSRAM   1
+#endif
+#endif /* DT_NODELABEL(psram) */
+#endif /* CONFIG_MEMC_SILABS_SIWX91X_QSPI */
 
 #ifdef CONFIG_WIFI_SILABS_SIWX91X
 #define SLI_SI91X_CONFIG_WIFI6_PARAMS 1
