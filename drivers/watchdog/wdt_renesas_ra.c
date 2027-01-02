@@ -319,6 +319,7 @@ static DEVICE_API(wdt, wdt_renesas_ra_api) = {
                                                                                                    \
 	static struct wdt_renesas_ra_data wdt_renesas_ra_data##id = {                              \
 		.device_state = ATOMIC_INIT(0),                                                    \
+		.inst_lock = Z_MUTEX_INITIALIZER(wdt_renesas_ra_data##id.inst_lock),               \
 		.wdt_cfg = {.stop_control = WDT_STOP_CONTROL_DISABLE,                              \
 			    .reset_control = WDT_RESET_CONTROL_RESET,                              \
 			    .p_callback = COND_CODE_1(CONFIG_WDT_RENESAS_RA_NMI,                   \
