@@ -1,0 +1,9 @@
+# Copyright (c) 2026 RISE Lab, IIT Madras
+# SPDX-License-Identifier: Apache-2.0
+
+config SPI_SHAKTI
+	bool "Shakti SSPI driver"
+	default y
+	depends on DT_HAS_SHAKTI_SSPI_ENABLED
+	help
+	  Enable the Shakti SSPI driver.

@@ -1,0 +1,17 @@
+# Copyright (c) 2026 RISE Lab, IIT Madras
+# SPDX-License-Identifier: Apache-2.0
+
+description: Shakti Standard SPI (SSPI)
+
+compatible: "shakti,sspi"
+
+include: [spi-controller.yaml, base.yaml]
+
+properties:
+  reg:
+    required: true
+
+  clock-frequency:
+    type: int
+    required: true
+    description: Clock frequency feeding the SSPI block in Hz
