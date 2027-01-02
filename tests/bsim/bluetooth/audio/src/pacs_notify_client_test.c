@@ -39,6 +39,7 @@ struct pacs_instance_t {
 	struct bt_gatt_discover_params discover_params;
 
 	int notify_received_mask;
+	uint8_t snk_num_pac;
 };
 
 extern enum bst_result_t bst_result;
@@ -74,6 +75,7 @@ static uint8_t pacs_notify_handler(struct bt_conn *conn,
 	if (params == &pacs_instance.sink_pacs_sub) {
 		LOG_DBG("Received sink_pacs_sub notification");
 		pacs_instance.notify_received_mask |= BIT(0U);
+		pacs_instance.snk_num_pac = ((const uint8_t *)data)[0];
 		SET_FLAG(flag_snk_pac_received);
 	} else if (params == &pacs_instance.source_pacs_sub) {
 		LOG_DBG("Received source_pacs_sub notification");
@@ -652,8 +654,42 @@ static void test_main_retry(void)
 	discover_and_subscribe_snk_pacs();
 	WAIT_FOR_FLAG(flag_pacs_snk_discovered);
 
+	LOG_DBG("Waiting for the server to disconnect or notify");
+	WAIT_FOR_COND(!TEST_FLAG(flag_connected) || TEST_FLAG(flag_snk_pac_received));
+	if (TEST_FLAG(flag_snk_pac_received)) {
+		/* The server dropped the notification to the other client */
+		err = bt_conn_disconnect(default_conn, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
+		if (err != 0) {
+			FAIL("Failed to disconnect (err %d)\n", err);
+			return;
+		}
+
+		WAIT_FOR_UNSET_FLAG(flag_connected);
+
+		PASS("PACS Notify Retry Client passed\n");
+		return;
+	}
+
+	err = bt_le_scan_start(BT_LE_SCAN_PASSIVE, NULL);
+	if (err != 0) {
+		FAIL("Could not start scanning (err %d)", err);
+		return;
+	}
+
+	WAIT_FOR_FLAG(flag_connected);
+
+	update_security(default_conn);
+
 	LOG_DBG("Waiting for Sink PAC notification");
 	WAIT_FOR_FLAG(flag_snk_pac_received);
+
+	/* With only 4 records this is the notification for caps_1: the server had not queued it
+	 * before it disconnected, and nothing was dropped
+	 */
+	if (pacs_instance.snk_num_pac != 5U) {
+		FAIL("Unexpected number of Sink PAC records: %u\n", pacs_instance.snk_num_pac);
+		return;
+	}
 
 	err = bt_conn_disconnect(default_conn, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
 	if (err != 0) {

@@ -378,9 +378,33 @@ static void att_tx_fill_handler(struct k_work *work)
 
 static K_WORK_DEFINE(att_tx_fill_work, att_tx_fill_handler);
 
-/* With TX suspended, the ATT TX buffers are filled so that the Sink PAC notification for
- * caps_2 fails with -ENOMEM. retry_caps make that PAC longer than the ATT MTU allows, so it
- * is truncated. TX is then resumed and the client must receive the Sink PAC from a retry.
+static void count_snk_pac_subscriber(struct bt_conn *conn, void *data)
+{
+	const struct bt_gatt_attr *attr = bt_gatt_find_by_uuid(NULL, 0, BT_UUID_PACS_SNK);
+	size_t *count = data;
+
+	if (bt_gatt_is_subscribed(conn, attr, BT_GATT_CCC_NOTIFY)) {
+		(*count)++;
+	}
+}
+
+static size_t snk_pac_subscriber_count(void)
+{
+	size_t count = 0U;
+
+	bt_conn_foreach(BT_CONN_TYPE_LE, count_snk_pac_subscriber, &count);
+
+	return count;
+}
+
+/* With TX suspended, the Sink PAC notifications for caps_1 to two clients wait in the Host. The
+ * server disconnects the first client, which drops its notification. The second client must
+ * receive its own, and then disconnects.
+ *
+ * After the first client has connected again, with TX suspended, the ATT TX buffers are filled so
+ * that the Sink PAC notification for caps_2 fails with -ENOMEM. retry_caps make that PAC longer
+ * than the ATT MTU allows, so it is truncated. TX is then resumed and the client must receive the
+ * Sink PAC from a retry.
  */
 static void test_main_retry(void)
 {
@@ -391,7 +415,6 @@ static void test_main_retry(void)
 		.src_pac = true,
 		.src_loc = true,
 	};
-	const struct bt_gatt_attr *snk_pac_attr;
 	int err;
 
 	err = bt_enable(NULL);
@@ -403,12 +426,6 @@ static void test_main_retry(void)
 	err = bt_pacs_register(&pacs_param);
 	if (err != 0) {
 		FAIL("Could not register PACS (err %d)\n", err);
-		return;
-	}
-
-	err = bt_pacs_cap_register(BT_AUDIO_DIR_SINK, &caps_1);
-	if (err != 0) {
-		FAIL("Failed to register sink PAC (err %d)\n", err);
 		return;
 	}
 
@@ -424,13 +441,44 @@ static void test_main_retry(void)
 
 	WAIT_FOR_FLAG(flag_connected);
 
-	snk_pac_attr = bt_gatt_find_by_uuid(NULL, 0, BT_UUID_PACS_SNK);
-	if (snk_pac_attr == NULL) {
-		FAIL("No Sink PAC attribute\n");
+	err = bt_le_ext_adv_start(ext_adv, BT_LE_EXT_ADV_START_DEFAULT);
+	if (err != 0) {
+		FAIL("Failed to start advertising set (err %d)\n", err);
 		return;
 	}
 
-	WAIT_FOR_COND(bt_gatt_is_subscribed(default_conn, snk_pac_attr, BT_GATT_CCC_NOTIFY));
+	WAIT_FOR_COND(snk_pac_subscriber_count() == 2U);
+
+	bt_conn_suspend_tx(true);
+	err = bt_pacs_cap_register(BT_AUDIO_DIR_SINK, &caps_1);
+	if (err != 0) {
+		FAIL("Failed to register sink PAC (err %d)\n", err);
+		return;
+	}
+
+	/* PACS notifies from the system workqueue: let it run before disconnecting */
+	k_yield();
+
+	err = bt_conn_disconnect(default_conn, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
+	if (err != 0) {
+		FAIL("Failed to disconnect (err %d)\n", err);
+		return;
+	}
+
+	WAIT_FOR_UNSET_FLAG(flag_connected);
+	bt_conn_suspend_tx(false);
+
+	/* PACS notifies again when the first client reconnects: wait for the second one first */
+	WAIT_FOR_COND(snk_pac_subscriber_count() == 0U);
+
+	err = bt_le_ext_adv_start(ext_adv, BT_LE_EXT_ADV_START_DEFAULT);
+	if (err != 0) {
+		FAIL("Failed to start advertising set (err %d)\n", err);
+		return;
+	}
+
+	WAIT_FOR_FLAG(flag_connected);
+	WAIT_FOR_COND(security_level >= BT_SECURITY_L2);
 
 	bt_conn_suspend_tx(true);
 	err = k_work_submit(&att_tx_fill_work);

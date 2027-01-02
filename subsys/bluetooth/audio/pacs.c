@@ -103,7 +103,6 @@ enum {
 enum {
 	PACS_FLAG_REGISTERED,
 	PACS_FLAG_SVC_CHANGING,
-	PACS_FLAG_NOTIFY_RDY,
 	PACS_FLAG_SNK_PAC,
 	PACS_FLAG_SNK_LOC,
 	PACS_FLAG_SRC_PAC,
@@ -132,6 +131,9 @@ static struct pacs {
 	ATOMIC_DEFINE(flags, PACS_FLAG_NUM);
 
 	struct pacs_client clients[CONFIG_BT_MAX_PAIRED];
+
+	/* Connections with a notification in progress, by bt_conn_index() */
+	ATOMIC_DEFINE(notify_in_progress, CONFIG_BT_MAX_CONN);
 
 	struct bt_gatt_attr *available_ctx_attr;
 #if defined(CONFIG_BT_PACS_SUPPORTED_CONTEXT_NOTIFIABLE)
@@ -1140,11 +1142,10 @@ static int supported_contexts_notify(struct bt_conn *conn)
 
 void pacs_gatt_notify_complete_cb(struct bt_conn *conn, void *user_data)
 {
-	ARG_UNUSED(conn);
 	ARG_UNUSED(user_data);
 
 	/* Notification done, clear bit and reschedule work */
-	atomic_clear_bit(pacs.flags, PACS_FLAG_NOTIFY_RDY);
+	atomic_clear_bit(pacs.notify_in_progress, bt_conn_index(conn));
 	deferred_nfy_work_schedule(K_NO_WAIT);
 }
 
@@ -1186,7 +1187,7 @@ static int pacs_gatt_notify(struct bt_conn *conn,
 		LOG_DBG("Sending truncated notification (%u / %u)", params.len, len);
 	}
 
-	atomic_set_bit(pacs.flags, PACS_FLAG_NOTIFY_RDY);
+	atomic_set_bit(pacs.notify_in_progress, bt_conn_index(conn));
 	max_ntf_size = bt_att_get_max_notify_size(conn, BT_ATT_CHAN_OPT_NONE);
 
 	params.len = MIN(max_ntf_size, len);
@@ -1196,7 +1197,7 @@ static int pacs_gatt_notify(struct bt_conn *conn,
 
 	err = bt_gatt_notify_cb(conn, &params);
 	if (err != 0) {
-		atomic_clear_bit(pacs.flags, PACS_FLAG_NOTIFY_RDY);
+		atomic_clear_bit(pacs.notify_in_progress, bt_conn_index(conn));
 	}
 
 	if (err != 0 && err != -ENOTCONN) {
@@ -1233,7 +1234,7 @@ static void notify_cb(struct bt_conn *conn, void *data)
 	}
 
 	/* Check if we have unverified notifications in progress */
-	if (atomic_test_bit(pacs.flags, PACS_FLAG_NOTIFY_RDY)) {
+	if (atomic_test_bit(pacs.notify_in_progress, bt_conn_index(conn))) {
 		return;
 	}
 
@@ -1419,6 +1420,11 @@ static void pacs_disconnected(struct bt_conn *conn, uint8_t reason)
 	if (!bt_conn_is_type(conn, BT_CONN_TYPE_LE)) {
 		return;
 	}
+
+	/* pacs_gatt_notify_complete_cb() is not called for a notification that was dropped with
+	 * the connection
+	 */
+	atomic_clear_bit(pacs.notify_in_progress, bt_conn_index(conn));
 
 	client = client_lookup_conn(conn);
 	if (client == NULL) {
