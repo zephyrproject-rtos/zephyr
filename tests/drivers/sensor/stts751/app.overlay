@@ -1,0 +1,14 @@
+/*
+ * Copyright (c) 2026 Aurik Disler
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+&i2c0 {
+	status = "okay";
+
+	stts751: stts751@4a {
+		compatible = "st,stts751";
+		reg = <0x4a>;
+	};
+};

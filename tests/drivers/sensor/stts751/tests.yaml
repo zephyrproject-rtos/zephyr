@@ -1,0 +1,15 @@
+# Copyright (c) 2026 Aurik Disler
+# SPDX-License-Identifier: Apache-2.0
+
+tests:
+  drivers.sensor.stts751:
+    tags:
+      - drivers
+      - sensor
+    modules:
+      - hal_st
+    platform_allow:
+      - native_sim
+      - native_sim/native/64
+    integration_platforms:
+      - native_sim
