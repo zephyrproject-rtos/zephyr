@@ -23,6 +23,8 @@ LOG_MODULE_REGISTER(net_ipv4_test, CONFIG_NET_IPV4_LOG_LEVEL);
 #include <zephyr/net/net_core.h>
 #include <zephyr/net/net_if.h>
 #include <zephyr/net/icmp.h>
+#include <zephyr/net/net_mgmt.h>
+#include <zephyr/net/net_stats.h>
 #include <zephyr/net/socket.h>
 #include <zephyr/sys/byteorder.h>
 #include <net_private.h>
@@ -2379,6 +2381,166 @@ ZTEST(net_ipv4_fragment, test_clone_keeps_reassembled_flag)
 
 	net_pkt_unref(clone);
 	net_pkt_unref(pkt);
+}
+
+static struct net_pkt *make_ipv4_sized_fragment(struct net_if *iface,
+						uint16_t id,
+						uint16_t offset_bytes,
+						uint16_t payload_len,
+						const uint8_t *opts,
+						uint8_t opts_len,
+						bool more,
+						struct net_ipv4_hdr *hdr_out)
+{
+	struct net_pkt *pkt;
+	struct net_ipv4_hdr hdr;
+	uint16_t hdr_len = NET_IPV4H_LEN + opts_len;
+	uint16_t total_len = hdr_len + payload_len;
+	uint16_t off;
+	uint8_t fill[64];
+	uint16_t rem = payload_len;
+
+	memset(fill, 0x5A, sizeof(fill));
+	memset(&hdr, 0, sizeof(hdr));
+	hdr.vhl = 0x40U | (hdr_len / 4U);
+	hdr.ttl = 64;
+	hdr.proto = NET_IPPROTO_UDP;
+	sys_put_be16(total_len, (uint8_t *)&hdr.len);
+	sys_put_be16(id, hdr.id);
+	off = offset_bytes / 8U;
+	if (more) {
+		off |= NET_IPV4_MORE_FRAG_MASK;
+	}
+	sys_put_be16(off, hdr.offset);
+	memcpy(hdr.src, &my_addr2, sizeof(my_addr2));
+	memcpy(hdr.dst, &my_addr1, sizeof(my_addr1));
+
+	pkt = net_pkt_rx_alloc_with_buffer(iface, total_len, NET_AF_INET, NET_IPPROTO_UDP,
+					   K_NO_WAIT);
+	zassert_not_null(pkt, "Failed to allocate IPv4 fragment");
+
+	net_pkt_set_ip_hdr_len(pkt, NET_IPV4H_LEN);
+	net_pkt_set_ipv4_opts_len(pkt, opts_len);
+	net_pkt_set_iface(pkt, iface);
+	net_pkt_set_family(pkt, NET_AF_INET);
+
+	zassert_ok(net_pkt_write(pkt, &hdr, sizeof(hdr)));
+	if (opts_len > 0U) {
+		zassert_ok(net_pkt_write(pkt, opts, opts_len));
+	}
+
+	while (rem > 0U) {
+		uint16_t chunk = MIN(rem, (uint16_t)sizeof(fill));
+
+		zassert_ok(net_pkt_write(pkt, fill, chunk));
+		rem -= chunk;
+	}
+
+	net_pkt_cursor_init(pkt);
+	*hdr_out = hdr;
+
+	return pkt;
+}
+
+ZTEST(net_ipv4_fragment, test_oversized_single_fragment_drop)
+{
+	struct net_pkt *pkt;
+	struct net_ipv4_hdr hdr;
+	int free_before;
+	uint8_t packets = 0;
+
+	/* offset=65528 + payload=8 + 20B IPv4 hdr = 65556 > UINT16_MAX */
+	test_started = true;
+	free_before = reass_err_rx_pkt_free_count();
+
+	pkt = make_ipv4_sized_fragment(iface1, 0x4242, 65528U, 8U, NULL, 0U, false, &hdr);
+	zassert_equal(net_ipv4_handle_fragment_hdr(pkt, &hdr), NET_DROP,
+		      "Expected oversized single IPv4 fragment to be dropped");
+	net_pkt_unref(pkt);
+
+	net_ipv4_frag_foreach(reassembly_foreach_cb, &packets);
+	zassert_equal(packets, 0, "Oversized single fragment must not allocate a reassembly slot");
+	zassert_equal(lower_layer_packet_count, 0,
+		      "RFC 1122: must not send ICMPv4 error for non-first fragment");
+	zassert_equal(reass_err_rx_pkt_free_count(), free_before,
+		      "RX packet leaked on oversized fragment drop");
+}
+
+ZTEST(net_ipv4_fragment, test_reassembly_max_datagram_limit)
+{
+#if defined(CONFIG_NET_STATISTICS_IPV4)
+	const uint16_t chunk = 4000U;
+	const int full_frags = 16; /* 16 * 4000 = 64000 */
+	struct net_pkt *pkt;
+	struct net_ipv4_hdr hdr;
+	struct net_stats_ip stats_before;
+	struct net_stats_ip stats_after;
+	int free_before;
+	uint8_t packets;
+
+	if (CONFIG_NET_IPV4_FRAGMENT_MAX_PKT < (full_frags + 1) ||
+	    CONFIG_NET_BUF_DATA_SIZE < (chunk + NET_IPV4H_LEN + sizeof(ipv4_opts))) {
+		ztest_test_skip();
+	}
+
+	/* Case 1: Fragment 0 carries 12B IPv4 options (hdr=32B), later fragments have
+	 * 20B headers. Last fragment at offset 64000 has 1504B payload:
+	 * ingress check sees 20 + 64000 + 1504 = 65524 <= 65535 (passes ingress),
+	 * reassembly sees 32 + 65504 = 65536 > 65535 (must drop in ipv4_fragments_are_ready).
+	 */
+	free_before = reass_err_rx_pkt_free_count();
+	net_mgmt(NET_REQUEST_STATS_GET_IPV4, iface1, &stats_before, sizeof(stats_before));
+
+	pkt = make_ipv4_sized_fragment(iface1, 0x4243, 0U, chunk,
+				       ipv4_opts, sizeof(ipv4_opts), true, &hdr);
+	zassert_equal(net_ipv4_handle_fragment_hdr(pkt, &hdr), NET_OK);
+
+	for (int i = 1; i < full_frags; i++) {
+		pkt = make_ipv4_sized_fragment(iface1, 0x4243, i * chunk, chunk,
+					       NULL, 0U, true, &hdr);
+		zassert_equal(net_ipv4_handle_fragment_hdr(pkt, &hdr), NET_OK);
+	}
+
+	pkt = make_ipv4_sized_fragment(iface1, 0x4243, full_frags * chunk, 1504U,
+				       NULL, 0U, false, &hdr);
+	zassert_equal(net_ipv4_handle_fragment_hdr(pkt, &hdr), NET_OK);
+
+	k_sleep(K_MSEC(50));
+	packets = 0;
+	net_ipv4_frag_foreach(reassembly_foreach_cb, &packets);
+	zassert_equal(packets, 0, "Expected oversized reassembly slot to be freed");
+	zassert_equal(reass_err_rx_pkt_free_count(), free_before,
+		      "RX packets leaked on oversized IPv4 reassembly");
+	net_mgmt(NET_REQUEST_STATS_GET_IPV4, iface1, &stats_after, sizeof(stats_after));
+	zassert_equal(stats_after.recv, stats_before.recv,
+		      "Oversized 65536-byte datagram must not be reassembled and fed to IPv4 input");
+
+	/* Case 2: Exact 65535-byte boundary (20B hdr + 64000 + 1515 = 65535) must succeed. */
+	free_before = reass_err_rx_pkt_free_count();
+	net_mgmt(NET_REQUEST_STATS_GET_IPV4, iface1, &stats_before, sizeof(stats_before));
+
+	for (int i = 0; i < full_frags; i++) {
+		pkt = make_ipv4_sized_fragment(iface1, 0x4244, i * chunk, chunk,
+					       NULL, 0U, true, &hdr);
+		zassert_equal(net_ipv4_handle_fragment_hdr(pkt, &hdr), NET_OK);
+	}
+
+	pkt = make_ipv4_sized_fragment(iface1, 0x4244, full_frags * chunk, 1515U,
+				       NULL, 0U, false, &hdr);
+	zassert_equal(net_ipv4_handle_fragment_hdr(pkt, &hdr), NET_OK);
+
+	k_sleep(K_MSEC(50));
+	packets = 0;
+	net_ipv4_frag_foreach(reassembly_foreach_cb, &packets);
+	zassert_equal(packets, 0, "Expected 65535-byte reassembly slot to complete");
+	zassert_equal(reass_err_rx_pkt_free_count(), free_before,
+		      "RX packets leaked after 65535-byte reassembly");
+	net_mgmt(NET_REQUEST_STATS_GET_IPV4, iface1, &stats_after, sizeof(stats_after));
+	zassert_equal(stats_after.recv, stats_before.recv + 1,
+		      "Expected exact 65535-byte reassembled datagram to reach IPv4 input");
+#else
+	ztest_test_skip();
+#endif
 }
 
 static void test_pre(void *ptr)
