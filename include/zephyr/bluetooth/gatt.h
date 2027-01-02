@@ -2767,6 +2767,15 @@ enum bt_gatt_sub_flag {
 	 */
 	BT_GATT_SUBSCRIBE_FLAG_SENT,
 
+	/** @brief Wait pending flag
+	 *
+	 *  If set, indicates that the subscription waits for the CCC write of
+	 *  another subscription to the same value handle to resolve.
+	 *
+	 *  @note Internal use only.
+	 */
+	BT_GATT_SUBSCRIBE_FLAG_WAIT_PENDING,
+
 	BT_GATT_SUBSCRIBE_NUM_FLAGS
 };
 
@@ -2774,7 +2783,7 @@ enum bt_gatt_sub_flag {
 struct bt_gatt_subscribe_params {
 	/** Notification value callback */
 	bt_gatt_notify_func_t notify;
-	/** Subscribe CCC write request response callback
+	/** Subscribe completion callback
 	 *  If given, called with the subscription parameters given when subscribing
 	 */
 	bt_gatt_subscribe_func_t subscribe;
@@ -2837,6 +2846,12 @@ struct bt_gatt_subscribe_params {
  *  @note Notifications are asynchronous therefore the @p params must remain
  *        valid while subscribed and cannot be reused for additional subscriptions
  *        whilst active.
+ *
+ *  @note If another subscription to the same attribute value already covers the
+ *        requested CCC value, no CCC write is made and @p params->subscribe is
+ *        called with success. While the CCC write of that subscription is still
+ *        pending, the completion waits for its outcome; if that write fails, a
+ *        CCC write is made for @p params and the completion follows that write.
  *
  *  @param conn Connection object.
  *  @param params Subscribe parameters.

@@ -28,6 +28,7 @@ DEFINE_FLAG_STATIC(is_connected);
 DEFINE_FLAG_STATIC(is_subscribed);
 DEFINE_FLAG_STATIC(flag_data_length_updated);
 DEFINE_FLAG_STATIC(flag_long_write_done);
+DEFINE_FLAG_STATIC(flag_read_done);
 
 static atomic_t nwrites;
 static atomic_t indications;
@@ -374,6 +375,245 @@ void test_procedure_1(void)
 	TEST_PASS("DUT done");
 }
 
+static uint8_t read_by_uuid_err;
+
+static uint8_t read_by_uuid_done(struct bt_conn *conn, uint8_t err,
+				 struct bt_gatt_read_params *params,
+				 const void *data, uint16_t length)
+{
+	ARG_UNUSED(conn);
+	ARG_UNUSED(params);
+	ARG_UNUSED(data);
+	ARG_UNUSED(length);
+
+	read_by_uuid_err = err;
+	SET_FLAG(flag_read_done);
+
+	return BT_GATT_ITER_STOP;
+}
+
+void test_procedure_2(void)
+{
+	static const struct bt_uuid_16 uuid = BT_UUID_INIT_16(0x2a00);
+	static struct bt_gatt_read_params params;
+	int err;
+
+	err = bt_enable(NULL);
+	TEST_ASSERT(err == 0, "Can't enable Bluetooth (err %d)", err);
+
+	/* Test purpose:
+	 * Core v7.0 Vol 3 Part G 4.8.3 Read Using Characteristic UUID
+	 *
+	 * A response entry whose handle is 0x0000 is invalid. The read must
+	 * still be completed with an error, as the API promises a callback for
+	 * every accepted request, rather than being dropped silently.
+	 *
+	 * Test procedure:
+	 * - dut: read by UUID; tester: reply with an entry carrying handle 0
+	 *
+	 * [verdict]
+	 * - the read callback receives BT_ATT_ERR_INVALID_PDU
+	 */
+	connect();
+
+	params.func = read_by_uuid_done;
+	params.handle_count = 0U;
+	params.by_uuid.start_handle = BT_ATT_FIRST_ATTRIBUTE_HANDLE;
+	params.by_uuid.end_handle = BT_ATT_LAST_ATTRIBUTE_HANDLE;
+	params.by_uuid.uuid = &uuid.uuid;
+
+	UNSET_FLAG(flag_read_done);
+	err = bt_gatt_read(dconn, &params);
+	TEST_ASSERT(err == 0, "Failed to start the read (err %d)", err);
+
+	WAIT_FOR_FLAG(flag_read_done);
+	TEST_ASSERT(read_by_uuid_err == BT_ATT_ERR_INVALID_PDU,
+		    "Read reported 0x%02x, want 0x%02x", read_by_uuid_err,
+		    BT_ATT_ERR_INVALID_PDU);
+
+	TEST_PASS("DUT done");
+}
+
+static struct bt_gatt_subscribe_params covered_a;
+static struct bt_gatt_subscribe_params covered_b;
+static atomic_t covered_a_calls;
+static atomic_t covered_b_calls;
+static atomic_t covered_a_notify_null;
+static atomic_t covered_b_notify_null;
+static atomic_t covered_order;
+static atomic_t covered_a_order;
+static atomic_t covered_b_order;
+static uint8_t covered_a_err;
+static uint8_t covered_b_err;
+
+static uint8_t covered_notify_a(struct bt_conn *conn, struct bt_gatt_subscribe_params *params,
+				const void *data, uint16_t length)
+{
+	if (data == NULL) {
+		atomic_inc(&covered_a_notify_null);
+	}
+
+	return BT_GATT_ITER_CONTINUE;
+}
+
+static uint8_t covered_notify_b(struct bt_conn *conn, struct bt_gatt_subscribe_params *params,
+				const void *data, uint16_t length)
+{
+	if (data == NULL) {
+		atomic_inc(&covered_b_notify_null);
+	}
+
+	return BT_GATT_ITER_CONTINUE;
+}
+
+static void covered_sub_a(struct bt_conn *conn, uint8_t err,
+			  struct bt_gatt_subscribe_params *params)
+{
+	covered_a_err = err;
+	atomic_inc(&covered_order);
+	atomic_set(&covered_a_order, atomic_get(&covered_order));
+	atomic_inc(&covered_a_calls);
+}
+
+static void covered_sub_b(struct bt_conn *conn, uint8_t err,
+			  struct bt_gatt_subscribe_params *params)
+{
+	covered_b_err = err;
+	atomic_inc(&covered_order);
+	atomic_set(&covered_b_order, atomic_get(&covered_order));
+	atomic_inc(&covered_b_calls);
+}
+
+static void covered_params_init(struct bt_gatt_subscribe_params *params,
+				bt_gatt_notify_func_t notify,
+				bt_gatt_subscribe_func_t subscribe,
+				uint16_t value)
+{
+	memset(params, 0, sizeof(*params));
+	params->notify = notify;
+	params->subscribe = subscribe;
+	params->value = value;
+	params->value_handle = HVX_HANDLE;
+	params->ccc_handle = HVX_HANDLE + 1U;
+}
+
+static void covered_subscribe(void)
+{
+	int err;
+
+	covered_params_init(&covered_a, covered_notify_a, covered_sub_a,
+			    BT_GATT_CCC_NOTIFY | BT_GATT_CCC_INDICATE);
+	covered_params_init(&covered_b, covered_notify_b, covered_sub_b,
+			    BT_GATT_CCC_NOTIFY);
+
+	err = bt_gatt_subscribe(dconn, &covered_a);
+	TEST_ASSERT(err == 0, "Failed to subscribe A (err %d)", err);
+
+	err = bt_gatt_subscribe(dconn, &covered_b);
+	TEST_ASSERT(err == 0, "Failed to subscribe B (err %d)", err);
+}
+
+void test_procedure_3(void)
+{
+	int err;
+
+	err = bt_enable(NULL);
+	TEST_ASSERT(err == 0, "Can't enable Bluetooth (err %d)", err);
+
+	/* Test purpose:
+	 * A subscription covered by another whose CCC write is still pending
+	 * must wait for that write's outcome.
+	 *
+	 * [verdict]
+	 * - the covering subscription completes first, both with success
+	 */
+	connect();
+
+	covered_subscribe();
+
+	/* B is covered by A's pending CCC write: no completion yet */
+	TEST_ASSERT(atomic_get(&covered_b_calls) == 0,
+		    "Covered subscription completed before the covering write resolved");
+
+	WAIT_FOR_VAL(covered_a_calls, 1);
+	WAIT_FOR_VAL(covered_b_calls, 1);
+
+	TEST_ASSERT(covered_a_err == 0, "Subscribe A failed (err 0x%02x)", covered_a_err);
+	TEST_ASSERT(covered_b_err == 0, "Subscribe B failed (err 0x%02x)", covered_b_err);
+	TEST_ASSERT(atomic_get(&covered_a_order) < atomic_get(&covered_b_order),
+		    "Covered subscription completed before the covering one");
+
+	TEST_PASS("DUT done");
+}
+
+void test_procedure_4(void)
+{
+	int err;
+
+	err = bt_enable(NULL);
+	TEST_ASSERT(err == 0, "Can't enable Bluetooth (err %d)", err);
+
+	/* Test purpose:
+	 * When the covering CCC write is rejected, the covered subscription
+	 * issues its own CCC write, whose outcome completes it.
+	 *
+	 * [verdict]
+	 * - A is completed with the server's error and handed back
+	 * - B sends its own CCC write and is completed with success
+	 */
+	connect();
+
+	covered_subscribe();
+
+	WAIT_FOR_VAL(covered_a_calls, 1);
+	WAIT_FOR_VAL(covered_b_calls, 1);
+
+	TEST_ASSERT(covered_a_err == BT_ATT_ERR_WRITE_NOT_PERMITTED,
+		    "Subscribe A reported 0x%02x", covered_a_err);
+	TEST_ASSERT(covered_b_err == 0, "Subscribe B failed (err 0x%02x)", covered_b_err);
+	TEST_ASSERT(atomic_get(&covered_a_order) < atomic_get(&covered_b_order),
+		    "Covered subscription completed before the covering one");
+
+	WAIT_FOR_VAL(covered_a_notify_null, 1);
+	TEST_ASSERT(atomic_get(&covered_b_notify_null) == 0,
+		    "B was handed back after a successful subscribe");
+
+	TEST_PASS("DUT done");
+}
+
+void test_procedure_5(void)
+{
+	int err;
+
+	err = bt_enable(NULL);
+	TEST_ASSERT(err == 0, "Can't enable Bluetooth (err %d)", err);
+
+	/* Test purpose:
+	 * Unsubscribing the covering subscription while its CCC write is in
+	 * flight cancels that write; the covered subscription writes its own
+	 * CCC value.
+	 *
+	 * [verdict]
+	 * - A is handed back by the unsubscription, its subscribe never completes
+	 * - B sends its own CCC write and is completed with success
+	 */
+	connect();
+
+	covered_subscribe();
+
+	err = bt_gatt_unsubscribe(dconn, &covered_a);
+	TEST_ASSERT(err == 0, "Failed to unsubscribe A (err %d)", err);
+
+	WAIT_FOR_VAL(covered_a_notify_null, 1);
+	WAIT_FOR_VAL(covered_b_calls, 1);
+
+	TEST_ASSERT(atomic_get(&covered_a_calls) == 0,
+		    "A's subscribe completed after it was unsubscribed");
+	TEST_ASSERT(covered_b_err == 0, "Subscribe B failed (err 0x%02x)", covered_b_err);
+
+	TEST_PASS("DUT done");
+}
+
 static const struct bst_test_instance test_to_add[] = {
 	{
 		.test_id = "dut",
@@ -382,6 +622,22 @@ static const struct bst_test_instance test_to_add[] = {
 	{
 		.test_id = "dut_long_write_echo",
 		.test_main_f = test_procedure_1,
+	},
+	{
+		.test_id = "dut_read_by_uuid_invalid_handle",
+		.test_main_f = test_procedure_2,
+	},
+	{
+		.test_id = "dut_covered_subscribe_pending",
+		.test_main_f = test_procedure_3,
+	},
+	{
+		.test_id = "dut_covered_subscribe_rejected",
+		.test_main_f = test_procedure_4,
+	},
+	{
+		.test_id = "dut_covered_subscribe_unsub",
+		.test_main_f = test_procedure_5,
 	},
 	BSTEST_END_MARKER,
 };
