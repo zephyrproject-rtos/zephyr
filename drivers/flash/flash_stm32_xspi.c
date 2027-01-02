@@ -1543,7 +1543,43 @@ static int flash_stm32_xspi_write(const struct device *dev, off_t addr,
 		size,
 		(long)(dev_cfg->mem_map_based_address + addr));
 
+	/* DTR page program transfers two bytes per clock. An odd start address or length is padded
+	 * by the controller with arbitrary data, which corrupts the neighbouring bytes. Such chunks
+	 * are padded with 0xff instead, which does not change the content of flash. Neither end
+	 * can cross the page boundary, as an odd address or end is never at a page boundary.
+	 * Done before leaving memory mapped mode, as memcpy() and memset() are not relocated to
+	 * RAM.
+	 */
+	uint8_t padded[SPI_NOR_PAGE_SIZE + 2U];
+
 	while ((size > 0) && (ret == 0)) {
+
+		to_write = size;
+		/* Don't write more than a page. */
+		if (to_write >= SPI_NOR_PAGE_SIZE) {
+			to_write = SPI_NOR_PAGE_SIZE;
+		}
+
+		/* Don't write across a page boundary */
+		if (((addr + to_write - 1U) / SPI_NOR_PAGE_SIZE)
+		    != (addr / SPI_NOR_PAGE_SIZE)) {
+			to_write = SPI_NOR_PAGE_SIZE -
+						(addr % SPI_NOR_PAGE_SIZE);
+		}
+
+		const void *pp_data = data;
+		size_t pp_size = to_write;
+		off_t pp_addr = addr;
+
+		if (data_rate == XSPI_DTR_TRANSFER && (((addr | to_write) & 1U) != 0U)) {
+			const size_t lead = addr & 1U;
+
+			memset(padded, 0xff, sizeof(padded));
+			memcpy(&padded[lead], data, to_write);
+			pp_data = padded;
+			pp_size = (lead + to_write + 1U) & ~(size_t)1U;
+			pp_addr = addr - lead;
+		}
 
 #if defined(CONFIG_FLASH_STM32_NOR_MEMMAP) || defined(CONFIG_FLASH_STM32_XSPI_RAM_RELOCATION)
 		if (stm32_xspi_is_memorymap(dev_data)) {
@@ -1569,26 +1605,14 @@ static int flash_stm32_xspi_write(const struct device *dev, off_t addr,
 			goto write_chunk_end;
 		}
 
-		to_write = size;
 		ret = stm32_xspi_write_enable(dev_data, data_mode, data_rate);
 		if (ret != 0) {
 			XSPI_LOG_ERR("XSPI: write not enabled");
 			goto write_chunk_end;
 		}
-		/* Don't write more than a page. */
-		if (to_write >= SPI_NOR_PAGE_SIZE) {
-			to_write = SPI_NOR_PAGE_SIZE;
-		}
+		cmd_pp.Address = pp_addr;
 
-		/* Don't write across a page boundary */
-		if (((addr + to_write - 1U) / SPI_NOR_PAGE_SIZE)
-		    != (addr / SPI_NOR_PAGE_SIZE)) {
-			to_write = SPI_NOR_PAGE_SIZE -
-						(addr % SPI_NOR_PAGE_SIZE);
-		}
-		cmd_pp.Address = addr;
-
-		ret = xspi_write_access(dev_data, data_mode, &cmd_pp, data, to_write);
+		ret = xspi_write_access(dev_data, data_mode, &cmd_pp, pp_data, pp_size);
 		if (ret != 0) {
 			XSPI_LOG_ERR("XSPI: write not access");
 			goto write_chunk_end;
