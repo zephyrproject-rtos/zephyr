@@ -52,4 +52,12 @@
 #define IFX_HPPASS_SAR_FIFO_3        4 /**< FIFO buffer 3 */
 /** @} */
 
+/**
+ * @name FIR filter outputs, readable as ADC channels on HPPASS v1 only
+ * @{
+ */
+#define IFX_HPPASS_SAR_FIR0_CHANNEL 30 /**< FIR filter 0 output */
+#define IFX_HPPASS_SAR_FIR1_CHANNEL 31 /**< FIR filter 1 output */
+/** @} */
+
 #endif /* ZEPHYR_INCLUDE_DT_BINDINGS_ADC_INFINEON_HPPASS_SAR_H_ */
