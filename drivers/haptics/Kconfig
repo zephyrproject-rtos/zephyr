@@ -34,6 +34,7 @@ config HAPTICS_SHELL_BUFFER_SIZE
 	  driver. Note that the buffer is allocated on the stack.
 
 # zephyr-keep-sorted-start
+source "drivers/haptics/Kconfig.fake"
 source "drivers/haptics/cirrus/Kconfig"
 source "drivers/haptics/ti/Kconfig"
 source "drivers/haptics/titanmec/Kconfig"

@@ -1,0 +1,11 @@
+# Fake haptics driver configuration options
+
+# SPDX-FileCopyrightText: Copyright (c) 2026 Aditya Raj
+# SPDX-License-Identifier: Apache-2.0
+
+config HAPTICS_FAKE
+	bool "Fake haptics driver"
+	default y
+	depends on DT_HAS_ZEPHYR_FAKE_HAPTICS_ENABLED
+	help
+	  Enable support for the FFF-based fake haptics driver.
