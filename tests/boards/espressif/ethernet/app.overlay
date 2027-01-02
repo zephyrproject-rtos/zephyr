@@ -1,0 +1,13 @@
+/*
+ * Copyright (c) 2026 Espressif Systems (Shanghai) Co., Ltd.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Require 5 ms of residency, because the wake timer is set early so the
+ * exit path finishes before the kernel deadline, and the time left is
+ * too short to enter light sleep again.
+ */
+
+&light_sleep {
+	min-residency-us = <5000>;
+};

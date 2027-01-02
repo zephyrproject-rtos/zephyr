@@ -14,6 +14,7 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/net/ethernet.h>
 #include <zephyr/net/phy.h>
+#include <zephyr/pm/policy.h>
 #if defined(CONFIG_PTP_CLOCK_ESP32)
 #include <zephyr/drivers/ptp_clock.h>
 #endif
@@ -27,6 +28,18 @@
 #include <soc/gpio_sig_map.h>
 #include <soc/soc.h>
 #include <clk_ctrl_os.h>
+
+#if defined(CONFIG_SOC_FAMILY_ESPRESSIF_PM_POWER_DOWN_PERIPHERAL_IN_LIGHT_SLEEP) &&                \
+	defined(SOC_EMAC_SUPPORT_SLEEP_RETENTION)
+#define ETH_ESP32_SLEEP_RETENTION_ENABLED 1
+#else
+#define ETH_ESP32_SLEEP_RETENTION_ENABLED 0
+#endif
+
+#if ETH_ESP32_SLEEP_RETENTION_ENABLED
+#include <esp_private/esp_regdma.h>
+#include <esp_private/sleep_retention.h>
+#endif
 
 LOG_MODULE_REGISTER(eth_esp32, CONFIG_ETHERNET_LOG_LEVEL);
 
@@ -82,6 +95,7 @@ struct eth_esp32_dev_data {
 #if SOC_EMAC_SUPPORT_1000M
 	soc_module_clk_t rgmii_clk;
 #endif
+	bool pm_lock_held;
 
 	K_KERNEL_STACK_MEMBER(rx_thread_stack, CONFIG_ETH_ESP32_RX_THREAD_STACK_SIZE);
 	struct k_thread rx_thread;
@@ -99,31 +113,13 @@ static const struct eth_esp32_config eth_esp32_config = {
 	.pcfg = PINCTRL_DT_INST_DEV_CONFIG_GET(0),
 };
 
-static eth_dma_rx_descriptor_t *rx_desc_next(struct eth_esp32_dev_data *dev_data,
-					     eth_dma_rx_descriptor_t *desc)
+static eth_dma_rx_descriptor_t *rx_desc_next(eth_dma_rx_descriptor_t *desc)
 {
-	if (EMAC_HAL_DMA_DESC_SIZE > 32) {
-		eth_dma_rx_descriptor_t *base =
-			(eth_dma_rx_descriptor_t *)dev_data->dma->descriptors;
-		uint32_t idx = desc - base;
-
-		return &base[(idx + 1) % CONFIG_ETH_ESP32_DMA_RX_BUFFER_NUM];
-	}
 	return ADDR_DMA_TO_CPU(desc->Buffer2NextDescAddr);
 }
 
-static eth_dma_tx_descriptor_t *tx_desc_next(struct eth_esp32_dev_data *dev_data,
-					     eth_dma_tx_descriptor_t *desc)
+static eth_dma_tx_descriptor_t *tx_desc_next(eth_dma_tx_descriptor_t *desc)
 {
-	if (EMAC_HAL_DMA_DESC_SIZE > 32) {
-		eth_dma_tx_descriptor_t *base =
-			(eth_dma_tx_descriptor_t *)(dev_data->dma->descriptors +
-						    sizeof(eth_dma_rx_descriptor_t) *
-							    CONFIG_ETH_ESP32_DMA_RX_BUFFER_NUM);
-		uint32_t idx = desc - base;
-
-		return &base[(idx + 1) % CONFIG_ETH_ESP32_DMA_TX_BUFFER_NUM];
-	}
 	return ADDR_DMA_TO_CPU(desc->Buffer2NextDescAddr);
 }
 
@@ -135,50 +131,32 @@ static void eth_esp32_reset_desc_chain(struct eth_esp32_dev_data *dev_data)
 							sizeof(eth_dma_rx_descriptor_t) *
 								CONFIG_ETH_ESP32_DMA_RX_BUFFER_NUM);
 
-	/* Initialize RX descriptor chain/ring */
+	/* Initialize RX descriptor chain */
 	for (int i = 0; i < CONFIG_ETH_ESP32_DMA_RX_BUFFER_NUM; i++) {
 		dev_data->rx_desc[i].RDES0.Own = EMAC_LL_DMADESC_OWNER_DMA;
 		dev_data->rx_desc[i].RDES1.ReceiveBuffer1Size = CONFIG_ETH_ESP32_DMA_BUFFER_SIZE;
 		dev_data->rx_desc[i].RDES1.DisableInterruptOnComplete = 0;
 		dev_data->rx_desc[i].Buffer1Addr = ADDR_CPU_TO_DMA(dev_data->dma_rx_buf[i]);
-
-		if (EMAC_HAL_DMA_DESC_SIZE > 32) {
-			/* Ring mode: DMA strides sequentially, wraps at end-of-ring */
-			dev_data->rx_desc[i].RDES1.SecondAddressChained = 0;
-			if (i == CONFIG_ETH_ESP32_DMA_RX_BUFFER_NUM - 1) {
-				dev_data->rx_desc[i].RDES1.ReceiveEndOfRing = 1;
-			}
-		} else {
-			/* Chain mode: DMA follows Buffer2NextDescAddr */
-			dev_data->rx_desc[i].RDES1.SecondAddressChained = 1;
+		dev_data->rx_desc[i].RDES1.SecondAddressChained = 1;
+		dev_data->rx_desc[i].Buffer2NextDescAddr =
+			ADDR_CPU_TO_DMA(dev_data->rx_desc + i + 1);
+		if (i == CONFIG_ETH_ESP32_DMA_RX_BUFFER_NUM - 1) {
 			dev_data->rx_desc[i].Buffer2NextDescAddr =
-				ADDR_CPU_TO_DMA(dev_data->rx_desc + i + 1);
-			if (i == CONFIG_ETH_ESP32_DMA_RX_BUFFER_NUM - 1) {
-				dev_data->rx_desc[i].Buffer2NextDescAddr =
-					ADDR_CPU_TO_DMA(dev_data->rx_desc);
-			}
+				ADDR_CPU_TO_DMA(dev_data->rx_desc);
 		}
 	}
 
-	/* Initialize TX descriptor chain/ring */
+	/* Initialize TX descriptor chain */
 	for (int i = 0; i < CONFIG_ETH_ESP32_DMA_TX_BUFFER_NUM; i++) {
 		dev_data->tx_desc[i].TDES0.Own = EMAC_LL_DMADESC_OWNER_CPU;
 		dev_data->tx_desc[i].TDES1.TransmitBuffer1Size = CONFIG_ETH_ESP32_DMA_BUFFER_SIZE;
 		dev_data->tx_desc[i].Buffer1Addr = ADDR_CPU_TO_DMA(dev_data->dma_tx_buf[i]);
-
-		if (EMAC_HAL_DMA_DESC_SIZE > 32) {
-			dev_data->tx_desc[i].TDES0.SecondAddressChained = 0;
-			if (i == CONFIG_ETH_ESP32_DMA_TX_BUFFER_NUM - 1) {
-				dev_data->tx_desc[i].TDES0.TransmitEndRing = 1;
-			}
-		} else {
-			dev_data->tx_desc[i].TDES0.SecondAddressChained = 1;
+		dev_data->tx_desc[i].TDES0.SecondAddressChained = 1;
+		dev_data->tx_desc[i].Buffer2NextDescAddr =
+			ADDR_CPU_TO_DMA(dev_data->tx_desc + i + 1);
+		if (i == CONFIG_ETH_ESP32_DMA_TX_BUFFER_NUM - 1) {
 			dev_data->tx_desc[i].Buffer2NextDescAddr =
-				ADDR_CPU_TO_DMA(dev_data->tx_desc + i + 1);
-			if (i == CONFIG_ETH_ESP32_DMA_TX_BUFFER_NUM - 1) {
-				dev_data->tx_desc[i].Buffer2NextDescAddr =
-					ADDR_CPU_TO_DMA(dev_data->tx_desc);
-			}
+				ADDR_CPU_TO_DMA(dev_data->tx_desc);
 		}
 	}
 
@@ -219,7 +197,7 @@ static int eth_esp32_transmit_frame(struct eth_esp32_dev_data *dev_data, struct 
 		if (desc_iter->TDES0.Own != EMAC_LL_DMADESC_OWNER_CPU) {
 			return 0;
 		}
-		desc_iter = tx_desc_next(dev_data, desc_iter);
+		desc_iter = tx_desc_next(desc_iter);
 	}
 
 	/* Fill descriptors, reading the frame straight into the DMA buffers */
@@ -248,13 +226,13 @@ static int eth_esp32_transmit_frame(struct eth_esp32_dev_data *dev_data, struct 
 		}
 		desc_iter->TDES1.TransmitBuffer1Size = chunk;
 		sentout += chunk;
-		desc_iter = tx_desc_next(dev_data, desc_iter);
+		desc_iter = tx_desc_next(desc_iter);
 	}
 
 	/* Give descriptors to DMA */
 	for (size_t i = 0; i < bufcount; i++) {
 		dev_data->tx_desc->TDES0.Own = EMAC_LL_DMADESC_OWNER_DMA;
-		dev_data->tx_desc = tx_desc_next(dev_data, dev_data->tx_desc);
+		dev_data->tx_desc = tx_desc_next(dev_data->tx_desc);
 	}
 	emac_hal_transmit_poll_demand(&dev_data->hal);
 
@@ -290,15 +268,14 @@ static int eth_esp32_transmit_frame(struct eth_esp32_dev_data *dev_data, struct 
 	return (int)sentout;
 }
 
-static void eth_esp32_flush_rx_frame(struct eth_esp32_dev_data *dev_data,
-				     eth_dma_rx_descriptor_t *first_desc,
+static void eth_esp32_flush_rx_frame(eth_dma_rx_descriptor_t *first_desc,
 				     eth_dma_rx_descriptor_t *last_desc)
 {
 	eth_dma_rx_descriptor_t *desc = first_desc;
 
 	while (desc != last_desc) {
 		desc->RDES0.Own = EMAC_LL_DMADESC_OWNER_DMA;
-		desc = rx_desc_next(dev_data, desc);
+		desc = rx_desc_next(desc);
 	}
 	desc->RDES0.Own = EMAC_LL_DMADESC_OWNER_DMA;
 }
@@ -308,15 +285,15 @@ static void eth_esp32_drop_rx_frame(struct eth_esp32_dev_data *dev_data,
 				    eth_dma_rx_descriptor_t *first_desc,
 				    eth_dma_rx_descriptor_t *last_desc)
 {
-	eth_esp32_flush_rx_frame(dev_data, first_desc, last_desc);
-	dev_data->rx_desc = rx_desc_next(dev_data, last_desc);
+	eth_esp32_flush_rx_frame(first_desc, last_desc);
+	dev_data->rx_desc = rx_desc_next(last_desc);
 	emac_hal_receive_poll_demand(&dev_data->hal);
 }
 
 /*
- * Locate the descriptor that starts the next pending frame. In ring mode
- * the DMA may have wrapped, so if the tracked descriptor is still owned by
- * the DMA, scan the ring for a CPU-owned first descriptor.
+ * Locate the descriptor that starts the next pending frame. If the tracked
+ * descriptor is still owned by the DMA, scan the descriptor list for a
+ * CPU-owned first descriptor.
  */
 static eth_dma_rx_descriptor_t *eth_esp32_find_rx_start(struct eth_esp32_dev_data *dev_data)
 {
@@ -397,7 +374,7 @@ static struct net_pkt *eth_esp32_receive_frame(struct eth_esp32_dev_data *dev_da
 				last_desc = desc_iter;
 			}
 		}
-		desc_iter = rx_desc_next(dev_data, desc_iter);
+		desc_iter = rx_desc_next(desc_iter);
 	}
 
 	if (last_desc == NULL) {
@@ -431,7 +408,7 @@ static struct net_pkt *eth_esp32_receive_frame(struct eth_esp32_dev_data *dev_da
 			return NULL;
 		}
 		remaining -= chunk;
-		desc_iter = rx_desc_next(dev_data, desc_iter);
+		desc_iter = rx_desc_next(desc_iter);
 	}
 
 #if defined(CONFIG_PTP_CLOCK_ESP32)
@@ -453,8 +430,8 @@ static struct net_pkt *eth_esp32_receive_frame(struct eth_esp32_dev_data *dev_da
 #endif
 
 	/* Return descriptors including any that held CRC */
-	eth_esp32_flush_rx_frame(dev_data, first_desc, last_desc);
-	dev_data->rx_desc = rx_desc_next(dev_data, last_desc);
+	eth_esp32_flush_rx_frame(first_desc, last_desc);
+	dev_data->rx_desc = rx_desc_next(last_desc);
 	emac_hal_receive_poll_demand(&dev_data->hal);
 
 	return pkt;
@@ -609,6 +586,24 @@ static int generate_mac_addr(uint8_t mac_addr[6])
 	return res;
 }
 
+/*
+ * Ethernet cannot keep the link up across light sleep, so block sleep while
+ * the link is up. Sleep retention does not cover the PTP registers, so a PTP
+ * build never sleeps.
+ */
+static void eth_esp32_pm_policy_sync_lock(struct eth_esp32_dev_data *dev_data, bool link_up)
+{
+	bool must_lock = link_up || IS_ENABLED(CONFIG_PTP_CLOCK_ESP32);
+
+	if (must_lock && !dev_data->pm_lock_held) {
+		dev_data->pm_lock_held = true;
+		pm_policy_state_all_lock_get();
+	} else if (!must_lock && dev_data->pm_lock_held) {
+		dev_data->pm_lock_held = false;
+		pm_policy_state_all_lock_put();
+	}
+}
+
 static void phy_link_state_changed(const struct device *phy_dev __unused,
 				   struct phy_link_state *state,
 				   void *user_data)
@@ -644,8 +639,69 @@ static void phy_link_state_changed(const struct device *phy_dev __unused,
 							    : ETH_DUPLEX_HALF);
 	}
 
+	eth_esp32_pm_policy_sync_lock(dev_data, state->is_up);
 	net_eth_carrier_set(iface, state->is_up);
 }
+
+#if ETH_ESP32_SLEEP_RETENTION_ENABLED
+static esp_err_t eth_esp32_create_sleep_retention_cb(void *arg)
+{
+	ARG_UNUSED(arg);
+
+	return sleep_retention_entries_create(emac_reg_retention_info.entry_array,
+					      emac_reg_retention_info.array_size,
+					      REGDMA_LINK_PRI_EMAC,
+					      emac_reg_retention_info.module_id);
+}
+
+static int eth_esp32_sleep_retention_init(void)
+{
+	sleep_retention_module_t module = emac_reg_retention_info.module_id;
+	sleep_retention_module_init_param_t init_param = {
+		.cbs = {.create = {.handle = eth_esp32_create_sleep_retention_cb}},
+		.attribute = SLEEP_RETENTION_MODULE_ATTR_ATTACH,
+		.depends = RETENTION_MODULE_BITMAP_INIT(CLOCK_SYSTEM)};
+	esp_err_t err;
+
+	err = sleep_retention_module_init(module, &init_param);
+	if (err != ESP_OK) {
+		goto fail;
+	}
+
+	err = sleep_retention_module_allocate(module);
+	if (err != ESP_OK) {
+		sleep_retention_module_deinit(module);
+		goto fail;
+	}
+
+	/* Allocate leaves the module created. Deinit rejects a created
+	 * module, so free it before deinit.
+	 */
+	err = sleep_retention_module_attach(module);
+	if (err != ESP_OK) {
+		sleep_retention_module_free(module);
+		sleep_retention_module_deinit(module);
+		goto fail;
+	}
+
+	/*
+	 * The entries that restart MAC and DMA after restore are created
+	 * skipped. The MAC runs from init onwards, so restart it on every wake.
+	 */
+	for (int i = 0; i < EMAC_REGDMA_LINK_EMAC_START_CNT; i++) {
+		int id = emac_reg_retention_info.entry_array[EMAC_REGDMA_LINK_EMAC_START_BEGIN + i]
+				 .config.id;
+
+		regdma_link_set_skip_flag(sleep_retention_find_link_by_id(id), true, false);
+	}
+
+	return 0;
+
+fail:
+	LOG_ERR("EMAC sleep retention init failed (%d)", err);
+	return -EIO;
+}
+#endif /* ETH_ESP32_SLEEP_RETENTION_ENABLED */
 
 int eth_esp32_initialize(const struct device *dev)
 {
@@ -785,16 +841,6 @@ int eth_esp32_initialize(const struct device *dev)
 						  EMAC_LL_INTR_RECEIVE_BUFF_UNAVAILABLE_ENABLE |
 						  EMAC_LL_INTR_ABNORMAL_SUMMARY_ENABLE);
 
-	/*
-	 * The HAL sets desc_skip_len=0 assuming 32-byte descriptors.
-	 * On SoCs with cache-aligned descriptors (64B on P4), tell
-	 * the DMA to skip the padding between descriptors.
-	 */
-	if (EMAC_HAL_DMA_DESC_SIZE > 32) {
-		emac_ll_set_desc_skip_len(dev_data->hal.dma_regs,
-					  (EMAC_HAL_DMA_DESC_SIZE - 32) / 4);
-	}
-
 	res = generate_mac_addr(dev_data->mac_addr);
 	if (res != 0) {
 		goto err_clk;
@@ -812,6 +858,13 @@ int eth_esp32_initialize(const struct device *dev)
 		goto err_clk;
 	}
 
+#if ETH_ESP32_SLEEP_RETENTION_ENABLED
+	res = eth_esp32_sleep_retention_init();
+	if (res < 0) {
+		goto err_clk;
+	}
+#endif
+
 	k_tid_t tid = k_thread_create(
 		&dev_data->rx_thread, dev_data->rx_thread_stack,
 		K_KERNEL_STACK_SIZEOF(dev_data->rx_thread_stack),
@@ -822,6 +875,8 @@ int eth_esp32_initialize(const struct device *dev)
 	if (IS_ENABLED(CONFIG_THREAD_NAME)) {
 		k_thread_name_set(tid, "esp32_eth");
 	}
+
+	eth_esp32_pm_policy_sync_lock(dev_data, false);
 
 	emac_hal_start(&dev_data->hal);
 
