@@ -79,6 +79,8 @@ static bool fail_discard;
 static bool fail_discard_flush;
 static bool fail_mapd;
 static int fail_mapc_cpu;
+static bool stall_reader;
+static uint32_t command_waits;
 static bool fail_quiesce;
 static void (*wait_hook)(void);
 static uint32_t hook_command;
@@ -192,6 +194,10 @@ static void test_busy_wait(uint32_t usec)
 		}
 		return;
 	}
+	command_waits++;
+	if (stall_reader) {
+		return;
+	}
 	last = (data.cmd_write == data.cmd_base) ? &data.cmd_base[ITS_CMD_QUEUE_NR_ENTRIES - 1U]
 						 : data.cmd_write - 1;
 	command = MASK_GET(last->raw_cmd[0], GITS_CMD_ID);
@@ -228,7 +234,6 @@ static void before(void *fixture)
 	static uint8_t itts[CONFIG_GIC_V3_ITS_MAX_DEVICES][ITS_ITT_SLOT_SIZE] __aligned(SIZE_256);
 
 	ARG_UNUSED(fixture);
-	(void)its_send_invall_cmd;
 	memset(&data, 0, sizeof(data));
 	memset(registers, 0, sizeof(registers));
 	memset(device_table, 0, sizeof(device_table));
@@ -286,6 +291,8 @@ static void before(void *fixture)
 	fail_discard_flush = false;
 	fail_mapd = false;
 	fail_mapc_cpu = -1;
+	stall_reader = false;
+	command_waits = 0U;
 	fail_quiesce = false;
 	wait_hook = NULL;
 	nested_event = 0U;
@@ -1046,6 +1053,69 @@ ZTEST(gicv3_its_reservation, test_small_event_id_space_limits_device_vectors)
 	zassert_ok(gicv3_its_init_device_id(&dev, 2U, 32U));
 	zassert_ok(gicv3_its_map_intid(&dev, 2U, 31U, 16384U));
 	zassert_equal(gicv3_its_map_intid(&dev, 2U, 32U, 16385U), -EINVAL);
+}
+
+ZTEST(gicv3_its_reservation, test_rdist_invall_invalidates_all_mapped_collections)
+{
+	state.initialized = false;
+	gicv3_its_rdist_invall(&dev);
+	zassert_equal(data.cmd_posted, 0U);
+
+	state.initialized = true;
+	ready_rdists = BIT(0) | BIT(1);
+	atomic_set_bit(data.mapped_collections, 1);
+	gic_rdists[0] = 1U * SIZE_64K;
+	gic_rdists[1] = 2U * SIZE_64K;
+
+	/* Calling from CPU0 must invalidate both CPU0 and CPU1 collections. */
+	gicv3_its_rdist_invall(&dev);
+	zassert_equal(data.cmd_posted, 4U);
+	zassert_equal(data.cmd_completed, 4U);
+	zassert_equal(MASK_GET(config.cmd_queue[0].raw_cmd[0], GITS_CMD_ID), GITS_CMD_ID_INVALL);
+	zassert_equal(MASK_GET(config.cmd_queue[0].raw_cmd[2], GITS_CMD_ICID), 0U);
+	zassert_equal(MASK_GET(config.cmd_queue[1].raw_cmd[0], GITS_CMD_ID), GITS_CMD_ID_SYNC);
+	zassert_equal(MASK_GET(config.cmd_queue[1].raw_cmd[2], GITS_CMD_RDBASE), 1U);
+	zassert_equal(MASK_GET(config.cmd_queue[2].raw_cmd[0], GITS_CMD_ID), GITS_CMD_ID_INVALL);
+	zassert_equal(MASK_GET(config.cmd_queue[2].raw_cmd[2], GITS_CMD_ICID), 1U);
+	zassert_equal(MASK_GET(config.cmd_queue[3].raw_cmd[0], GITS_CMD_ID), GITS_CMD_ID_SYNC);
+	zassert_equal(MASK_GET(config.cmd_queue[3].raw_cmd[2], GITS_CMD_RDBASE), 2U);
+
+	/* An unready calling CPU must not prevent invalidating another ready CPU. */
+	ready_rdists = BIT(1);
+	gicv3_its_rdist_invall(&dev);
+	zassert_equal(data.cmd_posted, 6U);
+	zassert_equal(MASK_GET(config.cmd_queue[4].raw_cmd[0], GITS_CMD_ID), GITS_CMD_ID_INVALL);
+	zassert_equal(MASK_GET(config.cmd_queue[4].raw_cmd[2], GITS_CMD_ICID), 1U);
+	zassert_equal(MASK_GET(config.cmd_queue[5].raw_cmd[0], GITS_CMD_ID), GITS_CMD_ID_SYNC);
+	zassert_equal(MASK_GET(config.cmd_queue[5].raw_cmd[2], GITS_CMD_RDBASE), 2U);
+
+	/* Unmapped collections are skipped even when the redistributor is ready. */
+	ready_rdists = BIT(0) | BIT(1);
+	atomic_clear_bit(data.mapped_collections, 1);
+	gicv3_its_rdist_invall(&dev);
+	zassert_equal(data.cmd_posted, 8U);
+	zassert_equal(MASK_GET(config.cmd_queue[6].raw_cmd[0], GITS_CMD_ID), GITS_CMD_ID_INVALL);
+	zassert_equal(MASK_GET(config.cmd_queue[6].raw_cmd[2], GITS_CMD_ICID), 0U);
+	zassert_equal(MASK_GET(config.cmd_queue[7].raw_cmd[0], GITS_CMD_ID), GITS_CMD_ID_SYNC);
+	zassert_equal(MASK_GET(config.cmd_queue[7].raw_cmd[2], GITS_CMD_RDBASE), 1U);
+
+}
+
+ZTEST(gicv3_its_reservation, test_rdist_invall_stalled_reader_times_out_once)
+{
+	ready_rdists = BIT(0) | BIT(1);
+	atomic_set_bit(data.mapped_collections, 1);
+
+	/* CREADR never moves, whichever command is waited for. */
+	stall_reader = true;
+	gicv3_its_rdist_invall(&dev);
+	zassert_equal(sys_read32(data.base + GITS_CREADR), 0U);
+	zassert_equal(data.cmd_completed, 0U);
+	zassert_true(command_waits <= ITS_CMD_WAIT_ATTEMPTS);
+
+	/* Both collections are still queued, in case the ITS recovers. */
+	zassert_equal(data.cmd_posted, 4U);
+	zassert_equal(sys_read32(data.base + GITS_CWRITER), 4U * sizeof(struct its_cmd_block));
 }
 
 static unsigned int legacy_alloc_intid(const struct device *dev)
