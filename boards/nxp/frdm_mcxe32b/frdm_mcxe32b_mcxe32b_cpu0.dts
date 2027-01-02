@@ -118,8 +118,14 @@
 		};
 
 		code_partition: partition@100 {
-			reg = <0x00000100 (DT_SIZE_K(3920) - 0x100)>;
+			reg = <0x00000100 (DT_SIZE_K(1984) - 0x100)>;
 			label = "code-partition";
+		};
+
+		/* Placed below the CPU1 code partition at 0x200000 */
+		storage_partition: partition@1f0000 {
+			reg = <0x001f0000 DT_SIZE_K(64)>;
+			label = "storage";
 		};
 	};
 };

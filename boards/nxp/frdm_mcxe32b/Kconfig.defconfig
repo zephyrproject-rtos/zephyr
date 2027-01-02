@@ -6,4 +6,11 @@ if BOARD_FRDM_MCXE32B_MCXE32B_CPU0
 configdefault ETH_DRIVER
 	default y
 
+# Stop the image at the start of the storage partition so that erasing
+# storage cannot erase firmware. The load offset stays 0 because the
+# boot header is placed at the start of flash.
+configdefault FLASH_LOAD_SIZE
+	default $(dt_nodelabel_reg_addr_hex,storage_partition) \
+		if $(dt_nodelabel_enabled,storage_partition)
+
 endif # BOARD_FRDM_MCXE32B_MCXE32B_CPU0
