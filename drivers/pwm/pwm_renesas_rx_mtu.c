@@ -271,7 +271,7 @@ static int pwm_renesas_rx_set_cycles(const struct device *dev, uint32_t channel,
 	mtu_output_enable(dev, channel, 1);
 
 	/* Set the timer I/O control register (TIOR) for a PWM, in this version using PWM mode 1*/
-	config->reg.tior[channel] = pwm_state;
+	config->reg.tior[channel / 2U] = pwm_state;
 	pulse = (flags & PWM_POLARITY_INVERTED) ? period_cycles - pulse_cycles : pulse_cycles;
 	config->reg.tgr[channel] = (uint16_t)pulse;
 	pwm_rx_set_period(dev, channel, (uint16_t)period_cycles);
