@@ -21,4 +21,5 @@ supported:
   - gpio
   - pwm
   - tach
+  - uart
   - watchdog

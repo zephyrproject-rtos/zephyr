@@ -1,0 +1,10 @@
+/*
+ * Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* CR_SOUT2 (GPIO31) must be connected to CR_SIN2 (GPIO30) */
+
+dut: &uart2 {
+	current-speed = <115200>;
+};
