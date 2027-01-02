@@ -27,14 +27,6 @@
 #include <zephyr/sys/minmax.h>
 #include <zephyr/sys/util.h>
 
-/* pending_current is owned by timeslicing.c; we reference it here to avoid
- * a spurious timeslice when the thread that is going to sleep gets picked as
- * the next thread to run while z_swap() is in progress.
- */
-#if defined(CONFIG_SWAP_NONATOMIC) && defined(CONFIG_TIMESLICING)
-extern struct k_thread *pending_current;
-#endif
-
 /**
  * @brief Sleep the current thread for the given number of ticks.
  *
@@ -64,9 +56,6 @@ k_ticks_t z_impl_k_sleep_ticks(k_timeout_t timeout)
 
 	k_spinlock_key_t key = z_sched_spinlock_lock();
 
-#if defined(CONFIG_TIMESLICING) && defined(CONFIG_SWAP_NONATOMIC)
-	pending_current = _current;
-#endif /* CONFIG_TIMESLICING && CONFIG_SWAP_NONATOMIC */
 	z_sched_unready_locked(_current);
 	expected_wakeup_ticks = (uint32_t)z_add_thread_timeout(_current, z_thread_timeout, timeout);
 	z_mark_thread_as_sleeping(_current);
