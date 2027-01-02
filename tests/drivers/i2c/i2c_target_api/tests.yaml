@@ -16,6 +16,7 @@ tests:
       - esp32s3_devkitc/esp32s3/procpu
       - esp32s31_function_coreboard/esp32s31/hpcore
       - mr_canhubk3
+      - npcm400_evb
       - nucleo_c071rb
       - nucleo_c5a3zg
       - nucleo_f091rc
