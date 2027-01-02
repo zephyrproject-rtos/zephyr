@@ -220,6 +220,13 @@ SECTIONS
 		 *(".srodata.*")
 		 *(.rodata)
 		 *(".rodata.*")
+
+		/*
+		 * The global offset table, filled in by the link: clang's reference to a
+		 * weak symbol goes through it.
+		 */
+		 *(.got)
+		 *(.got.plt)
 		 *(.gnu.linkonce.r.*)
 		 *(.sdata2 .sdata2.* .gnu.linkonce.s2.*)
 
