@@ -173,8 +173,11 @@
 #define YEAR_MASK       GENMASK(3, 0)
 #define YEAR_FIELD_MASK (YEAR_10_MASK | YEAR_MASK)
 
-/** CENTURY DETERMINANT*/
-#define MAX31331_YEAR_2100 (2100 - 2000)
+/* CENTURY bit (MONTH register bit 7): 0 = 21st century (2000-2099), 1 = 22nd century (2100-2199).
+ * Values are years since 1900, as used by struct tm.
+ */
+#define MAX31331_YEAR_2000 (2000 - 1900)
+#define MAX31331_YEAR_2100 (2100 - 1900)
 
 /** ALARM 1 MASKS */
 

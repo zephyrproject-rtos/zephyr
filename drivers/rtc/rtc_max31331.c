@@ -182,7 +182,7 @@ static int rtc_max31331_get_time(const struct device *dev, struct rtc_time *time
 	if (raw_time[5] & CENTURY_MASK) {
 		timeptr->tm_year = bcd2bin(raw_time[6] & YEAR_FIELD_MASK) + MAX31331_YEAR_2100;
 	} else {
-		timeptr->tm_year = bcd2bin(raw_time[6] & YEAR_FIELD_MASK);
+		timeptr->tm_year = bcd2bin(raw_time[6] & YEAR_FIELD_MASK) + MAX31331_YEAR_2000;
 	}
 
 	LOG_DBG("Get time: year: %d, month: %d, month day: %d, week day: %d, hour: %d, "
@@ -1024,7 +1024,7 @@ int rtc_max31331_get_timestamps(const struct device *dev, struct rtc_time *timep
 	if (reg_buf[4] & CENTURY_MASK) {
 		timeptr->tm_year = bcd2bin(reg_buf[5] & YEAR_FIELD_MASK) + MAX31331_YEAR_2100;
 	} else {
-		timeptr->tm_year = bcd2bin(reg_buf[5] & YEAR_FIELD_MASK);
+		timeptr->tm_year = bcd2bin(reg_buf[5] & YEAR_FIELD_MASK) + MAX31331_YEAR_2000;
 	}
 
 	*flags = reg_buf[6];
