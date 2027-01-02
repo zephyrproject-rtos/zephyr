@@ -9,3 +9,7 @@ tests:
     platform_allow: qemu_cortex_m3
     extra_configs:
       - CONFIG_SERIAL=y
+  drivers.uart.build.pl011_async:
+    platform_allow: qemu_cortex_a72
+    extra_configs:
+      - CONFIG_UART_ASYNC_API=y
