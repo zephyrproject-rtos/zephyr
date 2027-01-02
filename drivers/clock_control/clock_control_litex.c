@@ -42,7 +42,7 @@ struct litex_clk_regs_addr litex_clk_regs_addr_init(void)
 	uint32_t i, addr;
 
 	addr = CLKOUT0_REG1;
-	for (i = 0; i <= CLKOUT_MAX; i++) {
+	for (i = 0; i < CLKOUT_MAX; i++) {
 		if (i == 5) {
 		/*
 		 *special case because CLKOUT5 have its reg addresses
