@@ -22,6 +22,14 @@ config I2S_TEST_USE_I2S_DIR_BOTH
 	  is essential for devices that cannot independently start and stop
 	  the RX and TX streams.
 
+config I2S_TEST_INDEPENDENT_STREAMS
+	bool "Start and stop RX and TX of one device separately"
+	depends on I2S_TEST_USE_I2S_DIR_BOTH
+	help
+	  Run a test with RX and TX of the same device configured with the same
+	  parameters, then started, drained and dropped one at a time. Enable it
+	  for devices that can run both directions independently.
+
 config I2S_TEST_USE_GPIO_LOOPBACK
 	bool "Use GPIO loopback"
 	default y if DT_HAS_NORDIC_NRF_I2S_ENABLED || DT_HAS_NORDIC_NRF_TDM_ENABLED || \

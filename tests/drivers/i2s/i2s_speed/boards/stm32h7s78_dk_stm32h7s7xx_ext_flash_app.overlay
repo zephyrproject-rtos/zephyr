@@ -1,0 +1,32 @@
+/*
+ * Copyright (c) 2026 Titouan Christophe
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * Full duplex on I2S2, transmits and receives with I2S_DIR_BOTH. Wiring:
+ *   I2S2_SDO (PC3 / Arduino A2) -> I2S2_SDI (PC2 / Arduino A1)
+ */
+/ {
+	aliases {
+		i2s-rxtx0 = &i2s2;
+	};
+};
+
+&pll2 {
+	/* PLL2 is already pre-configured for I2S6 at common audio rates,
+	 * configure PLL2.P for I2S2. Because I2S2 is not mck-enabled,
+	 * its input clock can be 8x slower than I2S6
+	 * (see boards/st/stm32h7s78_dk/sdm32h7s78_dk-common.dtsi)
+	 */
+	div-p = <16>;
+};
+
+&i2s2 {
+	clocks = <&rcc STM32_CLOCK(APB1, 14)>,
+		 <&rcc STM32_SRC_PLL2_P SPI23_SEL(1)>;
+	pinctrl-0 = <&i2s2_ws_pa11 &i2s2_ck_pa9 &i2s2_sdi_pc2 &i2s2_sdo_pc3>;
+	pinctrl-names = "default";
+	status = "okay";
+};
