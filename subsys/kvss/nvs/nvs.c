@@ -326,15 +326,22 @@ static int nvs_flash_block_cmp(struct nvs_fs *fs, uint32_t addr, const void *dat
  * value. returns 0 if all data in flash is equal to value, 1 if not equal,
  * errcode if error
  */
-static int nvs_flash_cmp_const(struct nvs_fs *fs, uint32_t addr, uint8_t value,
-				size_t len)
+ZTESTABLE_STATIC int nvs_flash_cmp_const(struct nvs_fs *fs, uint32_t addr,
+					 uint8_t value, size_t len)
 {
 	int rc;
-	size_t bytes_to_cmp, block_size;
-	uint8_t buf[NVS_BLOCK_SIZE];
+	size_t bytes_to_cmp, block_size, i;
+	const uint32_t value32 = (uint32_t)value * 0x01010101U;
+	uint32_t buf[NVS_ERASED_CHECK_BUF_SIZE / sizeof(uint32_t)];
+	const uint8_t *buf8 = (const uint8_t *)buf;
+
+	BUILD_ASSERT(NVS_ERASED_CHECK_BUF_SIZE >= NVS_BLOCK_SIZE,
+		     "NVS_ERASED_CHECK_BUF_SIZE must be at least NVS_BLOCK_SIZE");
+	BUILD_ASSERT((NVS_ERASED_CHECK_BUF_SIZE % sizeof(uint32_t)) == 0,
+		     "NVS_ERASED_CHECK_BUF_SIZE must be a multiple of 4");
 
 	block_size =
-		NVS_BLOCK_SIZE & ~(fs->flash_parameters->write_block_size - 1U);
+		sizeof(buf) & ~(fs->flash_parameters->write_block_size - 1U);
 
 	while (len) {
 		bytes_to_cmp = MIN(block_size, len);
@@ -343,8 +350,15 @@ static int nvs_flash_cmp_const(struct nvs_fs *fs, uint32_t addr, uint8_t value,
 			return rc;
 		}
 
-		for (size_t i = 0; i < bytes_to_cmp; i++) {
-			if (buf[i] != value) {
+		for (i = 0; i < bytes_to_cmp / sizeof(uint32_t); i++) {
+			if (buf[i] != value32) {
+				return 1;
+			}
+		}
+
+		/* Check remaining 0..3 tail bytes */
+		for (i *= sizeof(uint32_t); i < bytes_to_cmp; i++) {
+			if (buf8[i] != value) {
 				return 1;
 			}
 		}
