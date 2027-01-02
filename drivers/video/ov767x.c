@@ -204,7 +204,7 @@ static const struct video_reg8 ov767x_init_regtbl[] = {
 	{OV767X_COM12, 0x00}, /* COM12,No HREF when VSYNC is low */
 	/* Brightness Control, with signal -128 to +128, 0x00 is middle value */
 	{OV767X_BRIGHT, 0x2f},
-	{OV767X_CLKRC, 0x87}, /* Clock Div: 24MHz / (7+1) = 3MHz internal (for 24MHz XCLK) */
+	{OV767X_CLKRC, 0x80}, /* Use 24 MHz XCLK directly. */
 
 	/* SCALING_PCLK_DIV */
 	/* 0: Enable clock divider, 010: Divided by 4 */
@@ -214,9 +214,7 @@ static const struct video_reg8 ov767x_init_regtbl[] = {
 	/* Common Control 3, Bit[2]: DCW enable, Bit[3]: Scale enable */
 	{OV767X_COM3, 0x04},
 
-	/* DBLV,Bit[7:6]: PLL control */
-	/* 0:Bypass PLL, 40: Input clock x4  , 80: Input clock x6  ,C0: Input clock x8 */
-	{OV767X_DBLV, 0x40},
+	{OV767X_DBLV, 0x0a}, /* Bypass PLL */
 
 	/* test pattern, useful in some case */
 	{OV767X_SCALING_XSC, 0x3A},
