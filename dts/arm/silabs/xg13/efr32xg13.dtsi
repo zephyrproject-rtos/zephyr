@@ -97,9 +97,9 @@
 	};
 
 	soc {
-		gpio: gpio@4000a400 {
+		gpio: gpio@4000a000 {
 			compatible = "silabs,gecko-gpio";
-			reg = <0x4000a400 0xc00>;
+			reg = <0x4000a000 0x1000>;
 
 			ranges;
 			interrupts = <10 2 18 2>;
