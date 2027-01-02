@@ -327,6 +327,19 @@ if(CONFIG_CYW955573M2IPA1_SM AND NOT CONFIG_AIROC_WIFI_CUSTOM)
   set(NVRAM_IMAGE_NAME ${hal_wifi_dir_resources}/nvram/COMPONENT_55572/COMPONENT_CYW955573M2IPA1/cyw955573m2ipa1_rev1.01.txt)
 endif()
 
+if(CONFIG_BUILD_ONLY_NO_BLOBS AND NOT CONFIG_AIROC_WIFI_CUSTOM)
+  message(WARNING "
+  ---------------------------------------------------------------------------
+  Building the AIROC Wi-Fi driver without firmware and CLM blobs.
+  This is only for building (CI) purposes and will not work on a real device.
+  ---------------------------------------------------------------------------
+  ")
+  set(airoc_wifi_no_blob ${blob_gen_dir}/airoc_wifi_no_blob.bin)
+  file(WRITE ${airoc_wifi_no_blob} "")
+  set(FW_IMAGE_NAME ${airoc_wifi_no_blob})
+  set(CLM_IMAGE_NAME ${airoc_wifi_no_blob})
+endif()
+
 ############################################################################################################
 ## Generate include files for fw/clm/nvram
 ############################################################################################################
