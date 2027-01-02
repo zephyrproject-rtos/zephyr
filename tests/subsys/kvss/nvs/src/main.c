@@ -1026,6 +1026,92 @@ ZTEST_F(nvs, test_nvs_cache_gc)
 #endif
 }
 
+#if defined(CONFIG_NVS_LOOKUP_CACHE) && defined(CONFIG_TEST_NVS_SIMULATOR)
+static int flash_sim_read_calls_find(struct stats_hdr *hdr, void *arg,
+				     const char *name, uint16_t off)
+{
+	if (strcmp(name, "flash_read_calls") == 0) {
+		uint32_t **flash_read_stat = (uint32_t **)arg;
+		*flash_read_stat = (uint32_t *)((uint8_t *)hdr + off);
+	}
+
+	return 0;
+}
+
+/*
+ * Test that a gc restarted by nvs_mount() uses the lookup cache, instead of
+ * walking through the whole file system for each entry of the gc-ed sector.
+ */
+ZTEST_F(nvs, test_nvs_cache_gc_restart)
+{
+	/* Few enough IDs to not share cache entries, as that also causes long walks */
+	const uint16_t num_ids = 12;
+	const uint16_t hot_id = UINT16_MAX - 1;
+	uint16_t num_writes = 0;
+	uint16_t data;
+	uint32_t *flash_read_stat;
+	uint32_t *flash_write_stat;
+	uint32_t *flash_erase_stat;
+	uint32_t *flash_max_write_calls;
+	uint32_t *flash_max_erase_calls;
+	int err;
+
+	stats_walk(fixture->sim_stats, flash_sim_read_calls_find, &flash_read_stat);
+	stats_walk(fixture->sim_stats, flash_sim_write_calls_find, &flash_write_stat);
+	stats_walk(fixture->sim_stats, flash_sim_erase_calls_find, &flash_erase_stat);
+	stats_walk(fixture->sim_thresholds, flash_sim_max_write_calls_find,
+		   &flash_max_write_calls);
+	stats_walk(fixture->sim_thresholds, flash_sim_max_erase_calls_find,
+		   &flash_max_erase_calls);
+
+	err = nvs_mount(&fixture->fs);
+	zassert_ok(err, "nvs_mount call failure: %d", err);
+
+	/* Fill sector 0 with IDs that are not written again, so that gc has to move them */
+	while ((fixture->fs.ate_wra >> ADDR_SECT_SHIFT) == 0) {
+		err = nvs_write(&fixture->fs, num_writes % num_ids, &num_writes,
+				sizeof(num_writes));
+		zassert_equal(err, sizeof(num_writes), "nvs_write call failure: %d", err);
+		num_writes++;
+	}
+
+	/* Fill the next sectors, leave only the last one empty */
+	while ((fixture->fs.ate_wra >> ADDR_SECT_SHIFT) != TEST_SECTOR_COUNT - 2) {
+		err = nvs_write(&fixture->fs, hot_id, &num_writes, sizeof(num_writes));
+		zassert_equal(err, sizeof(num_writes), "nvs_write call failure: %d", err);
+		num_writes++;
+	}
+
+	/* Simulate a power down in gc: only the sector close reaches the flash */
+	*flash_write_stat = 0;
+	*flash_erase_stat = 0;
+	*flash_max_write_calls = 2;
+	*flash_max_erase_calls = 1;
+	err = nvs_sector_use_next(&fixture->fs);
+	zassert_equal(err, -ENXIO, "gc was not interrupted: %d", err);
+	*flash_max_write_calls = 0;
+	*flash_max_erase_calls = 0;
+
+	*flash_read_stat = 0;
+	err = nvs_mount(&fixture->fs);
+	zassert_ok(err, "nvs_mount call failure: %d", err);
+
+	TC_PRINT("Flash reads: %u, entries: %u\n", *flash_read_stat, num_writes);
+	zassert_true(*flash_read_stat < 8U * num_writes, "too many flash reads: %u",
+		     *flash_read_stat);
+
+	for (uint16_t id = 0; id < num_ids; id++) {
+		err = nvs_read(&fixture->fs, id, &data, sizeof(data));
+		zassert_equal(err, sizeof(data), "nvs_read call failure: %d", err);
+		zassert_equal(data % num_ids, id, "incorrect data read");
+	}
+
+	err = nvs_read(&fixture->fs, hot_id, &data, sizeof(data));
+	zassert_equal(err, sizeof(data), "nvs_read call failure: %d", err);
+	zassert_equal(data, num_writes - 1, "incorrect data read");
+}
+#endif
+
 /*
  * Test NVS lookup cache hash quality.
  */
