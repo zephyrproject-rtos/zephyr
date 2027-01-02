@@ -266,6 +266,109 @@ ZTEST(usbh_test, test_get_next_function)
 	zassert_is_null(desc);
 }
 
+#define TEST_XFER_COUNT 4U
+
+static struct uhc_transfer *done_xfers[TEST_XFER_COUNT];
+static int64_t done_ticks[TEST_XFER_COUNT];
+static unsigned int done_count;
+static K_SEM_DEFINE(done_sem, 0, K_SEM_MAX_LIMIT);
+
+static int test_xfer_cb(struct usb_device *const udev, struct uhc_transfer *const xfer)
+{
+	ARG_UNUSED(udev);
+
+	if (done_count < TEST_XFER_COUNT) {
+		done_xfers[done_count] = xfer;
+		done_ticks[done_count] = k_uptime_ticks();
+	}
+
+	done_count++;
+	k_sem_give(&done_sem);
+
+	return 0;
+}
+
+/* Queue transfers on the interrupt OUT endpoint, all of them in the same frame */
+static void queue_interrupt_xfers(const bool cancel)
+{
+	struct usb_device *const udev = usbh_device_get_any(uhs_ctx);
+	struct uhc_transfer *test_xfers[TEST_XFER_COUNT];
+	const struct usb_desc_header *desc;
+	uint8_t ep = 0;
+
+	zassert_not_null(udev);
+	zassert_ok(usbh_device_interface_set(udev, 0, 1, false));
+
+	for (desc = udev->cfg_desc; desc != NULL; desc = usbh_desc_get_next(desc)) {
+		const struct usb_ep_descriptor *const ep_desc = (const void *)desc;
+
+		if (desc->bDescriptorType == USB_DESC_ENDPOINT &&
+		    ep_desc->bmAttributes == USB_EP_TYPE_INTERRUPT &&
+		    USB_EP_DIR_IS_OUT(ep_desc->bEndpointAddress)) {
+			ep = ep_desc->bEndpointAddress;
+			break;
+		}
+	}
+
+	zassert_not_equal(ep, 0, "No interrupt OUT endpoint");
+
+	done_count = 0;
+	k_sem_reset(&done_sem);
+
+	for (unsigned int i = 0; i < TEST_XFER_COUNT; i++) {
+		struct net_buf *const buf = usbh_xfer_buf_alloc(udev, 1);
+
+		zassert_not_null(buf);
+		net_buf_add_u8(buf, i);
+		test_xfers[i] = usbh_xfer_alloc(udev, ep, test_xfer_cb, NULL);
+		zassert_not_null(test_xfers[i]);
+		zassert_ok(usbh_xfer_buf_add(udev, test_xfers[i], buf));
+	}
+
+	k_sched_lock();
+
+	for (unsigned int i = 0; i < TEST_XFER_COUNT; i++) {
+		zassert_ok(usbh_xfer_enqueue(udev, test_xfers[i]));
+	}
+
+	for (unsigned int i = 0; cancel && i < TEST_XFER_COUNT; i++) {
+		zassert_ok(usbh_xfer_dequeue(udev, test_xfers[i]));
+	}
+
+	k_sched_unlock();
+
+	for (unsigned int i = 0; i < TEST_XFER_COUNT; i++) {
+		zassert_ok(k_sem_take(&done_sem, K_SECONDS(1)), "Only %u transfers came back", i);
+	}
+
+	for (unsigned int i = 0; i < TEST_XFER_COUNT; i++) {
+		zassert_equal_ptr(done_xfers[i], test_xfers[i], "Transfer %u is out of order", i);
+		zassert_equal(test_xfers[i]->err, cancel ? -ECONNRESET : 0);
+		usbh_xfer_buf_free(udev, test_xfers[i]->buf);
+		(void)uhc_xfer_unref(test_xfers[i]);
+	}
+}
+
+ZTEST(usbh_test, test_queued_transfers)
+{
+	queue_interrupt_xfers(false);
+
+	/* An interval apart from each other */
+	for (unsigned int i = 2; i < TEST_XFER_COUNT; i++) {
+		zassert_equal(done_ticks[i] - done_ticks[i - 1], done_ticks[1] - done_ticks[0]);
+	}
+
+	zassert_true(done_ticks[1] > done_ticks[0]);
+}
+
+ZTEST(usbh_test, test_cancelled_transfers)
+{
+	queue_interrupt_xfers(true);
+
+	/* All of them with the next frame */
+	zassert_equal(done_ticks[TEST_XFER_COUNT - 1], done_ticks[0]);
+}
+
 static struct usbd_context *test_usbd;
 
 USBH_CONTROLLER_DEFINE(test_uhs_ctx, DEVICE_DT_GET(DT_NODELABEL(zephyr_uhc0)));
