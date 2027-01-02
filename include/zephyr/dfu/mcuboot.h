@@ -314,7 +314,7 @@ ssize_t boot_get_area_trailer_status_offset(uint8_t area_id);
  */
 ssize_t boot_get_trailer_status_offset(size_t area_size);
 
-#if defined(CONFIG_MCUBOOT_BOOTLOADER_MODE_SWAP_USING_OFFSET) || defined(__DOXYGEN__)
+#if defined(CONFIG_MCUBOOT_BOOTUTIL_LIB_FOR_SWAP_USING_OFFSET) || defined(__DOXYGEN__)
 /**
  * @brief Get the offset of the image header, this should be used in swap using offset mode to
  *	  account for the secondary slot data starting in the first or second sector, depending

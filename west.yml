@@ -23,6 +23,8 @@ manifest:
       url-base: https://github.com/zephyrproject-rtos
     - name: babblesim
       url-base: https://github.com/BabbleSim
+    - name: mcu-tools
+      url-base: https://github.com/mcu-tools
 
   group-filter: [-babblesim, -optional, -testing]
 
@@ -330,8 +332,9 @@ manifest:
       groups:
         - crypto
     - name: mcuboot
-      revision: 40b6c74e09550bb62efb197c9fb5a407e6299abf
+      revision: pull/3038/head
       path: bootloader/mcuboot
+      remote: mcu-tools
       groups:
         - bootloader
     - name: mipi-sys-t
