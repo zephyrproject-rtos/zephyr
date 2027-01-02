@@ -220,8 +220,42 @@ config HAWKBIT_REBOOT_NONE
 
 endchoice
 
+choice HAWKBIT_RESPONSE_BUFFER
+	prompt "Buffer for hawkBit server responses"
+	default HAWKBIT_RESPONSE_BUFFER_HEAP
+	help
+	  Select where the buffer for the JSON responses of the hawkBit
+	  server is stored.
+
+config HAWKBIT_RESPONSE_BUFFER_HEAP
+	bool "Heap"
+	help
+	  Allocate the response buffer from the system heap and grow it
+	  when a response does not fit.
+
+config HAWKBIT_RESPONSE_BUFFER_STATIC
+	bool "Static"
+	help
+	  Use a static response buffer of fixed size. With this option
+	  hawkBit itself does not use the heap. A response that does not
+	  fit into the buffer is rejected with an allocation error.
+
+endchoice
+
+config HAWKBIT_RESPONSE_BUFFER_SIZE
+	int "Size of the static hawkBit response buffer"
+	depends on HAWKBIT_RESPONSE_BUFFER_STATIC
+	default 2048
+	range 256 65536
+	help
+	  Size in bytes of the static buffer for the JSON responses of the
+	  hawkBit server, including the terminating null byte. The largest
+	  response is the deployment base, whose size grows with the length
+	  of the server URL, tenant, controller ID and artifact file name.
+
 config HEAP_MEM_POOL_ADD_SIZE_HAWKBIT
 	int "Heap memory pool size for hawkBit"
+	depends on HAWKBIT_RESPONSE_BUFFER_HEAP
 	default 4096
 	help
 	  Set the size of the heap memory pool for hawkBit.
