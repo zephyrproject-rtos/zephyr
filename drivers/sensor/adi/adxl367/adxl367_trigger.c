@@ -14,12 +14,22 @@
 #include <zephyr/logging/log.h>
 LOG_MODULE_DECLARE(ADXL367, CONFIG_SENSOR_LOG_LEVEL);
 
+static void adxl367_trigger_schedule(struct adxl367_data *drv_data)
+{
+#if defined(CONFIG_ADXL367_TRIGGER_OWN_THREAD)
+	k_sem_give(&drv_data->gpio_sem);
+#elif defined(CONFIG_ADXL367_TRIGGER_GLOBAL_THREAD)
+	k_work_submit(&drv_data->work);
+#endif
+}
+
 #if defined(CONFIG_ADXL367_TRIGGER_OWN_THREAD) || defined(CONFIG_ADXL367_TRIGGER_GLOBAL_THREAD)
 static void adxl367_thread_cb(const struct device *dev)
 {
 	const struct adxl367_dev_config *cfg = dev->config;
 	struct adxl367_data *drv_data = dev->data;
 	uint8_t status;
+	bool event;
 	int ret;
 
 	/* Check status_copy register to determine trigger source */
@@ -28,11 +38,12 @@ static void adxl367_thread_cb(const struct device *dev)
 		return;
 	}
 
-	if (drv_data->th_handler != NULL) {
-		if (((FIELD_GET(ADXL367_STATUS_INACT, status)) != 0) ||
-			(FIELD_GET(ADXL367_STATUS_ACT, status)) != 0) {
-			drv_data->th_handler(dev, drv_data->th_trigger);
-		}
+	event = (drv_data->th_handler != NULL) &&
+		((FIELD_GET(ADXL367_STATUS_INACT, status) != 0) ||
+		 (FIELD_GET(ADXL367_STATUS_ACT, status) != 0));
+
+	if (event) {
+		drv_data->th_handler(dev, drv_data->th_trigger);
 	}
 
 	if ((drv_data->drdy_handler != NULL) &&
@@ -43,6 +54,16 @@ static void adxl367_thread_cb(const struct device *dev)
 	ret = gpio_pin_interrupt_configure_dt(&cfg->interrupt,
 					      GPIO_INT_EDGE_TO_ACTIVE);
 	__ASSERT(ret == 0, "Interrupt configuration failed");
+
+	/*
+	 * An event latched before the edge was armed already drives the pin, which
+	 * stays active until the status is read: no edge would ever follow. Look
+	 * again only after an event, because data ready may keep the pin active
+	 * until the application reads the sample.
+	 */
+	if (event && (gpio_pin_get_dt(&cfg->interrupt) > 0)) {
+		adxl367_trigger_schedule(drv_data);
+	}
 }
 #endif /* CONFIG_ADXL367_TRIGGER_OWN_THREAD || CONFIG_ADXL367_TRIGGER_GLOBAL_THREAD */
 
@@ -59,11 +80,7 @@ static void adxl367_gpio_callback(const struct device *dev,
 		adxl367_stream_irq_handler(drv_data->dev);
 	}
 
-#if defined(CONFIG_ADXL367_TRIGGER_OWN_THREAD)
-	k_sem_give(&drv_data->gpio_sem);
-#elif defined(CONFIG_ADXL367_TRIGGER_GLOBAL_THREAD)
-	k_work_submit(&drv_data->work);
-#endif
+	adxl367_trigger_schedule(drv_data);
 }
 
 #if defined(CONFIG_ADXL367_TRIGGER_OWN_THREAD)
@@ -137,6 +154,11 @@ int adxl367_trigger_set(const struct device *dev,
 					      GPIO_INT_EDGE_TO_ACTIVE);
 	if (ret != 0) {
 		return ret;
+	}
+
+	/* Same as above, for an event latched since the status was cleared */
+	if ((drv_data->th_handler != NULL) && (gpio_pin_get_dt(&cfg->interrupt) > 0)) {
+		adxl367_trigger_schedule(drv_data);
 	}
 
 	return 0;
