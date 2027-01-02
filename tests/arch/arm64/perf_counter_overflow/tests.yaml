@@ -1,0 +1,17 @@
+tests:
+  arch.arm64.perf_counter.overflow:
+    arch_allow: arm64
+    # The overflow interrupt is only wired up (and the counter only wraps) on
+    # real silicon with an arm,armv8-pmu interrupt; the suite self-skips on
+    # QEMU, but keep the exercised platforms explicit for device testing.
+    platform_allow:
+      - versalnet_apu/amd_versalnet_apu/smp
+      - versalnet_apu
+      - versal_apu/versal_apu/smp
+      - versal_apu
+    integration_platforms:
+      - versalnet_apu/amd_versalnet_apu/smp
+    tags:
+      - pmu
+      - arch
+    harness: ztest

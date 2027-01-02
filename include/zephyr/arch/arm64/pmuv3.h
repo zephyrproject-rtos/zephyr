@@ -125,6 +125,7 @@ typedef enum {
 struct perf_counter_event_info;
 
 int arch_perf_counter_init(void);
+int arch_perf_counter_init_secondary(void);
 uint32_t arch_perf_counter_num_counters(void);
 uint32_t arch_perf_counter_num_events(void);
 int arch_perf_counter_event_get(uint32_t index, struct perf_counter_event_info *info);
@@ -143,8 +144,11 @@ void arch_perf_counter_start(void);
 void arch_perf_counter_stop(void);
 bool arch_perf_counter_overflow(uint32_t counter);
 void arch_perf_counter_clear_overflow(uint32_t counter);
+int arch_perf_counter_write32(uint32_t counter, uint32_t value);
+void arch_perf_counter_overflow_interrupt_set(uint32_t counter, bool enable);
 
 #define perf_counter_init           arch_perf_counter_init
+#define perf_counter_init_secondary arch_perf_counter_init_secondary
 #define perf_counter_num_counters   arch_perf_counter_num_counters
 #define perf_counter_num_events     arch_perf_counter_num_events
 #define perf_counter_event_get      arch_perf_counter_event_get
@@ -163,6 +167,8 @@ void arch_perf_counter_clear_overflow(uint32_t counter);
 #define perf_counter_stop           arch_perf_counter_stop
 #define perf_counter_overflow       arch_perf_counter_overflow
 #define perf_counter_clear_overflow arch_perf_counter_clear_overflow
+#define perf_counter_write32                arch_perf_counter_write32
+#define perf_counter_overflow_interrupt_set arch_perf_counter_overflow_interrupt_set
 
 /** @endcond */
 
