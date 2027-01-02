@@ -11,6 +11,7 @@ LOG_MODULE_REGISTER(net_test, CONFIG_NET_SOCKETS_LOG_LEVEL);
 #include <zephyr/net/net_context.h>
 #include <zephyr/net/socket.h>
 #include <zephyr/net/loopback.h>
+#include <zephyr/sys/fdtable.h>
 
 #include "../../socket_helpers.h"
 
@@ -4274,6 +4275,228 @@ ZTEST(net_socket_tcp, test_zsock_send_all_failure)
 	zassert_equal(sent_len, 0, "send_all should not have sent data");
 	zassert_equal(ret, -EOPNOTSUPP, "send_all should have failed, ret %d", ret);
 	test_close(sock);
+}
+
+#define POLL_GAP_TIMEOUT 1000
+
+struct poll_gap {
+	void (*action)(struct poll_gap *gap);
+	int sock;
+	int peer;
+};
+
+static int poll_gap_prepare(void *obj, struct zvfs_pollfd *pfd, struct k_poll_event **pev,
+			    struct k_poll_event *pev_end)
+{
+	struct poll_gap *gap = obj;
+
+	ARG_UNUSED(pfd);
+	ARG_UNUSED(pev);
+	ARG_UNUSED(pev_end);
+
+	gap->action(gap);
+	k_msleep(THREAD_SLEEP);
+
+	return 0;
+}
+
+static int poll_gap_update(void *obj, struct zvfs_pollfd *pfd, struct k_poll_event **pev)
+{
+	ARG_UNUSED(obj);
+	ARG_UNUSED(pfd);
+	ARG_UNUSED(pev);
+
+	return 0;
+}
+
+static const struct fd_op_vtable poll_gap_vtable = {
+	.poll_prepare = poll_gap_prepare,
+	.poll_update = poll_gap_update,
+};
+
+static void test_poll_gap(struct poll_gap *gap, short revents)
+{
+	struct zsock_pollfd fds[2] = {
+		{.fd = gap->sock, .events = ZSOCK_POLLIN},
+		{.fd = zvfs_alloc_fd(gap, &poll_gap_vtable), .events = ZSOCK_POLLIN},
+	};
+	int64_t start;
+	int took;
+	int ret;
+
+	zassert_true(fds[1].fd >= 0, "no descriptor (%d)", errno);
+
+	start = k_uptime_get();
+	ret = zsock_poll(fds, ARRAY_SIZE(fds), POLL_GAP_TIMEOUT);
+	took = (int)(k_uptime_get() - start);
+	zvfs_free_fd(fds[1].fd);
+
+	zassert_true(took < POLL_GAP_TIMEOUT / 2, "poll() slept past the event (%d ms)", took);
+	zassert_equal(ret, 1, "poll() returned %d", ret);
+	zassert_equal(fds[0].revents, revents, "wrong revents 0x%x", fds[0].revents);
+}
+
+static void poll_gap_close_peer(struct poll_gap *gap)
+{
+	test_close(gap->peer);
+}
+
+static void poll_gap_recv(struct poll_gap *gap)
+{
+	test_recv(gap->sock, 0);
+}
+
+static void poll_gap_close(struct poll_gap *gap)
+{
+	test_close(gap->sock);
+}
+
+static void poll_gap_shutdown(struct poll_gap *gap)
+{
+	zassert_ok(zsock_shutdown(gap->sock, ZSOCK_SHUT_RD));
+}
+
+static int poll_gap_listen(void)
+{
+	struct net_sockaddr_in addr;
+	int sock;
+
+	prepare_sock_tcp_v4(MY_IPV4_ADDR, SERVER_PORT, &sock, &addr);
+	test_bind(sock, (struct net_sockaddr *)&addr, sizeof(addr));
+	test_listen(sock);
+
+	return sock;
+}
+
+static int poll_gap_connect(struct poll_gap *gap)
+{
+	int listener = poll_gap_listen();
+	struct net_sockaddr_in s_addr, c_addr;
+
+	prepare_sock_tcp_v4(MY_IPV4_ADDR, ANY_PORT, &gap->peer, &c_addr);
+	s_addr = c_addr;
+	s_addr.sin_port = net_htons(SERVER_PORT);
+	test_connect(gap->peer, (struct net_sockaddr *)&s_addr, sizeof(s_addr));
+	test_accept(listener, &gap->sock, NULL, NULL);
+
+	return listener;
+}
+
+ZTEST(net_socket_tcp, test_poll_eof_before_wait)
+{
+	struct poll_gap gap = {.action = poll_gap_close_peer};
+	int listener = poll_gap_connect(&gap);
+
+	test_poll_gap(&gap, ZSOCK_POLLIN | ZSOCK_POLLHUP);
+
+	test_close(gap.sock);
+	test_close(listener);
+	test_context_cleanup();
+}
+
+ZTEST(net_socket_tcp, test_poll_eof_with_data_read_before_wait)
+{
+	struct poll_gap gap = {.action = poll_gap_recv};
+	struct zsock_pollfd pfd = {.events = ZSOCK_POLLIN};
+	int listener = poll_gap_connect(&gap);
+
+	test_send(gap.peer, TEST_STR_SMALL, strlen(TEST_STR_SMALL), 0);
+	test_close(gap.peer);
+	k_msleep(THREAD_SLEEP);
+
+	pfd.fd = gap.sock;
+	zassert_equal(zsock_poll(&pfd, 1, 0), 1);
+	zassert_equal(pfd.revents, ZSOCK_POLLIN, "wrong revents 0x%x", pfd.revents);
+
+	test_poll_gap(&gap, ZSOCK_POLLIN | ZSOCK_POLLHUP);
+
+	zassert_equal(zsock_poll(&pfd, 1, 0), 1);
+	zassert_equal(pfd.revents, ZSOCK_POLLIN | ZSOCK_POLLHUP, "wrong revents 0x%x", pfd.revents);
+
+	test_close(gap.sock);
+	test_close(listener);
+	test_context_cleanup();
+}
+
+ZTEST(net_socket_tcp, test_poll_shutdown_before_wait)
+{
+	struct poll_gap gap = {.action = poll_gap_shutdown};
+	struct net_sockaddr_in addr;
+
+	prepare_sock_udp_v4(MY_IPV4_ADDR, SERVER_PORT, &gap.sock, &addr);
+	test_poll_gap(&gap, ZSOCK_POLLIN | ZSOCK_POLLHUP);
+	test_close(gap.sock);
+}
+
+ZTEST(net_socket_tcp, test_poll_listener_shutdown_before_wait)
+{
+	struct poll_gap gap = {.action = poll_gap_shutdown, .sock = poll_gap_listen()};
+
+	test_poll_gap(&gap, ZSOCK_POLLIN | ZSOCK_POLLHUP);
+	test_close(gap.sock);
+	test_context_cleanup();
+}
+
+ZTEST(net_socket_tcp, test_poll_close_before_wait)
+{
+	struct poll_gap gap = {.action = poll_gap_close};
+	struct net_sockaddr_in addr;
+
+	prepare_sock_udp_v4(MY_IPV4_ADDR, SERVER_PORT, &gap.sock, &addr);
+	test_poll_gap(&gap, ZSOCK_POLLNVAL);
+}
+
+ZTEST(net_socket_tcp, test_poll_listener_close_before_wait)
+{
+	struct poll_gap gap = {.action = poll_gap_close, .sock = poll_gap_listen()};
+
+	test_poll_gap(&gap, ZSOCK_POLLNVAL);
+	test_context_cleanup();
+}
+
+static void check_poll_waits(int sock)
+{
+	struct zsock_pollfd pfd = {.fd = sock, .events = ZSOCK_POLLIN};
+	int64_t start = k_uptime_get();
+	int ret = zsock_poll(&pfd, 1, THREAD_SLEEP);
+	int took = (int)(k_uptime_get() - start);
+
+	zassert_equal(ret, 0, "wrong revents 0x%x", pfd.revents);
+	zassert_true(took >= THREAD_SLEEP, "poll() did not wait (%d ms)", took);
+}
+
+ZTEST(net_socket_tcp, test_poll_reused_context_waits)
+{
+	int sock;
+	int listener = poll_gap_listen();
+	struct net_sockaddr_in s_addr, c_addr;
+	struct net_context *ctx;
+	int client;
+
+	prepare_sock_tcp_v4(MY_IPV4_ADDR, ANY_PORT, &client, &c_addr);
+
+	prepare_sock_udp_v4(MY_IPV4_ADDR, ANY_PORT, &sock, &c_addr);
+	ctx = zvfs_get_fd_obj(sock, NULL, 0);
+	zassert_ok(zsock_shutdown(sock, ZSOCK_SHUT_RD));
+	test_close(sock);
+
+	prepare_sock_udp_v4(MY_IPV4_ADDR, ANY_PORT, &sock, &c_addr);
+	zassert_equal_ptr(zvfs_get_fd_obj(sock, NULL, 0), ctx, "context not reused");
+	check_poll_waits(sock);
+	zassert_ok(zsock_shutdown(sock, ZSOCK_SHUT_RD));
+	test_close(sock);
+
+	s_addr = c_addr;
+	s_addr.sin_port = net_htons(SERVER_PORT);
+	test_connect(client, (struct net_sockaddr *)&s_addr, sizeof(s_addr));
+	test_accept(listener, &sock, NULL, NULL);
+	zassert_equal_ptr(zvfs_get_fd_obj(sock, NULL, 0), ctx, "context not reused");
+	check_poll_waits(sock);
+
+	test_close(client);
+	test_close(sock);
+	test_close(listener);
+	test_context_cleanup();
 }
 
 static void after(void *arg)

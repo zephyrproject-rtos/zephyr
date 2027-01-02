@@ -21,7 +21,7 @@
  * @brief BSD Sockets compatible API
  * @defgroup bsd_sockets BSD Sockets compatible API
  * @since 1.9
- * @version 1.0.1
+ * @version 1.0.2
  * @ingroup networking
  * @{
  */

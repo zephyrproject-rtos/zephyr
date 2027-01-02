@@ -194,7 +194,7 @@ static void zsock_flush_queue(struct net_context *ctx)
 	}
 
 	/* Some threads might be waiting on accept, cancel the wait */
-	k_fifo_cancel_wait(&ctx->accept_q);
+	k_fifo_cancel_poll(&ctx->accept_q);
 
 	/* Wake reader if it was sleeping */
 	(void)k_condvar_signal(&ctx->cond.recv);

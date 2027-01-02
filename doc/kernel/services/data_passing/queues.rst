@@ -20,8 +20,12 @@ expired. Every :c:func:`k_poll` call waiting on the queue returns ``-EINTR``
 with the poll event in the cancelled state, and every
 :c:func:`k_work_poll_submit` item waiting on it is submitted.
 
-This mechanism is also available for a FIFO through
-:c:macro:`k_fifo_cancel_wait`. The LIFO API has no counterpart.
+Such a cancellation is not remembered: a :c:func:`k_poll` call that starts later
+waits as usual. Use :c:func:`k_queue_cancel_poll` to cancel polling until the
+queue is initialized again.
+
+Both are also available for a FIFO through :c:macro:`k_fifo_cancel_wait` and
+:c:macro:`k_fifo_cancel_poll`. The LIFO API has no counterpart.
 
 Configuration Options
 *********************

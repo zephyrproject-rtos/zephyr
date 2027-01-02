@@ -82,6 +82,7 @@ void z_impl_k_queue_init(struct k_queue *queue)
 	z_waitq_init(&queue->wait_q);
 #if defined(CONFIG_POLL)
 	sys_dlist_init(&queue->poll_events);
+	queue->poll_cancelled = false;
 #endif
 
 	SYS_PORT_TRACING_OBJ_INIT(k_queue, queue);
@@ -153,6 +154,21 @@ static inline void z_vrfy_k_queue_cancel_wait(struct k_queue *queue)
 }
 #include <zephyr/syscalls/k_queue_cancel_wait_mrsh.c>
 #endif /* CONFIG_USERSPACE */
+
+#ifdef CONFIG_POLL
+void k_queue_cancel_poll(struct k_queue *queue)
+{
+	k_spinlock_key_t key = k_spin_lock(&queue->lock);
+
+	queue->poll_cancelled = true;
+
+	if (queue_cancel_poll_events(queue)) {
+		z_reschedule(&queue->lock, key);
+	} else {
+		k_spin_unlock(&queue->lock, key);
+	}
+}
+#endif /* CONFIG_POLL */
 
 /*
  * Common code for inserting a node into the queue.
