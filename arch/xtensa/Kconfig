@@ -381,9 +381,9 @@ config XTENSA_EMULATED_TLS
 	help
 	  Thread-local storage through __emutls_get_address(), which keeps
 	  thread-local variables in an area at the top of each thread's
-	  stack. Needed on cores without a THREADPTR register, and with
-	  xt-clang, which only supports emulated TLS. GCC cannot use this
-	  option on cores with THREADPTR.
+	  stack. Needed on cores without a THREADPTR register and with
+	  xt-clang. On cores with THREADPTR, enable this option for GCC
+	  only if it was built without native TLS support.
 
 if XTENSA_EMULATED_TLS && THREAD_LOCAL_STORAGE
 
