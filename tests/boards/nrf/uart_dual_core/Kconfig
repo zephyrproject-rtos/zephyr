@@ -1,0 +1,22 @@
+# Copyright (c) 2026 Nordic Semiconductor ASA
+# SPDX-License-Identifier: Apache-2.0
+
+config UART_DUAL_CORE_TEST_DURATION_MS
+	int "Duration of a single test case in milliseconds"
+	default 5000
+	help
+	  Time for which each test case keeps sending random length packets. The higher this
+	  number the longer the test and therefore the higher likelihood that a rare race or
+	  event is triggered. When building with sysbuild the value is set for both images with
+	  SB_CONFIG_UART_DUAL_CORE_TEST_DURATION_MS.
+
+config UART_DUAL_CORE_TEST_PEER_TIMEOUT_MS
+	int "Additional time to wait for the other core to finish a test case"
+	default 2000
+	help
+	  Cores are not started at exactly the same moment and each core measures the test case
+	  duration on its own. This is the maximum time (on top of the test case duration) that
+	  a core waits for the other one to finish the test case.
+
+# Include Zephyr's Kconfig
+source "Kconfig"
