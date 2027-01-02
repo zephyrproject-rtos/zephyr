@@ -96,8 +96,14 @@ struct max31865_config {
 #ifdef CONFIG_SENSOR_MAX31865_DRDY
 	const struct gpio_dt_spec drdy;
 #endif
+#ifdef CONFIG_SENSOR_MAX31865_NTC
+	uint32_t thermistor_ohms;
+	uint32_t thermistor_beta;
+	double thermistor_inv_t0;
+	bool is_ntc;
+#endif
+	uint32_t resistance_reference;
 	uint16_t resistance_at_zero;
-	uint16_t resistance_reference;
 	bool conversion_mode;
 	bool three_wire;
 	uint8_t fault_cycle;
