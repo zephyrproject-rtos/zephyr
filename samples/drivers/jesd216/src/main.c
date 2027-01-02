@@ -328,7 +328,7 @@ int main(void)
 		struct jesd216_sfdp_header sfdp;
 	} u;
 	const struct jesd216_sfdp_header *hp = &u.sfdp;
-	int rc = flash_sfdp_read(dev, 0, u.raw, sizeof(u.raw));
+	int rc = flash_sfdp_read(dev, 0, u.raw, sizeof(*hp));
 
 	if (rc != 0) {
 		printf("Read SFDP not supported: device not JESD216-compliant "
@@ -346,8 +346,16 @@ int main(void)
 	printf("%s: SFDP v %u.%u AP %x with %u PH\n", dev->name,
 		hp->rev_major, hp->rev_minor, hp->access, 1 + hp->nph);
 
+	/* Avoid reading reserved space after the last parameter header. */
 	const struct jesd216_param_header *php = hp->phdr;
-	const struct jesd216_param_header *phpe = php + MIN(decl_nph, 1 + hp->nph);
+	size_t nph = MIN(decl_nph, 1U + hp->nph);
+	const struct jesd216_param_header *phpe = php + nph;
+
+	rc = flash_sfdp_read(dev, sizeof(*hp), u.raw + sizeof(*hp), nph * sizeof(*php));
+	if (rc != 0) {
+		printf("Read SFDP parameter headers failed: %d\n", rc);
+		return 0;
+	}
 
 	while (php != phpe) {
 		uint16_t id = jesd216_param_id(php);

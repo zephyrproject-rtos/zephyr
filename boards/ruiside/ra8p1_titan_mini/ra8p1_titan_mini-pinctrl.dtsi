@@ -125,6 +125,22 @@
 		};
 	};
 
+	ospi0_default: ospi0_default {
+		group1 {
+			psels = <RA_PSEL(RA_PSEL_OSPI, 8, 8)>, /* SCLK */
+				<RA_PSEL(RA_PSEL_OSPI, 1, 0)>, /* SIO0 */
+				<RA_PSEL(RA_PSEL_OSPI, 8, 3)>, /* SIO1 */
+				<RA_PSEL(RA_PSEL_OSPI, 1, 3)>, /* SIO2 */
+				<RA_PSEL(RA_PSEL_OSPI, 1, 1)>; /* SIO3 */
+			drive-strength = "highspeed-high";
+		};
+
+		group2 {
+			psels = <RA_PSEL(RA_PSEL_OSPI, 1, 4)>; /* CS1 */
+			drive-strength = "high";
+		};
+	};
+
 	sdhc0_default: sdhc0_default {
 		group1 {
 			psels = <RA_PSEL(RA_PSEL_SDHI, 13, 7)>, /* SDCD */
