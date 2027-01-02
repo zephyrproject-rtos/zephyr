@@ -8,3 +8,12 @@ tests:
     integration_platforms:
       - native_sim
     tags: pm
+  pm.power_domain_soc_state_change.dynamic:
+    platform_allow:
+      - native_sim
+    integration_platforms:
+      - native_sim
+    extra_configs:
+      - CONFIG_DEVICE_DEPS_DYNAMIC=y
+      - CONFIG_PM_DEVICE_POWER_DOMAIN_DYNAMIC=y
+    tags: pm

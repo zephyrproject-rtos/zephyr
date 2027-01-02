@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 2018 Intel Corporation.
+ * Copyright (c) 2026 NXP.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -101,6 +102,16 @@ int pm_device_action_run(const struct device *dev,
 	return 0;
 }
 
+#if defined(CONFIG_DEVICE_DEPS_DYNAMIC) && defined(CONFIG_PM_DEVICE_POWER_DOMAIN)
+static void power_domain_set(struct pm_device_base *pm, const struct device *domain)
+{
+	if (pm->domain != domain) {
+		atomic_clear_bit(&pm->flags, PM_DEVICE_FLAG_PD_RESUME_PENDING);
+		pm->domain = domain;
+	}
+}
+#endif
+
 static int power_domain_add_or_remove(const struct device *dev,
 				      const struct device *domain,
 				      bool add)
@@ -146,12 +157,12 @@ static int power_domain_add_or_remove(const struct device *dev,
 		if (rv[i] == dev_handle) {
 			if (add == false) {
 				/* Remove the device from the power domain */
-				dev->pm_base->domain = NULL;
+				power_domain_set(dev->pm_base, NULL);
 				rv[i] = DEVICE_HANDLE_NULL;
 				return 0;
 			}
 			/* Device is already in the power domain */
-			dev->pm_base->domain = domain;
+			power_domain_set(dev->pm_base, domain);
 			return -EALREADY;
 		}
 
@@ -170,7 +181,7 @@ static int power_domain_add_or_remove(const struct device *dev,
 		}
 
 		/* Add the device to the power domain */
-		dev->pm_base->domain = domain;
+		power_domain_set(dev->pm_base, domain);
 		rv[first_empty_slot] = dev_handle;
 		return 0;
 	}
