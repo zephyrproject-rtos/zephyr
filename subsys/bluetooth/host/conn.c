@@ -1071,7 +1071,8 @@ static bool can_take_turn(struct bt_conn *conn, struct bt_conn *c)
 
 	if ((c == conn) || !is_acl_conn(c) || (c->state != BT_CONN_CONNECTED) ||
 	    (c->has_data == NULL) || !c->has_data(c) ||
-	    atomic_test_bit(c->flags, BT_CONN_TX_FAILED)) {
+	    atomic_test_bit(c->flags, BT_CONN_TX_FAILED) ||
+	    atomic_test_bit(c->flags, BT_CONN_TX_SKIPPED)) {
 		return false;
 	}
 
@@ -1303,6 +1304,24 @@ static bool below_tx_share(struct bt_conn *conn, struct tx_pool_users *users, si
 #endif /* CONFIG_BT_CONN */
 }
 
+/* Whether a connection on the same pool that was skipped in this pass is below its share. What is
+ * free of the pool is left to it then, and does not go to a connection that has its share.
+ */
+static bool is_pool_reserved(struct bt_conn *conn, struct tx_pool_users *users, size_t len)
+{
+	struct bt_conn *c;
+
+	SYS_SLIST_FOR_EACH_CONTAINER(&bt_dev.le.conn_ready, c, _conn_ready) {
+		if (atomic_test_bit(c->flags, BT_CONN_TX_SKIPPED) && is_acl_conn(c) &&
+		    bt_conn_get_pkts(c) == bt_conn_get_pkts(conn) &&
+		    below_tx_share(c, users, len)) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
 static struct bt_conn *get_conn_ready(void)
 {
 	struct bt_conn *conn, *tmp;
@@ -1344,6 +1363,12 @@ static struct bt_conn *get_conn_ready(void)
 			continue;
 		}
 
+		if (atomic_test_bit(conn->flags, BT_CONN_TX_SKIPPED)) {
+			LOG_DBG("nothing to send now on %p", conn);
+			prev = &conn->_conn_ready;
+			continue;
+		}
+
 		if (cannot_send_to_controller(conn)) {
 			/* When buffers are full, try next connection. */
 			LOG_DBG("no LL bufs for %p", conn);
@@ -1369,7 +1394,7 @@ static struct bt_conn *get_conn_ready(void)
 			break;
 		}
 
-		if (first == NULL) {
+		if (first == NULL && !is_pool_reserved(conn, users, ARRAY_SIZE(users))) {
 			first = conn;
 			first_prev = prev;
 		}
@@ -1388,10 +1413,15 @@ static struct bt_conn *get_conn_ready(void)
 			__ASSERT_NO_MSG(prev != &conn->_conn_ready);
 			sys_slist_remove(&bt_dev.le.conn_ready, prev, &conn->_conn_ready);
 
-			/* Append connection to list if it is connected and still has data */
+			/* Append connection to list if it is connected and still has data. The
+			 * TX processor is not raised for it here: it goes on with this
+			 * connection, and raises itself at the end of the pass unless there is
+			 * nothing to send.
+			 */
 			if (conn->has_data(conn) && (conn->state == BT_CONN_CONNECTED)) {
 				LOG_DBG("appending %p to back of TX queue", conn);
-				bt_conn_data_ready(conn);
+				sys_slist_append(&bt_dev.le.conn_ready, &conn->_conn_ready);
+				(void)bt_conn_ref(conn);
 			}
 
 			return conn;
@@ -1485,6 +1515,58 @@ static void tx_failure_handler(struct k_work *work)
  */
 static K_WORK_DEFINE(tx_failure_work, tx_failure_handler);
 
+/* Get the next connection to serve, and what it sends. buf is NULL if the connection is no longer
+ * connected or has no data left, and the connection is NULL if there is none to serve.
+ *
+ * A connection can have data and nothing to send now: the driver may still have the previous
+ * fragment of the same buffer, or there is no buffer for the next PDU. It stays in the list and is
+ * skipped for the rest of this pass, so that the other connections are served. The TX processor is
+ * not raised for it, which would run it again at once and find the same, for as long as that lasts.
+ * When the buffer that it waits for is released, frag_destroy() raises the TX processor, or
+ * br_tx_buf_destroy().
+ */
+static struct bt_conn *tx_data_get(struct net_buf **buf, size_t *buf_len)
+{
+	struct bt_conn *conn, *skipped;
+
+	*buf = NULL;
+
+	while (true) {
+		conn = get_conn_ready();
+		if (conn == NULL || conn->state != BT_CONN_CONNECTED) {
+			break;
+		}
+
+		LOG_DBG("processing conn %p", conn);
+
+		/* now that we are guaranteed resources, we can pull data from the upper
+		 * layer (L2CAP or ISO).
+		 */
+		*buf = conn->tx_data_pull(conn, conn_mtu(conn), buf_len);
+		if (*buf != NULL || !conn->has_data(conn)) {
+			break;
+		}
+
+		LOG_DBG("no buf returned");
+
+		/* conn_iso_send() queues data without the host lock (bt_dev_lock()), so
+		 * get_conn_ready() may have taken the connection off the list before the data
+		 * came. The flag is only cleared for connections in the list.
+		 */
+		if (sys_slist_find(&bt_dev.le.conn_ready, &conn->_conn_ready, NULL)) {
+			atomic_set_bit(conn->flags, BT_CONN_TX_SKIPPED);
+		}
+
+		bt_conn_unref(conn);
+	}
+
+	SYS_SLIST_FOR_EACH_CONTAINER(&bt_dev.le.conn_ready, skipped, _conn_ready) {
+		atomic_clear_bit(skipped->flags, BT_CONN_TX_SKIPPED);
+	}
+
+	return conn;
+}
+
 void bt_conn_tx_processor(void)
 {
 	LOG_DBG("start");
@@ -1503,32 +1585,21 @@ void bt_conn_tx_processor(void)
 		return;
 	}
 
-	conn = get_conn_ready();
+	conn = tx_data_get(&buf, &buf_len);
 
 	if (!conn) {
 		LOG_DBG("no connection wants to do stuff");
 		return;
 	}
 
-	LOG_DBG("processing conn %p", conn);
-
-	if (conn->state != BT_CONN_CONNECTED) {
-		LOG_DBG("conn %p: not connected: state %d", conn, conn->state);
-		goto raise_and_exit;
-	}
-
-	/* now that we are guaranteed resources, we can pull data from the upper
-	 * layer (L2CAP or ISO).
-	 */
-	buf = conn->tx_data_pull(conn, conn_mtu(conn), &buf_len);
 	if (!buf) {
-		LOG_DBG("no buf returned");
+		LOG_DBG("conn %p: nothing to send, state %d", conn, conn->state);
 
 		/* A connection without data left leaves the list on the next pass:
 		 * run that pass now while the list holds connections, so that those
 		 * behind it are served without waiting for a completion or new data.
 		 */
-		if (!conn->has_data(conn) && !sys_slist_is_empty(&bt_dev.le.conn_ready)) {
+		if (!sys_slist_is_empty(&bt_dev.le.conn_ready)) {
 			goto raise_and_exit;
 		}
 

@@ -8,4 +8,11 @@ config TEST_SIX_BUFFERS
 	  test decide when the controller reports packets as completed, so
 	  that one connection can hold every buffer.
 
+config TEST_SLOW_DRIVER
+	bool "Run only the tests with a slow HCI driver"
+	select BT_TESTING
+	help
+	  Give the Host seven controller buffers, and an HCI driver that keeps
+	  each packet for as long as a slow UART needs to send it.
+
 source "Kconfig.zephyr"
