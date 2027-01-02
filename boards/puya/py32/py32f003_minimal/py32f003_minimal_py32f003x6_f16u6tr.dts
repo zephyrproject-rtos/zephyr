@@ -1,0 +1,53 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/dts-v1/;
+#include "py32f003_minimal.dtsi"
+#include <zephyr/dt-bindings/gpio/gpio.h>
+
+/ {
+	model = "PY32F003F16U6TR Minimal Circuit";
+
+	chosen {
+		zephyr,shell-uart = &usart1;
+	};
+
+	aliases {
+		led0 = &led0;
+	};
+
+	leds {
+		compatible = "gpio-leds";
+
+		led0: led {
+			gpios = <&gpioa 0 GPIO_ACTIVE_HIGH>;
+		};
+	};
+};
+
+/* Keep PA13/PA14 available for SWD. */
+&gpioa {
+	gpio-reserved-ranges = <8 4>, <13 3>;
+};
+
+&gpiob {
+	gpio-reserved-ranges = <0 5>, <8 8>;
+};
+
+/* Keep PF2 and PF4 assigned to NRST and BOOT0. */
+&gpiof {
+	gpio-reserved-ranges = <2 14>;
+};
+
+&pinctrl {
+	usart1_rx_pa3: usart1_rx_pa3 {
+		pinmux = <PY32_PINMUX('A', 3, AF1)>;
+		bias-pull-up;
+	};
+};
+
+&usart1 {
+	pinctrl-0 = <&usart1_tx_pa2 &usart1_rx_pa3>;
+};
