@@ -868,10 +868,11 @@ I3C
 Input
 =====
 
-* The ``timeout`` parameter has been removed from :c:func:`input_report_key`,
-  :c:func:`input_report_rel`, :c:func:`input_report_abs`, and
-  :c:func:`input_touchscreen_report_pos`. These helpers now default to :c:macro:`K_FOREVER`.
-  Callers that require an explicit timeout must use :c:func:`input_report`.
+* The ``timeout`` parameter has been removed from :c:func:`input_report`,
+  :c:func:`input_report_key`, :c:func:`input_report_rel`,
+  :c:func:`input_report_abs`, and :c:func:`input_touchscreen_report_pos`.
+  These helpers now default to :c:macro:`K_FOREVER`. Callers that require an
+  explicit timeout must use :c:func:`input_report_timeout`.
 
 * The GT911, FT5336, and TMA525B multi-touch drivers now call :c:func:`input_sync` once after
   reporting all active and released contacts in a scan. Use each

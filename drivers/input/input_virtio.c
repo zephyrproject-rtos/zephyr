@@ -93,7 +93,7 @@ static void input_virtio_process(const struct device *dev, struct virtio_input_e
 	case INPUT_EV_KEY:
 	case INPUT_EV_REL:
 	case INPUT_EV_MSC:
-		input_report(dev, type, code, value, K_NO_WAIT);
+		input_report_timeout(dev, type, code, value, K_NO_WAIT);
 		break;
 	default:
 		break;
