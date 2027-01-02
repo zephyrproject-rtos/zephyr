@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Zifeng Su
+# SPDX-License-Identifier: Apache-2.0
+
+title: Rockchip RK3568 PMUCRU
+
+description: |
+  Rockchip RK3568 Power Management Unit Clock and Reset Unit (PMUCRU)
+  register block. Child nodes provide the PMU clock and reset controller
+  interfaces.
+
+compatible: "rockchip,rk3568-pmucru"
+
+include: base.yaml
+
+properties:
+  reg:
+    required: true
+
+child-binding:
+  description: |
+    Child clock or reset controller nodes sharing the PMUCRU register block.
