@@ -62,6 +62,11 @@ FUNC_NORETURN void z_prep_c(void)
 	 */
 	XTENSA_WSR(ZSR_CPU_STR, cpu0);
 
+#if XTENSA_HPINT_LEVELS > 0
+	/* Before any CPU can take an interrupt above XCHAL_EXCM_LEVEL */
+	xtensa_hpint_stacks_init();
+#endif
+
 	xtensa_cp_sharing_cpu_init();
 
 #ifdef CONFIG_INIT_STACKS
