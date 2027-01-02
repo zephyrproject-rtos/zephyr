@@ -8,6 +8,7 @@
 #include <zephyr/drivers/i2c/target/regset_target_lib.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
+#include <zephyr/sys/minmax.h>
 
 LOG_MODULE_REGISTER(regset, CONFIG_I2C_LOG_LEVEL);
 
@@ -195,12 +196,19 @@ static void regset_target_lib_buf_write_received(struct i2c_target_config *confi
 	/* The first byte(s) is offset */
 	uint32_t idx_write_cnt = 0;
 
+	if (len < (cfg->address_width >> 3)) {
+		LOG_DBG("i2c target: incomplete offset, len=%u", len);
+		return;
+	}
+
 	data->buffer_idx = 0;
 	while (idx_write_cnt < (cfg->address_width >> 3)) {
 		data->buffer_idx = (data->buffer_idx << 8) | *ptr++;
 		len--;
 		idx_write_cnt++;
 	}
+
+	data->buffer_idx = data->buffer_idx % cfg->buffer_size;
 
 	if (len > 0) {
 		if (api != NULL && api->write != NULL) {
@@ -210,7 +218,17 @@ static void regset_target_lib_buf_write_received(struct i2c_target_config *confi
 				data->buffer_idx = (data->buffer_idx + 1) % cfg->buffer_size;
 			}
 		} else {
-			memcpy(&cfg->buffer[data->buffer_idx], ptr, len);
+			uint32_t idx = data->buffer_idx;
+
+			/* Wrap around at the end of the buffer */
+			while (len > 0) {
+				uint32_t chunk = min(len, cfg->buffer_size - idx);
+
+				memcpy(&cfg->buffer[idx], ptr, chunk);
+				ptr += chunk;
+				len -= chunk;
+				idx = 0;
+			}
 		}
 		data->changed = true;
 	}
