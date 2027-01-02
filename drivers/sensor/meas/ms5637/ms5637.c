@@ -14,45 +14,18 @@
 #include <zephyr/sys/byteorder.h>
 
 #include "ms5637.h"
+#include "../ms5xxx_crc4/ms5xxx_crc4.h"
 
 LOG_MODULE_REGISTER(MS5637, CONFIG_SENSOR_LOG_LEVEL);
 
 /**
  * Validate PROM contents using CRC-4 (MS56xx application note AN520).
  *
- * The CRC nibble is stored in bits [15:12] of PROM word 0. The algorithm
- * processes all 8 PROM words (16 bytes) with the CRC nibble zeroed out.
+ * The CRC nibble is stored in bits [15:12] of PROM word 0.
  */
 static bool ms5637_prom_crc_valid(uint16_t *prom)
 {
-	uint16_t n_rem = 0U;
-	uint16_t crc_read;
-	uint8_t expected_crc;
-
-	expected_crc = (uint8_t)(prom[MS5637_PROM_CRC_IDX] >> MS5637_CRC_NIBBLE_SHIFT);
-	crc_read = prom[MS5637_PROM_WORD_COUNT - 1U];
-	prom[MS5637_PROM_WORD_COUNT - 1U] = 0xFF00U & prom[MS5637_PROM_WORD_COUNT - 1U];
-
-	for (uint8_t cnt = 0U; cnt < (MS5637_PROM_WORD_COUNT * 2U); cnt++) {
-		if ((cnt % 2U) == 1U) {
-			n_rem ^= (uint16_t)(prom[cnt >> 1] & 0x00FFU);
-		} else {
-			n_rem ^= (uint16_t)(prom[cnt >> 1] >> 8);
-		}
-
-		for (uint8_t n_bit = 8U; n_bit > 0U; n_bit--) {
-			if ((n_rem & 0x8000U) != 0U) {
-				n_rem = (n_rem << 1) ^ MS5637_CRC4_POLY;
-			} else {
-				n_rem = n_rem << 1;
-			}
-		}
-	}
-
-	n_rem = MS5637_CRC_NIBBLE_MASK & (n_rem >> MS5637_CRC_NIBBLE_SHIFT);
-	prom[MS5637_PROM_WORD_COUNT - 1U] = crc_read;
-
-	return n_rem == expected_crc;
+	return ms5xxx_prom_crc4_valid(prom, MS5637_PROM_WORD_COUNT, 0, 12);
 }
 
 /** Read a single 16-bit PROM word at the given address. */
