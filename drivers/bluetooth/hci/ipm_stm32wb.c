@@ -58,6 +58,10 @@ LOG_MODULE_REGISTER(hci_ipm);
 
 #define STM32WB_C2_LOCK_TIMEOUT K_MSEC(500)
 
+/* Kept across the system reset that restarts a CPU2 started before the application */
+#define STM32WB_C2_RESTART_MAGIC 0x43325253U
+static __noinit uint32_t c2_restart;
+
 static K_SEM_DEFINE(c2_started, 0, 1);
 static K_SEM_DEFINE(ble_sys_wait_cmd_rsp, 0, 1);
 static K_SEM_DEFINE(acl_data_ack, 1, 1);
@@ -699,7 +703,11 @@ static int bt_ipm_ble_init(struct ipm_data *data)
 static int c2_reset(void)
 {
 	const struct device *const clk = DEVICE_DT_GET(STM32_CLOCK_CONTROL_NODE);
+	bool c2_booted = LL_PWR_IsEnabledBootC2() != 0U;
+	bool restarted = c2_restart == STM32WB_C2_RESTART_MAGIC;
 	int err;
+
+	c2_restart = 0U;
 
 	err = clock_control_configure(clk, (clock_control_subsys_t) &clk_cfg[1],
 					NULL);
@@ -732,9 +740,24 @@ static int c2_reset(void)
 
 	/* Device will let us know when it's ready */
 	if (k_sem_take(&c2_started, STM32WB_C2_LOCK_TIMEOUT)) {
+		if (c2_booted && !restarted) {
+			/*
+			 * CPU2 was started before the application, for example by the ROM
+			 * bootloader, without SHCI_C2_Reinit(), so it does not restart for us.
+			 * Only a system reset restarts it. Do it once.
+			 */
+			c2_restart = STM32WB_C2_RESTART_MAGIC;
+			NVIC_SystemReset();
+		}
+
+		LOG_ERR("CPU2 did not report ready");
 		return -ETIMEDOUT;
 	}
 	LOG_DBG("C2 unlocked");
+
+	if (restarted) {
+		LOG_INF("CPU2 restarted with a system reset");
+	}
 
 #if defined(CONFIG_BT_STM32_IPM_FW_INFO_CHECK)
 	err = stm32wb_check_wireless_fw();
