@@ -1,0 +1,15 @@
+# Copyright (c) 2026 Ozan Ağma
+# SPDX-License-Identifier: Apache-2.0
+
+identifier: zc702
+name: AMD ZC702 Evaluation Kit
+type: mcu
+arch: arm
+toolchain:
+  - zephyr
+  - gnuarmemb
+ram: 1047552
+supported:
+  - gpio
+  - netif:eth
+vendor: amd

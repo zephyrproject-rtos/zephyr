@@ -1,0 +1,9 @@
+# Copyright (c) 2026 Ozan Ağma
+# SPDX-License-Identifier: Apache-2.0
+
+board:
+  name: zc702
+  full_name: ZC702 Evaluation Kit
+  vendor: amd
+  socs:
+  - name: xc7z020
