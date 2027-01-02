@@ -515,6 +515,14 @@ static bool valid_adv_param(const struct bt_le_adv_param *param)
 	return valid_adv_ext_param(param);
 }
 
+/* Only the Peripheral role has a connection object for the connection that a
+ * peer can create to a connectable advertiser.
+ */
+static bool adv_role_supported(const struct bt_le_adv_param *param)
+{
+	return IS_ENABLED(CONFIG_BT_PERIPHERAL) || (param->options & BT_LE_ADV_OPT_CONN) == 0U;
+}
+
 /* A directed advertisement with an RPA target can only be received by a peer
  * that supports address resolution, so when the peer's Central Address
  * Resolution characteristic value is known (see
@@ -1523,6 +1531,10 @@ int bt_le_adv_start(const struct bt_le_adv_param *param,
 		return -ENOTSUP;
 	}
 
+	if (!adv_role_supported(param)) {
+		return -ENOTSUP;
+	}
+
 	err = adv_create_legacy();
 	if (err) {
 		return err;
@@ -1711,7 +1723,8 @@ int bt_le_ext_adv_create(const struct bt_le_adv_param *param,
 		return -EINVAL;
 	}
 
-	if (!adv_peer_addr_res_ok(param) || !adv_decision_supported(param)) {
+	if (!adv_role_supported(param) || !adv_peer_addr_res_ok(param) ||
+	    !adv_decision_supported(param)) {
 		return -ENOTSUP;
 	}
 
@@ -1753,7 +1766,8 @@ int bt_le_ext_adv_update_param(struct bt_le_ext_adv *adv,
 		return -EINVAL;
 	}
 
-	if (!adv_peer_addr_res_ok(param) || !adv_decision_supported(param)) {
+	if (!adv_role_supported(param) || !adv_peer_addr_res_ok(param) ||
+	    !adv_decision_supported(param)) {
 		return -ENOTSUP;
 	}
 
