@@ -2,6 +2,8 @@
 
 include: base.yaml
 
+class: bt-hci
+
 properties:
   bt-hci-name:
     type: string
