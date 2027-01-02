@@ -1,0 +1,9 @@
+# Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+board:
+  name: vim3
+  full_name: Khadas VIM3 Basic
+  vendor: khadas
+  socs:
+  - name: a311d
