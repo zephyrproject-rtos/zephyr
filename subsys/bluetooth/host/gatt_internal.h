@@ -43,6 +43,23 @@ void bt_gatt_execute_write_ended(struct bt_conn *conn,
 void bt_gatt_encrypt_change(struct bt_conn *conn);
 void bt_gatt_disconnected(struct bt_conn *conn);
 
+/* The host became ready: send what could not be sent before */
+void bt_gatt_ready(void);
+
+/* The host is being disabled, and its keys are about to be reset */
+void bt_gatt_disable(void);
+
+/* Test hook, called for each Service Changed dispatch with the number of
+ * connections that it was queued to
+ */
+void bt_testing_gatt_sc_dispatch(uint8_t accepted);
+
+/* Return true to hold back the Service Changed work until
+ * bt_testing_gatt_sc_release() is called
+ */
+bool bt_testing_gatt_sc_hold(void);
+void bt_testing_gatt_sc_release(void);
+
 bool bt_gatt_change_aware(struct bt_conn *conn, bool req);
 
 /* Deferred method serving remote reads of the attribute, or NULL */
