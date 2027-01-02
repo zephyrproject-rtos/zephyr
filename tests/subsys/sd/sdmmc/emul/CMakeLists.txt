@@ -8,3 +8,4 @@ project(sdmmc_emul_test)
 
 file(GLOB app_sources src/*.c)
 target_sources(app PRIVATE ${app_sources})
+target_include_directories(app PRIVATE ${ZEPHYR_BASE}/subsys/sd)
