@@ -1891,12 +1891,16 @@ static void unpair(const bt_addr_t *addr)
 	struct bt_conn *conn = bt_conn_lookup_addr_br(addr);
 	struct bt_conn_auth_info_cb *listener, *next;
 
-	if (conn) {
+	if (conn != NULL) {
 		bt_conn_disconnect(conn, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
-		bt_conn_unref(conn);
 	}
 
 	bt_keys_link_key_clear_addr(addr);
+
+	if (conn != NULL) {
+		conn->br.link_key = NULL;
+		bt_conn_unref(conn);
+	}
 
 	SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&bt_auth_info_cbs, listener,
 					  next, node) {
