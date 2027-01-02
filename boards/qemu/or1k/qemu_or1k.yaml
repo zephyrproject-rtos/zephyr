@@ -7,10 +7,11 @@ arch: openrisc
 toolchain:
   - zephyr
   - cross-compile
+supported:
+  - netif:eth
 ram: 131072
 testing:
   default: true
   ignore_tags:
-    - net
     - bluetooth
 vendor: qemu
