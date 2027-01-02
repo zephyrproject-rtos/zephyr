@@ -1,0 +1,15 @@
+/*
+ * Copyright (c) 2026 Deere & Company
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	chosen {
+		zephyr,canbus = &j1939_test_can;
+	};
+
+	j1939_test_can: j1939-test-can {
+		compatible = "zephyr,can-loopback";
+		bitrate = <250000>;
+	};
+};
