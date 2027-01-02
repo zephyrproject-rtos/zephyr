@@ -387,6 +387,16 @@ config ESP32_WIFI_EVENT_TASK_PRIORITY
 	  continuing synchronizes on the event rather than relying on this
 	  task preempting it.
 
+config ESP32_WIFI_STA_LINK_UP_DELAY_MS
+	int "Delay before a connected station is reported up (ms)"
+	range 0 1000
+	default 20
+	help
+	  Delay between the end of the key handshake and the station
+	  interface being reported up. An access point may drop data sent
+	  right after the handshake, such as the first DHCP message, which
+	  is only repeated seconds later. 0 disables the delay.
+
 config ESP32_WIFI_STA_START_TIMEOUT
 	int "Wi-Fi station-start wait timeout (ms)"
 	default 1000
