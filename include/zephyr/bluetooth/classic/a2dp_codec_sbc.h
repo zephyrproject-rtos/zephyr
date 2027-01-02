@@ -21,6 +21,8 @@
 #ifndef ZEPHYR_INCLUDE_BLUETOOTH_CLASSIC_A2DP_CODEC_SBC_H_
 #define ZEPHYR_INCLUDE_BLUETOOTH_CLASSIC_A2DP_CODEC_SBC_H_
 
+#include <zephyr/bluetooth/sbc.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif

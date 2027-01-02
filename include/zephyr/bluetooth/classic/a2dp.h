@@ -45,9 +45,10 @@ extern "C" {
 #define BT_A2DP_EP_INIT(_role, _codec, _capability, _delay_report)                                 \
 	{                                                                                          \
 		.codec_type = _codec,                                                              \
-		.sep = {.sep_info = {.media_type = BT_AVDTP_AUDIO, .tsep = _role}},                \
-		.codec_cap = _capability, .stream = NULL,                                          \
 		.delay_report = _delay_report,                                                     \
+		.codec_cap = _capability,                                                          \
+		.sep = {.sep_info = {.tsep = _role, .media_type = BT_AVDTP_AUDIO}},                \
+		.stream = NULL,                                                                    \
 	}
 
 /** @brief define the audio sink endpoint
