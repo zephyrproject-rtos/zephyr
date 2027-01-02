@@ -9,26 +9,36 @@ set(hal_blobs_dir       ${hal_dir}/zephyr/blobs/img/bluetooth/firmware)
 set(blob_gen_inc_file   ${ZEPHYR_BINARY_DIR}/include/generated/bt_firmware.hcd.inc)
 
 #########################################################################################
-# btstack integration assets sources for cyw208xx
+# btstack integration assets sources for cyw208xx (BTSS IPC transport)
 #########################################################################################
 
 if(CONFIG_BT_CYW208XX)
+  # Zephyr provides the host stack; use btstack-integration as HCI transport only.
+  zephyr_compile_definitions(CYBT_EXTERNAL_HOST_STACK)
 
-  zephyr_include_directories(${btstack_integration}/../btstack/wiced_include)
-  zephyr_include_directories(${btstack_integration}/COMPONENT_BTSS-IPC/platform/include)
-  zephyr_include_directories(${btstack_integration}/COMPONENT_BTSS-IPC/platform/ipc/include)
+  zephyr_include_directories(${btstack_integration}/platform/include)
+  zephyr_include_directories(${btstack_integration}/platform/common/include)
+  zephyr_include_directories(${btstack_integration}/platform/COMPONENT_BTSS-IPC/include)
 
-  zephyr_library_sources(${btstack_integration}/COMPONENT_BTSS-IPC/platform/ipc/cybt_platform_freertos.c)
-  zephyr_library_sources(${btstack_integration}/COMPONENT_BTSS-IPC/platform/ipc/cybt_platform_hci.c)
-  zephyr_library_sources(${btstack_integration}/COMPONENT_BTSS-IPC/platform/ipc/cybt_bt_task.c)
-  zephyr_library_sources(${btstack_integration}/COMPONENT_BTSS-IPC/platform/ipc/cybt_host_stack_platform_interface.c)
-  zephyr_library_sources(${btstack_integration}/COMPONENT_BTSS-IPC/platform/ipc/cybt_platform_task.c)
+  zephyr_library_sources(${btstack_integration}/platform/common/ipc_bt_task.c)
+  zephyr_library_sources(${btstack_integration}/platform/common/ipc_platform_task.c)
+  zephyr_library_sources(${btstack_integration}/platform/common/platform_freertos.c)
+  zephyr_library_sources(${btstack_integration}/platform/common/platform_registry.c)
+  zephyr_library_sources(${btstack_integration}/platform/common/platform_serialize.c)
+  zephyr_library_sources(${btstack_integration}/platform/common/platform_timer.c)
+  zephyr_library_sources(${btstack_integration}/platform/common/cybt_platform_trace.c)
 
-  zephyr_library_sources(${btstack_integration}/COMPONENT_BTSS-IPC/platform/common/cybt_platform_main.c)
-  zephyr_library_sources(${btstack_integration}/COMPONENT_BTSS-IPC/platform/common/cybt_platform_trace.c)
-  zephyr_library_sources(${btstack_integration}/COMPONENT_BTSS-IPC/platform/common/cybt_prm.c)
+  zephyr_library_sources(${btstack_integration}/platform/COMPONENT_BTSS-IPC/btss_ipc_hci.c)
+  zephyr_library_sources(${btstack_integration}/platform/COMPONENT_BTSS-IPC/btss_ipc_interface.c)
 
-  #zephyr_library_sources(${btstack_integration}/COMPONENT_BTSS-IPC/platform/common/cybt_patchram_download.c)
+  zephyr_compile_definitions(COMPONENT_BTSS_IPC)
+
+  # On CYW20829/CYW89829 B0 silicon the BLE controller boot leaves CLK_HF0 on
+  # the 48 MHz BLE ECO path. btss_ipc_hci.c restores CLK_HF0 to the 96 MHz FLL
+  # path on CY_BT_IPC_BOOT_FULLY_UP, but only when COMPONENT_CYW20829B0 /
+  # COMPONENT_CYW89829B0 is defined.
+  zephyr_library_compile_definitions_ifdef(CONFIG_SOC_CYW20829_B0 COMPONENT_CYW20829B0)
+  zephyr_library_compile_definitions_ifdef(CONFIG_SOC_CYW89829_B0 COMPONENT_CYW89829B0)
 endif()
 
 #########################################################################################
