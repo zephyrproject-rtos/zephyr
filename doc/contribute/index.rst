@@ -47,6 +47,10 @@ General Guidelines
    Code contributions are expected to follow a set of style guidelines to ensure consistency and
    readability across the code base.
 
+:ref:`dt-writing-bindings`
+   Devicetree bindings submitted to the project are expected to follow a set of rules to ensure
+   consistency across the code base.
+
 :ref:`rfcs`
    Learn when and how to submit RFCs (Request for Comments) for new features and changes to the
    project.
