@@ -31,8 +31,8 @@ to be aliased as ``streamN`` where ``N`` goes from ``0`` to ``9``. For example:
               };
       };
 
-Example devicetree overlays and configurations are already available for sensortile_box_pro,
-nucleo_f401re and nucleo_h503rb in the boards directory:
+Example devicetree overlays and configurations are already available for sensortile_box_pro in
+the boards directory:
 
 - :zephyr_file:`samples/sensor/stream_drdy/boards/sensortile_box_pro.overlay`
 
@@ -42,27 +42,26 @@ nucleo_f401re and nucleo_h503rb in the boards directory:
 
   Configuration file for the sensortile_box_pro board.
 
-- :zephyr_file:`samples/sensor/stream_drdy/boards/nucleo_f401re.overlay`
-
-  DT overlay file for the nucleo_f401re board.
-
-- :zephyr_file:`samples/sensor/stream_drdy/boards/nucleo_f401re.conf`
-
-  Configuration file for the nucleo_f401re board.
-
-- :zephyr_file:`samples/sensor/stream_drdy/boards/nucleo_h503rb.overlay`
-
-  DT overlay file for the nucleo_h503rb board.
-
-- :zephyr_file:`samples/sensor/stream_drdy/boards/nucleo_h503rb.conf`
-
-  Configuration file for the nucleo_h503rb board.
+For a board with an Arduino header and the :ref:`x-nucleo-iks4a1` shield,
+:zephyr_file:`samples/sensor/stream_drdy/x_nucleo_iks4a1.overlay` adds the ``stream0`` alias and
+the sample settings. The nucleo_f401re and nucleo_h503rb board configuration files enable
+streaming on the I2C bus.
 
 For example, build and run sample for sensortile_box_pro with:
 
 .. zephyr-app-commands::
    :zephyr-app: samples/sensor/stream_drdy
    :board: sensortile_box_pro
+   :goals: build flash
+   :compact:
+
+or, for nucleo_f401re with the X-NUCLEO-IKS4A1 shield:
+
+.. zephyr-app-commands::
+   :zephyr-app: samples/sensor/stream_drdy
+   :board: nucleo_f401re
+   :shield: x_nucleo_iks4a1
+   :gen-args: -DEXTRA_DTC_OVERLAY_FILE=x_nucleo_iks4a1.overlay
    :goals: build flash
    :compact:
 

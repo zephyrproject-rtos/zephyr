@@ -42,51 +42,12 @@ sure this node has ``status = "okay";``, then build and run with:
 .. zephyr-app-commands::
    :zephyr-app: samples/sensor/bme280
    :goals: build flash
-   :board: adafruit_feather_m0_basic_proto
+   :board: ruuvi_ruuvitag
 
-BME280 via Arduino SPI pins
-===========================
+BME280 via Raspberry Pi Pico PIO
+================================
 
-If you wired the sensor to a SPI peripheral on an Arduino header, build and
-flash with:
-
-.. zephyr-app-commands::
-   :zephyr-app: samples/sensor/bme280
-   :goals: build flash
-   :gen-args: -DDTC_OVERLAY_FILE=arduino_spi.overlay
-
-The devicetree overlay :zephyr_file:`samples/sensor/bme280/arduino_spi.overlay`
-works on any board with a properly configured Arduino pin-compatible SPI
-peripheral.
-
-BME280 via Arduino I2C pins
-===========================
-
-If you wired the sensor to an I2C peripheral on an Arduino header, build and
-flash with:
-
-.. zephyr-app-commands::
-   :zephyr-app: samples/sensor/bme280
-   :goals: build flash
-   :gen-args: -DDTC_OVERLAY_FILE=arduino_i2c.overlay
-
-The devicetree overlay :zephyr_file:`samples/sensor/bme280/arduino_i2c.overlay`
-works on any board with a properly configured Arduino pin-compatible I2C
-peripheral.
-
-BME280 via Raspberry Pi Pico
-============================
-
-The default assignment of the built-in spi0 device on the :zephyr:board:`rpi_pico` is
-to GPIO16 through GPIO19.  With the sensor wired to those lines, build and
-flash with:
-
-.. zephyr-app-commands::
-   :zephyr-app: samples/sensor/bme280
-   :goals: build flash
-   :board: rpi_pico
-
-An alternative is to use PIO serving as an SPI device.  The devicetree
+A PIO block of the :zephyr:board:`rpi_pico` can serve as an SPI device. The devicetree
 overlay :zephyr_file:`samples/sensor/bme280/rpi_pico_spi_pio.overlay`
 demonstrates using PIO SPI with the sensor wired to arbitrary GPIO pins.
 Build and flash with:
@@ -102,24 +63,22 @@ selected PIO device in pinctrl, while cs-gpios should not;  chip select is
 controlled by the SPI context and must operate as a conventional GPIO pin,
 not under control of PIO.
 
-Board-specific overlays
-=======================
+BME280 shields
+==============
 
-If your board's devicetree does not have a BME280 node already, you can create
-a board-specific devicetree overlay adding one in the :file:`boards` directory.
-See existing overlays for examples.
-
-The build system uses these overlays by default when targeting those boards, so
-no ``DTC_OVERLAY_FILE`` setting is needed when building and running.
-
-For example, to build for the :zephyr:board:`adafruit_feather_m0_basic_proto` using the
-:zephyr_file:`samples/sensor/bme280/boards/adafruit_feather_m0_basic_proto.overlay`
-overlay provided with this sample:
+Shields that carry a BME280 need no overlay. For example, to build for the
+:zephyr:board:`adafruit_qt_py_rp2040` with a SparkFun Environmental Combo on its
+Qwiic/STEMMA QT connector:
 
 .. zephyr-app-commands::
    :zephyr-app: samples/sensor/bme280
    :goals: build flash
-   :board: adafruit_feather_m0_basic_proto
+   :board: adafruit_qt_py_rp2040
+   :shield: sparkfun_environmental_combo
+
+Boards with a mikroBUS socket can use a MikroElektronika Weather Click instead, with the
+``mikroe_weather_click_i2c`` or ``mikroe_weather_click_spi`` shield. On an Arduino header, the
+:ref:`arduino_uno_click` adapter provides the mikroBUS socket.
 
 Sample Output
 =============

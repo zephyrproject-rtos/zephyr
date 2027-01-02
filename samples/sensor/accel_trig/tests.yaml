@@ -55,6 +55,8 @@ tests:
       - SHIELD=x_nucleo_iks01a3
       - EXTRA_DTC_OVERLAY_FILE=x_nucleo_iks01a3.overlay
       - CONFIG_SAMPLE_TAP_DETECTION=y
+      - CONFIG_LIS2DW12_TRIGGER_GLOBAL_THREAD=y
+      - CONFIG_LIS2DW12_TAP=y
     depends_on:
       - arduino_i2c
       - arduino_gpio
@@ -81,4 +83,4 @@ tests:
     extra_args:
       - CONFIG_SAMPLE_TAP_DETECTION=y
     integration_platforms:
-      - stm32f3_disco
+      - frdm_k64f

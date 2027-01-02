@@ -4,5 +4,7 @@ tests:
   sample.sensor.adt7420:
     harness: sensor
     tags: sensors
-    platform_allow: frdm_k64f
+    platform_allow: adi_eval_adin1110ebz
+    integration_platforms:
+      - adi_eval_adin1110ebz
     depends_on: i2c

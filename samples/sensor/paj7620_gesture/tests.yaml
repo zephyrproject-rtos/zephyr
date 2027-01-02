@@ -3,7 +3,6 @@ sample:
 common:
   min_ram: 12
   tags: sensors
-  platform_allow: nucleo_f334r8
   filter: dt_compat_enabled("pixart,paj7620")
 tests:
   sample.sensor.paj7620_gesture_trig:
@@ -11,10 +10,13 @@ tests:
     depends_on:
       - i2c
       - gpio
+    platform_allow: nucleo_f334r8
     extra_args: EXTRA_CONF_FILE=trigger.conf
   sample.sensor.paj7620_gesture_polling:
     build_only: true
     depends_on:
       - i2c
+    platform_allow: lora_e5_dev_board
+    extra_args: SHIELD=m5stack_unit_gesture
     extra_configs:
       - CONFIG_PAJ7620_TRIGGER_NONE=y

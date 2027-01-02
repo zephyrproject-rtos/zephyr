@@ -31,13 +31,22 @@ Building and Running
 
 This project outputs sensor data to the console. It requires a SHT3XD
 sensor. It should work with any platform featuring a I2C peripheral
-interface.  It does not work on QEMU.  In this example below the
-:zephyr:board:`nrf51_ble400` board is used.
-
+interface.  It does not work on QEMU.  The
+:zephyr:board:`adafruit_feather_nrf52840` Sense variant has the sensor on board:
 
 .. zephyr-app-commands::
    :zephyr-app: samples/sensor/sht3xd
-   :board: nrf51_ble400
+   :board: adafruit_feather_nrf52840/nrf52840/sense
+   :goals: build flash
+
+The threshold trigger needs the **ALERT** line on a GPIO. The
+:file:`boards/nrf52840dk_nrf52840.overlay` file shows this wiring for a
+breakout on the :zephyr:board:`nrf52840dk`:
+
+.. zephyr-app-commands::
+   :zephyr-app: samples/sensor/sht3xd
+   :board: nrf52840dk/nrf52840
+   :conf: trigger.conf
    :goals: build flash
 
 Sample Output

@@ -14,3 +14,19 @@ tests:
       regex:
         - "^\\s*[0-9A-Za-z_,+-.]*@[0-9A-Fa-f]* \\[m\/s\\^2\\]:    \
            \\(\\s*-?[0-9\\.]*,\\s*-?[0-9\\.]*,\\s*-?[0-9\\.]*\\)$"
+  sample.sensor.stream_drdy.x_nucleo_iks4a1:
+    platform_allow:
+      - nucleo_f401re
+      - nucleo_h503rb
+    integration_platforms:
+      - nucleo_f401re
+    extra_args:
+      - SHIELD=x_nucleo_iks4a1
+      - EXTRA_DTC_OVERLAY_FILE=x_nucleo_iks4a1.overlay
+    harness: console
+    tags: sensors
+    harness_config:
+      type: one_line
+      regex:
+        - "^\\s*[0-9A-Za-z_,+-.]*@[0-9A-Fa-f]* \\[m\/s\\^2\\]:    \
+           \\(\\s*-?[0-9\\.]*,\\s*-?[0-9\\.]*,\\s*-?[0-9\\.]*\\)$"
