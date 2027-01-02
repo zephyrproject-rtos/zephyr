@@ -70,10 +70,12 @@ config MCUMGR_GRP_OS_TASKSTAT_ONLY_SUPPORTED_STATS
 choice MCUMGR_GRP_OS_TASKSTAT_THREAD_NAME_CHOICE
 	prompt "Characteristic used as thread name in taskstat"
 	default MCUMGR_GRP_OS_TASKSTAT_USE_THREAD_NAME_FOR_NAME if THREAD_NAME
-	default MCUMGR_GRP_OS_TASKSTAT_USE_THREAD_PRIO_FOR_NAME
+	default MCUMGR_GRP_OS_TASKSTAT_USE_THREAD_IDX_FOR_NAME
 	help
 	  Select what will serve as thread name in "taskstat" response. By default taskstat
-	  responses use thread priority, when THREAD_NAME is disabled,
+	  responses use thread index when THREAD_NAME is disabled, as the index is
+	  unique per thread. Thread priority is not unique, so several threads may end up
+	  with the same name, which produces duplicate keys in the response map.
 
 config MCUMGR_GRP_OS_TASKSTAT_USE_THREAD_NAME_FOR_NAME
 	bool "Thread name"
@@ -104,9 +106,9 @@ config MCUMGR_GRP_OS_TASKSTAT_THREAD_NAME_LEN
 	help
 	  The length of the string that is sent in response to taskstat command, as a thread name.
 	  When THREAD_NAME is enabled then this defaults to THREAD_MAX_NAME_LEN.
-	  When THREAD_NAME is disabled the name is generated from thread priority, signed integer,
-	  and this number regulates how many digits will be used; in such case this value should
-	  also take into account possible '-' sign.
+	  When THREAD_NAME is disabled the name is generated from thread index or thread
+	  priority, and this number regulates how many digits will be used; when priority is
+	  used, this value should also take into account possible '-' sign.
 
 config MCUMGR_GRP_OS_TASKSTAT_SIGNED_PRIORITY
 	bool "Signed priorities"

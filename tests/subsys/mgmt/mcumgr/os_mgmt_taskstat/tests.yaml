@@ -1,0 +1,14 @@
+#
+# Copyright (c) 2026 Surya Nambiraj
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+
+tests:
+  os.mgmt.taskstat:
+    platform_allow:
+      - native_sim
+      - native_sim/native/64
+    tags:
+      - os_mgmt
+      - mcumgr
