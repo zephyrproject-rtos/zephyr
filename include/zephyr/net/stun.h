@@ -1037,8 +1037,24 @@ struct stun_txn_timer {
 	 * Meaningless once stun_txn_timer_refresh() has returned @ref STUN_TXN_TIMER_TIMEOUT.
 	 */
 	uint32_t deadline_ms;
+	/** Initial retransmission timeout of the request, in milliseconds. */
+	uint32_t rto_ms;
 	/** Transmissions made so far, the first one included. */
 	uint8_t attempt;
+	/** Rc: the number of times the request is sent. */
+	uint8_t max_transmits;
+	/** Rm: the wait after the last transmission, in initial timeouts. */
+	uint8_t final_wait_rto;
+};
+
+/** Retransmission parameters of one request (@rfc{8489,section-6.2.1}). */
+struct stun_txn_timer_params {
+	/** Initial retransmission timeout in milliseconds, 500 to 60000. */
+	uint32_t rto_ms;
+	/** Rc: the number of times the request is sent, 1 to 16. */
+	uint8_t max_transmits;
+	/** Rm: the wait after the last transmission, in initial timeouts, 1 to 255. */
+	uint8_t final_wait_rto;
 };
 
 /** What stun_txn_timer_refresh() tells the caller to do. */
@@ -1055,14 +1071,20 @@ enum stun_txn_timer_event {
  * @brief Start the retransmission timer of a request
  *
  * Counts the first transmission, made at @p now_ms, and sets the deadline of
- * the next one. The initial timeout, the number of transmissions and the wait
- * after the last one are those of @kconfig{CONFIG_STUN_RTO_MS},
- * @kconfig{CONFIG_STUN_MAX_TRANSMITS} and @kconfig{CONFIG_STUN_FINAL_WAIT_RTO}.
+ * the next one. The timer keeps a copy of the parameters. A call that fails
+ * leaves the timer as it was.
  *
  * @param[out] timer Timer, not NULL.
  * @param now_ms The caller's millisecond clock; it may wrap around.
+ * @param params Initial timeout, number of transmissions and wait after the last
+ *        one; NULL for those of @kconfig{CONFIG_STUN_RTO_MS},
+ *        @kconfig{CONFIG_STUN_MAX_TRANSMITS} and @kconfig{CONFIG_STUN_FINAL_WAIT_RTO}.
+ *
+ * @retval 0 Success.
+ * @retval -EINVAL A member of @p params is out of its range.
  */
-void stun_txn_timer_start(struct stun_txn_timer *timer, uint32_t now_ms);
+int stun_txn_timer_start(struct stun_txn_timer *timer, uint32_t now_ms,
+			 const struct stun_txn_timer_params *params);
 
 /**
  * @brief Ask the retransmission timer what to do now

@@ -59,4 +59,13 @@ config TURN_MAX_PERMISSIONS
 	  turn_create_permission_start() fails for one more IP address while
 	  this many permissions of an allocation are in force.
 
+config TURN_MAX_CHANNELS
+	int "Peers an allocation holds channel bindings for"
+	default 4
+	range 1 64
+	help
+	  turn_channel_bind_start() fails for one more peer while this many
+	  entries of an allocation hold a peer. An entry holds its peer for
+	  900 seconds after the last ChannelBind transaction that succeeded.
+
 endif # TURN
