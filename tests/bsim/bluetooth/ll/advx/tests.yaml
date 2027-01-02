@@ -16,6 +16,7 @@ tests:
         - tests_scripts/basic_advx.sh
         - tests_scripts/adv_aux_time_con.sh
         - tests_scripts/scan_req_tgta.sh
+        - tests_scripts/scan_coded.sh
         - tests_scripts/anonymous.sh
         - tests_scripts/anonymous_other.sh
         - tests_scripts/connect_fal.sh

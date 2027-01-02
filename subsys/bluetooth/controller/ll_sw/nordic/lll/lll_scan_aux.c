@@ -242,9 +242,14 @@ uint8_t lll_scan_aux_setup(struct pdu_adv *pdu, uint8_t pdu_phy,
 	aa_us = radio_tmr_aa_get();
 	aa_delay_us = radio_rx_address_delay_get(pdu_phy, pdu_phy_flags_rx);
 	aa_delay_us += addr_us_get(pdu_phy);
-	LL_ASSERT_MSG(aa_us >= aa_delay_us, "aa_us %u < aa_delay_us %u", aa_us, aa_delay_us);
 
-	/* Store the lll context, aux_ptr and start of PDU in footer */
+	/* Store the lll context, aux_ptr and start of PDU in footer.
+	 *
+	 * The start of the PDU is negative, modulo 2^32, for a PDU that started before
+	 * the event timer did: the radio can synchronize to a PDU of which it received
+	 * only a part of the preamble. The aux offset is added to it before it is used as
+	 * a time.
+	 */
 	ftr = &(node_rx->rx_ftr);
 	ftr->param = param;
 	ftr->aux_ptr = aux_ptr;
@@ -1467,9 +1472,12 @@ static int isr_rx_pdu(struct lll_scan *lll, struct lll_scan_aux *lll_aux,
 		aa_us = radio_tmr_aa_get();
 		aa_delay_us = radio_rx_address_delay_get(phy_aux, phy_aux_flags_rx);
 		aa_delay_us += addr_us_get(phy_aux);
-		LL_ASSERT_MSG(aa_us >= aa_delay_us, "aa_us %u < aa_delay_us %u", aa_us,
-			      aa_delay_us);
 
+		/* Start of the PDU. It is negative, modulo 2^32, for a PDU that started
+		 * before the event timer did: the radio can synchronize to a PDU of which
+		 * it received only a part of the preamble. The aux offset or the offset
+		 * of the SyncInfo is added to it before it is used as a time.
+		 */
 		ftr->radio_end_us = aa_us - aa_delay_us;
 		ftr->phy_flags = phy_aux_flags_rx;
 		ftr->rssi = (rssi_ready) ? radio_rssi_get() :

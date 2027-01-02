@@ -1572,9 +1572,13 @@ static int isr_rx_scan_report(struct lll_scan *lll, uint8_t devmatch_ok,
 				aa_us = radio_tmr_aa_get();
 				aa_delay_us = radio_rx_address_delay_get(lll->phy, phy_flags_rx);
 				aa_delay_us += addr_us_get(lll->phy);
-				LL_ASSERT_MSG(aa_us >= aa_delay_us, "aa_us %u < aa_delay_us %u",
-					      aa_us, aa_delay_us);
 
+				/* Start of the PDU. It is negative, modulo 2^32, for a PDU
+				 * that started before the event timer did: the radio can
+				 * synchronize to a PDU of which it received only a part of
+				 * the preamble. The aux offset is added to it before it is
+				 * used as a time.
+				 */
 				ftr->radio_end_us = aa_us - aa_delay_us;
 				ftr->phy_flags = phy_flags_rx;
 				ftr->aux_lll_sched =
