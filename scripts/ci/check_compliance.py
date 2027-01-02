@@ -1747,21 +1747,23 @@ Found board defining a new Kconfig symbol in a Kconfig.defconfig file: CONFIG_{n
                     )
             elif sym.orig_type in (kconfiglib.BOOL, kconfiglib.TRISTATE):
                 valid = ('y', 'n', 'm') if sym.orig_type is kconfiglib.TRISTATE else ('y', 'n')
-                if rule['value'] not in valid:
-                    self.failure(
-                        f"CONFIG_{name} in {rule['source']} recommends value "
-                        f"'{rule['value']}', which is not valid for a "
-                        f"{kconfiglib.TYPE_TO_STR[sym.orig_type]} symbol. {hint}"
-                    )
+                for value in hardeninglib.allowed_values(rule):
+                    if value not in valid:
+                        self.failure(
+                            f"CONFIG_{name} in {rule['source']} recommends value "
+                            f"'{value}', which is not valid for a "
+                            f"{kconfiglib.TYPE_TO_STR[sym.orig_type]} symbol. {hint}"
+                        )
             elif is_numeric:
-                try:
-                    int(rule['value'], 0)
-                except ValueError:
-                    self.failure(
-                        f"CONFIG_{name} in {rule['source']} recommends "
-                        f"value '{rule['value']}', which is not valid "
-                        f"for an int/hex symbol. {hint}"
-                    )
+                for value in hardeninglib.allowed_values(rule):
+                    try:
+                        int(value, 0)
+                    except ValueError:
+                        self.failure(
+                            f"CONFIG_{name} in {rule['source']} recommends "
+                            f"value '{value}', which is not valid "
+                            f"for an int/hex symbol. {hint}"
+                        )
 
         # The redundancy analysis resolves profile inheritance, so it can
         # only run once the profiles themselves are known to be consistent.

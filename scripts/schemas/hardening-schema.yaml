@@ -87,6 +87,16 @@ properties:
               - type: string
               - type: integer
               - type: boolean
+              # Each value of the list passes, e.g. [y, n] accepts any value
+              # of a bool symbol (an accepted deviation of an extra source).
+              - type: array
+                minItems: 1
+                uniqueItems: true
+                items:
+                  oneOf:
+                    - type: string
+                    - type: integer
+                    - type: boolean
           min:
             type: integer
           max:

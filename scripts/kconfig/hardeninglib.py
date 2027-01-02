@@ -81,7 +81,8 @@ _TYPE_TO_BASE = {kconfiglib.INT: 10, kconfiglib.HEX: 16}
 class Rule(TypedDict):
     """A normalized hardening rule, as produced by load_database()."""
 
-    value: str | None
+    # A list allows each of its values
+    value: str | list[str] | None
     min: int | None
     max: int | None
     rationale: str
@@ -111,14 +112,17 @@ class HardeningDatabaseError(Exception):
     """Raised when the hardening database is malformed."""
 
 
-def _normalize_value(value: bool | int | str) -> str:
+def _normalize_value(value: bool | int | str | list) -> str | list[str]:
     """Normalize a rule 'value' to its .config string representation.
 
     YAML resolves 'true'/'false' (and 'yes'/'no', 'on'/'off') to booleans
     while 'y'/'n' stay strings, and integers may be written bare. Normalizing
     here makes all those spellings compare correctly against
-    kconfiglib's Symbol.str_value.
+    kconfiglib's Symbol.str_value. A list is normalized element by element,
+    without duplicates: [y, true] becomes ['y'].
     """
+    if isinstance(value, list):
+        return list(dict.fromkeys(_normalize_value(item) for item in value))
     if isinstance(value, bool):
         return 'y' if value else 'n'
     return str(value)
@@ -293,10 +297,20 @@ def check_profile_integrity(database: Database) -> list[str]:
     return errors
 
 
+def allowed_values(rule: Rule) -> list[str] | None:
+    """Values a rule allows: its 'value', or each value of a 'value' list.
+    None for a min/max rule."""
+    value = rule['value']
+    if value is None:
+        return None
+    return value if isinstance(value, list) else [value]
+
+
 def recommended_str(rule: Rule) -> str:
     """Human-readable recommendation for a rule."""
-    if rule['value'] is not None:
-        return rule['value']
+    values = allowed_values(rule)
+    if values is not None:
+        return ' or '.join(values)
     if rule['min'] is not None and rule['max'] is not None:
         return f">={rule['min']}, <={rule['max']}"
     if rule['min'] is not None:
@@ -336,10 +350,11 @@ def evaluate_rule(rule: Rule, symbol: _SymbolLike | None) -> str:
 
     current_int = _current_int(symbol)
 
-    if rule['value'] is not None:
+    values = allowed_values(rule)
+    if values is not None:
         if current_int is None:
-            return 'PASS' if symbol.str_value == rule['value'] else 'FAIL'
-        return 'PASS' if _recommended_int(rule['value']) == current_int else 'FAIL'
+            return 'PASS' if symbol.str_value in values else 'FAIL'
+        return 'PASS' if current_int in {_recommended_int(v) for v in values} else 'FAIL'
 
     if current_int is None:
         return 'FAIL'
