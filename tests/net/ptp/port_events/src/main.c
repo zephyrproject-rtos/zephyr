@@ -210,6 +210,11 @@ const struct ptp_parent_ds *ptp_clock_parent_ds(void)
 	return &fake_parent_ds;
 }
 
+void ptp_clock_parent_addr_update(const struct ptp_msg *msg)
+{
+	ARG_UNUSED(msg);
+}
+
 const struct ptp_current_ds *ptp_clock_current_ds(void)
 {
 	return &fake_current_ds;
