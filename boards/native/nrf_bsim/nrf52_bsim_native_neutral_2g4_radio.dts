@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include "nrf52_bsim.dts"
+
 /* The nRF RADIO and SWI4/SWI5 are unused with the BabbleSim LLL, so reuse
  * their interrupt lines. The counter takes line 41, which no nRF52833
  * peripheral has.

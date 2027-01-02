@@ -8,6 +8,7 @@ tests:
   bluetooth.controller.conn.split:
     platform_allow:
       - nrf52_bsim
+      - nrf52_bsim/native/neutral_2g4_radio
       - nrf54l15bsim/nrf54l15/cpuapp
     extra_args: CONF_FILE=prj_split.conf
     harness_config:
@@ -32,6 +33,7 @@ tests:
   bluetooth.controller.conn.split_1ms:
     platform_allow:
       - nrf52_bsim
+      - nrf52_bsim/native/neutral_2g4_radio
       - nrf5340bsim/nrf5340/cpunet
     extra_args: CONF_FILE=prj_split_1ms.conf
     harness_config:

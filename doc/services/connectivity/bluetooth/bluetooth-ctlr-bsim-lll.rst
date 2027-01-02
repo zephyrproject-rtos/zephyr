@@ -198,12 +198,12 @@ adding T_IFS to the end of a packet gives the start of its response.
 Selecting the LLL
 *****************
 
-The :ref:`bt-ll-bsim snippet <snippet-bt-ll-bsim>` adds the
-:dtcompatible:`zephyr,bsim-2g4-radio` node to the boards it supports, and enables this LLL:
+The ``neutral_2g4_radio`` variant of the :ref:`nrf52_bsim <nrf52_bsim>` board has the
+:dtcompatible:`zephyr,bsim-2g4-radio` node, and enables this LLL:
 
 .. code-block:: console
 
-   west build -b nrf52_bsim -S bt-ll-bsim samples/bluetooth/beacon
+   west build -b nrf52_bsim/native/neutral_2g4_radio samples/bluetooth/beacon
 
 Limitations
 ***********
@@ -211,4 +211,4 @@ Limitations
 * The radio model supports the LE 1M and LE 2M PHYs.
 * The interface of the radio model does not depend on a vendor, but its implementation uses the
   BabbleSim integration and the interrupt controller of the nRF hardware models. So it is limited
-  to only some bsim boards, which the :ref:`bt-ll-bsim snippet <snippet-bt-ll-bsim>` lists.
+  to the bsim boards with a ``neutral_2g4_radio`` variant.
