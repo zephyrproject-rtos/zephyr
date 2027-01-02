@@ -1044,7 +1044,7 @@ static void usbd_cdc_ncm_shutdown(struct usbd_class_data *const c_data)
 	struct usbd_cdc_ncm_desc *desc = data->desc;
 
 	desc->if0_ecm.iMACAddress = 0;
-	sys_dlist_remove(&data->mac_desc_data->node);
+	usbd_remove_descriptor(data->mac_desc_data);
 }
 
 static const void *usbd_cdc_ncm_get_desc(struct usbd_class_data *const c_data,
