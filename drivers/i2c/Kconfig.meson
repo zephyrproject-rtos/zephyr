@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+config I2C_MESON
+	bool "Amlogic Meson I2C driver"
+	default y
+	depends on DT_HAS_AMLOGIC_MESON_AXG_I2C_ENABLED
+	depends on CLOCK_CONTROL && MULTITHREADING && SYS_CLOCK_EXISTS
+	depends on ARCH_HAS_IRQ_PENDING_OPS
+	select I2C_TRANSFER_TIMEOUT_SUPPORTED
+	select PINCTRL
+	help
+	  Enable the I2C driver for Amlogic Meson AXG/G12A/G12B controllers.

@@ -89,6 +89,7 @@ config I2C_ALLOW_NO_STOP_TRANSACTIONS
 	depends on !I2C_STM32
 	depends on !I2C_GD32
 	depends on !I2C_ESP32
+	depends on !I2C_MESON
 	depends on (!I2C_DW || I2C_RTS5912)
 	select DEPRECATED
 	help
@@ -177,6 +178,7 @@ source "drivers/i2c/Kconfig.mchp"
 source "drivers/i2c/Kconfig.mchp_mss"
 source "drivers/i2c/Kconfig.mchp_xec"
 source "drivers/i2c/Kconfig.mcux"
+source "drivers/i2c/Kconfig.meson"
 source "drivers/i2c/Kconfig.mspm0"
 source "drivers/i2c/Kconfig.native_linux"
 source "drivers/i2c/Kconfig.npcx"
