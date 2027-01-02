@@ -27,7 +27,8 @@ LOG_MODULE_REGISTER(soc);
 const PowerCC26X2_Config PowerCC26X2_config = {
 #if defined(CONFIG_IEEE802154_CC13XX_CC26XX) \
 	|| defined(CONFIG_BLE_CC13XX_CC26XX) \
-	|| defined(CONFIG_IEEE802154_CC13XX_CC26XX_SUB_GHZ)
+	|| defined(CONFIG_IEEE802154_CC13XX_CC26XX_SUB_GHZ) \
+	|| defined(CONFIG_CC13X2_CC26X2_SCLK_LF_RCOSC_LF)
 	.policyInitFxn      = NULL,
 	.policyFxn          = NULL,
 	.calibrateFxn       = &PowerCC26XX_calibrate,

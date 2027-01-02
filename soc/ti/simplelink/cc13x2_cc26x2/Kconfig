@@ -61,6 +61,28 @@ config CC13X2_CC26X2_BOOTLOADER_BACKDOOR_LEVEL
 	help
 	  Set the active level of the pin selected for the bootloader backdoor.
 
+
+choice CC13X2_CC26X2_SCLK_LF_SOURCE
+	prompt "Low-frequency clock (SCLK_LF) source"
+	default CC13X2_CC26X2_SCLK_LF_XOSC_LF
+	help
+	  Select the low-frequency clock source configured in CCFG.
+
+config CC13X2_CC26X2_SCLK_LF_XOSC_LF
+	bool "External 32.768 kHz crystal (XOSC_LF)"
+
+config CC13X2_CC26X2_SCLK_LF_RCOSC_LF
+	bool "Internal 32 kHz RC oscillator (RCOSC_LF)"
+	help
+	  Select internal RCOSC_LF for boards without an external
+	  32.768 kHz crystal. Enables RCOSC calibration in the TI
+	  Power driver.
+
+config CC13X2_CC26X2_SCLK_LF_XOSC_HF_DERIVED
+	bool "HF clock derived LF clock"
+
+endchoice
+
 endmenu
 
 config CC13X2_CC26X2_BASIC_BT
