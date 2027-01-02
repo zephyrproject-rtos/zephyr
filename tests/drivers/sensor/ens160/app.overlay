@@ -1,0 +1,13 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+&i2c0 {
+	status = "okay";
+
+	ens160: ens160@52 {
+		compatible = "sciosense,ens160";
+		reg = <0x52>;
+	};
+};

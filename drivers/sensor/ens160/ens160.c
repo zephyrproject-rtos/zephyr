@@ -73,7 +73,7 @@ static int ens160_set_humidity(const struct device *dev, const struct sensor_val
 	return 0;
 }
 
-static bool ens160_new_data(const struct device *dev)
+static int ens160_new_data(const struct device *dev, bool *new_data)
 {
 	struct ens160_data *data = dev->data;
 	uint8_t status;
@@ -84,13 +84,16 @@ static bool ens160_new_data(const struct device *dev)
 		return ret;
 	}
 
-	return FIELD_GET(ENS160_STATUS_NEWDAT, status) != 0;
+	*new_data = FIELD_GET(ENS160_STATUS_NEWDAT, status) != 0;
+
+	return 0;
 }
 
 static int ens160_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
 	struct ens160_data *data = dev->data;
 	uint16_t le16_buffer;
+	bool new_data = false;
 	uint8_t buffer;
 	int ret;
 
@@ -99,7 +102,12 @@ static int ens160_sample_fetch(const struct device *dev, enum sensor_channel cha
 			chan == (enum sensor_channel)SENSOR_CHAN_ENS160_AQI);
 
 	if (!IS_ENABLED(CONFIG_ENS160_TRIGGER)) {
-		WAIT_FOR(ens160_new_data(dev), ENS160_TIMEOUT_US, k_msleep(10));
+		WAIT_FOR((ret = ens160_new_data(dev, &new_data)) < 0 || new_data, ENS160_TIMEOUT_US,
+			 k_msleep(10));
+		if (ret < 0) {
+			LOG_ERR("Failed to read device status");
+			return ret;
+		}
 	}
 
 	ret = data->tf->read_data(dev, ENS160_REG_DATA_ECO2, (uint8_t *)&le16_buffer,
