@@ -59,6 +59,7 @@ rsource "Kconfig.stm32"
 rsource "Kconfig.tle927x"
 rsource "Kconfig.wch"
 rsource "Kconfig.xmc4xxx"
+rsource "Kconfig.zynq7000"
 # zephyr-keep-sorted-stop
 
 endif
