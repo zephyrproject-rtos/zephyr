@@ -7,7 +7,8 @@ tests:
   sample.sensor.sht4x:
     build_only: true
     platform_allow:
-      - blackpill_f411ce
+      - myra_sip_baseboard
+    integration_platforms:
       - myra_sip_baseboard
     tags:
       - sensors

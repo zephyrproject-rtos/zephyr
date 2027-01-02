@@ -32,12 +32,11 @@ Building and Running
 
 This project outputs sensor data to the console. It requires an SHT4X
 sensor. It should work with any platform featuring an I2C peripheral
-interface. This example includes a device tree overlay
-for the :zephyr:board:`blackpill_f411ce` board.
+interface. The :zephyr:board:`myra_sip_baseboard` has one on board:
 
 .. zephyr-app-commands::
    :zephyr-app: samples/sensor/sht4x
-   :board: blackpill_f411ce
+   :board: myra_sip_baseboard
    :goals: build flash
 
 Sample Output
