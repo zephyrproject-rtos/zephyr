@@ -146,5 +146,6 @@
 };
 
 &pwm {
+	prescaler = <64>;
 	status = "okay";
 };

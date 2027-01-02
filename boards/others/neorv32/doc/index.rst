@@ -13,7 +13,7 @@ For more information about the NEORV32, see the following websites:
 - `The NEORV32 RISC-V Processor Datasheet`_
 - `The NEORV32 RISC-V Processor User Guide`_
 
-The currently supported version is NEORV32 v1.11.6.
+The currently supported version is NEORV32 v1.14.0.
 
 Supported Board Targets
 =======================
@@ -23,7 +23,7 @@ The following NEORV32 board targets are supported by Zephyr:
 - ``neorv32/neorv32/minimalboot``
 - ``neorv32/neorv32/up5kdemo``
 
-Each of these match one of the NEORV32 processor templates provided alongside the NEORV32 RTL.
+Each of these match one of the `NEORV32 processor templates`_ provided by the NEORV32 example setups.
 These board targets can be customized out-of-tree to match custom NEORV32 implementations using
 :ref:`board extensions <extend-board>` or :ref:`devicetree overlays <use-dt-overlays>`.
 
@@ -102,7 +102,8 @@ Pulse-Width Modulation
 
 The NEORV32 PWM controller is supported but disabled by default. For NEORV32 SoC implementations
 supporting PWM, support can be enabled by setting the ``status`` property of the ``pwm`` devicetree
-node to ``okay``.
+node to ``okay`` and selecting the desired PWM clock prescaler using the node's ``prescaler``
+property. The prescaler is shared between all PWM channels.
 
 True Random-Number Generator
 ============================
@@ -184,8 +185,8 @@ the next time the FPGA is configured.
 The steps to persist the application within the FPGA bitstream are covered by
 the NEORV32 user guide. If the :kconfig:option:`CONFIG_BUILD_OUTPUT_BIN` is enabled and
 the NEORV32 ``image_gen`` binary is available, the build system will
-automatically generate a :file:`zephyr.vhd` file suitable for initialising the
-internal instruction memory of the NEORV32.
+automatically generate a :file:`neorv32_imem_image.vhd` file suitable for
+initialising the internal instruction memory of the NEORV32.
 
 In order for the build system to automatically detect the ``image_gen`` binary
 it needs to be in the :envvar:`PATH` environment variable. If not, the path
@@ -204,6 +205,13 @@ If the :kconfig:option:`CONFIG_BUILD_OUTPUT_BIN` is enabled and the NEORV32
 ``image_gen`` binary is available, the build system will automatically generate
 a :file:`zephyr_exe.bin` file suitable for uploading to the NEORV32 via the
 built-in bootloader as described in the NEORV32 user guide.
+
+.. note::
+
+   The standard NEORV32 bootloader uses the first 256 bytes of the internal data
+   memory (DMEM). Applications running from DMEM (:kconfig:option:`CONFIG_XIP`
+   disabled) can only be uploaded if the ``zephyr,sram`` region starts after
+   these bytes.
 
 Debugging via JTAG
 ==================
@@ -231,3 +239,6 @@ similar to the following in the terminal:
 
 .. _The NEORV32 RISC-V Processor User Guide:
    https://stnolting.github.io/neorv32/ug/
+
+.. _NEORV32 processor templates:
+   https://github.com/stnolting/neorv32-setups/tree/main/osflow/processor_templates

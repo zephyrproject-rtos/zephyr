@@ -21,34 +21,46 @@ LOG_MODULE_REGISTER(uart_neorv32, CONFIG_UART_LOG_LEVEL);
 
 /* NEORV32 UART registers offsets */
 #define NEORV32_UART_CTRL 0x00
-#define NEORV32_UART_DATA 0x04
+#define NEORV32_UART_BAUD 0x04
+#define NEORV32_UART_DATA 0x08
 
 /* NEORV32 UART CTRL register bits */
-#define NEORV32_UART_CTRL_EN               BIT(0)
-#define NEORV32_UART_CTRL_SIM_MODE         BIT(1)
-#define NEORV32_UART_CTRL_HWFC_EN          BIT(2)
-#define NEORV32_UART_CTRL_PRSC             GENMASK(5, 3)
-#define NEORV32_UART_CTRL_BAUD             GENMASK(15, 6)
-#define NEORV32_UART_CTRL_RX_NEMPTY        BIT(16)
-#define NEORV32_UART_CTRL_RX_HALF          BIT(17)
-#define NEORV32_UART_CTRL_RX_FULL          BIT(18)
-#define NEORV32_UART_CTRL_TX_EMPTY         BIT(19)
-#define NEORV32_UART_CTRL_TX_NHALF         BIT(20)
-#define NEORV32_UART_CTRL_TX_FULL          BIT(21)
-#define NEORV32_UART_CTRL_IRQ_RX_NEMPTY    BIT(22)
-#define NEORV32_UART_CTRL_IRQ_RX_HALF      BIT(23)
-#define NEORV32_UART_CTRL_IRQ_RX_FULL      BIT(24)
-#define NEORV32_UART_CTRL_IRQ_TX_EMPTY     BIT(25)
-#define NEORV32_UART_CTRL_IRQ_TX_NHALF     BIT(26)
-#define NEORV32_UART_CTRL_UART_CTRL_RX_CLR BIT(28)
-#define NEORV32_UART_CTRL_UART_CTRL_TX_CLR BIT(29)
-#define NEORV32_UART_CTRL_RX_OVER          BIT(30)
-#define NEORV32_UART_CTRL_TX_BUSY          BIT(31)
+#define NEORV32_UART_CTRL_RX_EN        BIT(0)
+#define NEORV32_UART_CTRL_TX_EN        BIT(1)
+#define NEORV32_UART_CTRL_TX_SIM_EN    BIT(2)
+#define NEORV32_UART_CTRL_RTS_EN       BIT(3)
+#define NEORV32_UART_CTRL_CTS_EN       BIT(4)
+#define NEORV32_UART_CTRL_RX_EMPTY     BIT(8)
+#define NEORV32_UART_CTRL_RX_HALF      BIT(9)
+#define NEORV32_UART_CTRL_RX_FULL      BIT(10)
+#define NEORV32_UART_CTRL_RX_OVER      BIT(11)
+#define NEORV32_UART_CTRL_TX_EMPTY     BIT(12)
+#define NEORV32_UART_CTRL_TX_HALF      BIT(13)
+#define NEORV32_UART_CTRL_TX_FULL      BIT(14)
+#define NEORV32_UART_CTRL_TX_BUSY      BIT(15)
+#define NEORV32_UART_CTRL_RX_IRQ_SEL   GENMASK(17, 16)
+#define NEORV32_UART_CTRL_TX_IRQ_SEL   GENMASK(19, 18)
+#define NEORV32_UART_CTRL_RX_IRQ_PEND  BIT(20)
+#define NEORV32_UART_CTRL_TX_IRQ_PEND  BIT(21)
+#define NEORV32_UART_CTRL_RX_FIFO_SIZE GENMASK(27, 24)
+#define NEORV32_UART_CTRL_TX_FIFO_SIZE GENMASK(31, 28)
+
+/* NEORV32 UART CTRL register RX interrupt select values */
+#define NEORV32_UART_RX_IRQ_SEL_AVAIL 1U
+#define NEORV32_UART_RX_IRQ_SEL_HALF  2U
+#define NEORV32_UART_RX_IRQ_SEL_FULL  3U
+
+/* NEORV32 UART CTRL register TX interrupt select values */
+#define NEORV32_UART_TX_IRQ_SEL_IDLE  1U
+#define NEORV32_UART_TX_IRQ_SEL_NHALF 2U
+#define NEORV32_UART_TX_IRQ_SEL_NFULL 3U
+
+/* NEORV32 UART BAUD register bits */
+#define NEORV32_UART_BAUD_DIV  GENMASK(9, 0)
+#define NEORV32_UART_BAUD_PRSC GENMASK(18, 16)
 
 /* NEORV32 UART DATA register bits */
-#define NEORV32_UART_DATA_RTX          GENMASK(7, 0)
-#define NEORV32_UART_DATA_RX_FIFO_SIZE GENMASK(11, 8)
-#define NEORV32_UART_DATA_TX_FIFO_SIZE GENMASK(15, 12)
+#define NEORV32_UART_DATA_RTX GENMASK(7, 0)
 
 /* Longest wait for the transmitter to finish before suspending */
 #define NEORV32_UART_SUSPEND_TIMEOUT_US 100000U
@@ -86,6 +98,13 @@ static inline void neorv32_uart_write_ctrl(const struct device *dev, uint32_t ct
 	sys_write32(ctrl, config->base + NEORV32_UART_CTRL);
 }
 
+static inline void neorv32_uart_write_baud(const struct device *dev, uint32_t baud)
+{
+	const struct neorv32_uart_config *config = dev->config;
+
+	sys_write32(baud, config->base + NEORV32_UART_BAUD);
+}
+
 static inline uint32_t neorv32_uart_read_data(const struct device *dev)
 {
 	const struct neorv32_uart_config *config = dev->config;
@@ -105,7 +124,7 @@ static int neorv32_uart_poll_in(const struct device *dev, unsigned char *c)
 	uint32_t ctrl;
 
 	ctrl = neorv32_uart_read_ctrl(dev);
-	if ((ctrl & NEORV32_UART_CTRL_RX_NEMPTY) != 0U) {
+	if ((ctrl & NEORV32_UART_CTRL_RX_EMPTY) == 0U) {
 		*c = neorv32_uart_read_data(dev) & NEORV32_UART_DATA_RTX;
 		return 0;
 	}
@@ -126,13 +145,14 @@ static void neorv32_uart_poll_out(const struct device *dev, unsigned char c)
 
 static int neorv32_uart_configure(const struct device *dev, const struct uart_config *cfg)
 {
-	const uint16_t baudxx_max = FIELD_GET(NEORV32_UART_CTRL_BAUD, NEORV32_UART_CTRL_BAUD);
-	const uint8_t prscx_max = FIELD_GET(NEORV32_UART_CTRL_PRSC, NEORV32_UART_CTRL_PRSC);
+	const uint16_t baudxx_max = FIELD_GET(NEORV32_UART_BAUD_DIV, NEORV32_UART_BAUD_DIV);
+	const uint8_t prscx_max = FIELD_GET(NEORV32_UART_BAUD_PRSC, NEORV32_UART_BAUD_PRSC);
 	const struct neorv32_uart_config *config = dev->config;
 	struct neorv32_uart_data *data = dev->data;
 	k_spinlock_key_t key;
 	uint32_t baudxx = 0;
 	uint8_t prscx = 0;
+	uint32_t baud;
 	uint32_t ctrl;
 	bool hwfc_en;
 	uint32_t clk;
@@ -200,18 +220,18 @@ static int neorv32_uart_configure(const struct device *dev, const struct uart_co
 
 	key = k_spin_lock(&data->lock);
 
+	baud = FIELD_PREP(NEORV32_UART_BAUD_DIV, baudxx - 1U) |
+	       FIELD_PREP(NEORV32_UART_BAUD_PRSC, prscx);
+	neorv32_uart_write_baud(dev, baud);
+
 	ctrl = neorv32_uart_read_ctrl(dev);
-	ctrl |= NEORV32_UART_CTRL_EN;
+	ctrl |= NEORV32_UART_CTRL_RX_EN | NEORV32_UART_CTRL_TX_EN;
 
 	if (hwfc_en) {
-		ctrl |= NEORV32_UART_CTRL_HWFC_EN;
+		ctrl |= NEORV32_UART_CTRL_RTS_EN | NEORV32_UART_CTRL_CTS_EN;
 	} else {
-		ctrl &= ~NEORV32_UART_CTRL_HWFC_EN;
+		ctrl &= ~(NEORV32_UART_CTRL_RTS_EN | NEORV32_UART_CTRL_CTS_EN);
 	}
-
-	ctrl &= ~(NEORV32_UART_CTRL_BAUD | NEORV32_UART_CTRL_PRSC);
-	ctrl |= FIELD_PREP(NEORV32_UART_CTRL_BAUD, baudxx - 1U) |
-		FIELD_PREP(NEORV32_UART_CTRL_PRSC, prscx);
 
 	neorv32_uart_write_ctrl(dev, ctrl);
 	data->uart_cfg = *cfg;
@@ -262,7 +282,7 @@ static int neorv32_uart_fifo_read(const struct device *dev, uint8_t *rx_data, co
 
 	__ASSERT_NO_MSG(rx_data != NULL);
 
-	while (count < size && (neorv32_uart_read_ctrl(dev) & NEORV32_UART_CTRL_RX_NEMPTY) != 0U) {
+	while (count < size && (neorv32_uart_read_ctrl(dev) & NEORV32_UART_CTRL_RX_EMPTY) == 0U) {
 		rx_data[count++] = neorv32_uart_read_data(dev) & NEORV32_UART_DATA_RTX;
 	}
 
@@ -278,7 +298,8 @@ static void neorv32_uart_irq_tx_enable(const struct device *dev)
 	key = k_spin_lock(&data->lock);
 
 	ctrl = neorv32_uart_read_ctrl(dev);
-	ctrl |= NEORV32_UART_CTRL_IRQ_TX_EMPTY;
+	ctrl &= ~NEORV32_UART_CTRL_TX_IRQ_SEL;
+	ctrl |= FIELD_PREP(NEORV32_UART_CTRL_TX_IRQ_SEL, NEORV32_UART_TX_IRQ_SEL_NHALF);
 	neorv32_uart_write_ctrl(dev, ctrl);
 
 	k_spin_unlock(&data->lock, key);
@@ -293,7 +314,7 @@ static void neorv32_uart_irq_tx_disable(const struct device *dev)
 	key = k_spin_lock(&data->lock);
 
 	ctrl = neorv32_uart_read_ctrl(dev);
-	ctrl &= ~NEORV32_UART_CTRL_IRQ_TX_EMPTY;
+	ctrl &= ~NEORV32_UART_CTRL_TX_IRQ_SEL;
 	neorv32_uart_write_ctrl(dev, ctrl);
 
 	k_spin_unlock(&data->lock, key);
@@ -303,7 +324,7 @@ static int neorv32_uart_irq_tx_ready(const struct device *dev)
 {
 	struct neorv32_uart_data *data = dev->data;
 
-	if ((data->last_ctrl & NEORV32_UART_CTRL_IRQ_TX_EMPTY) == 0U) {
+	if ((data->last_ctrl & NEORV32_UART_CTRL_TX_IRQ_SEL) == 0U) {
 		return 0;
 	}
 
@@ -319,7 +340,8 @@ static void neorv32_uart_irq_rx_enable(const struct device *dev)
 	key = k_spin_lock(&data->lock);
 
 	ctrl = neorv32_uart_read_ctrl(dev);
-	ctrl |= NEORV32_UART_CTRL_IRQ_RX_NEMPTY;
+	ctrl &= ~NEORV32_UART_CTRL_RX_IRQ_SEL;
+	ctrl |= FIELD_PREP(NEORV32_UART_CTRL_RX_IRQ_SEL, NEORV32_UART_RX_IRQ_SEL_AVAIL);
 	neorv32_uart_write_ctrl(dev, ctrl);
 
 	k_spin_unlock(&data->lock, key);
@@ -334,7 +356,7 @@ static void neorv32_uart_irq_rx_disable(const struct device *dev)
 	key = k_spin_lock(&data->lock);
 
 	ctrl = neorv32_uart_read_ctrl(dev);
-	ctrl &= ~NEORV32_UART_CTRL_IRQ_RX_NEMPTY;
+	ctrl &= ~NEORV32_UART_CTRL_RX_IRQ_SEL;
 	neorv32_uart_write_ctrl(dev, ctrl);
 
 	k_spin_unlock(&data->lock, key);
@@ -351,11 +373,11 @@ static int neorv32_uart_irq_rx_ready(const struct device *dev)
 {
 	struct neorv32_uart_data *data = dev->data;
 
-	if ((data->last_ctrl & NEORV32_UART_CTRL_IRQ_RX_NEMPTY) == 0U) {
+	if ((data->last_ctrl & NEORV32_UART_CTRL_RX_IRQ_SEL) == 0U) {
 		return 0;
 	}
 
-	return (data->last_ctrl & NEORV32_UART_CTRL_RX_NEMPTY) != 0U;
+	return (data->last_ctrl & NEORV32_UART_CTRL_RX_EMPTY) == 0U;
 }
 
 static int neorv32_uart_irq_is_pending(const struct device *dev)
@@ -452,10 +474,10 @@ static int neorv32_uart_pm_action(const struct device *dev,
 			break;
 		}
 
-		ctrl &= ~(NEORV32_UART_CTRL_EN);
+		ctrl &= ~(NEORV32_UART_CTRL_RX_EN | NEORV32_UART_CTRL_TX_EN);
 		break;
 	case PM_DEVICE_ACTION_RESUME:
-		ctrl |= NEORV32_UART_CTRL_EN;
+		ctrl |= NEORV32_UART_CTRL_RX_EN | NEORV32_UART_CTRL_TX_EN;
 		break;
 	default:
 		rv = -ENOTSUP;
@@ -497,17 +519,11 @@ static DEVICE_API(uart, neorv32_uart_driver_api) = {
 #define NEORV32_UART_CONFIG_FUNC(node_id, n)	\
 	static void neorv32_uart_config_func_##n(const struct device *dev) \
 	{								\
-		IRQ_CONNECT(DT_IRQ_BY_NAME(node_id, tx, irq),		\
-			    DT_IRQ_BY_NAME(node_id, tx, priority),	\
+		IRQ_CONNECT(DT_IRQN(node_id),				\
+			    DT_IRQ(node_id, priority),			\
 			    neorv32_uart_isr,				\
 			    DEVICE_DT_GET(node_id), 0);			\
-		irq_enable(DT_IRQ_BY_NAME(node_id, tx, irq));		\
-									\
-		IRQ_CONNECT(DT_IRQ_BY_NAME(node_id, rx, irq),		\
-			    DT_IRQ_BY_NAME(node_id, rx, priority),	\
-			    neorv32_uart_isr,				\
-			    DEVICE_DT_GET(node_id), 0);			\
-		irq_enable(DT_IRQ_BY_NAME(node_id, rx, irq));		\
+		irq_enable(DT_IRQN(node_id));				\
 	}
 #define NEORV32_UART_CONFIG_INIT(node_id, n)				\
 	.irq_config_func = neorv32_uart_config_func_##n,

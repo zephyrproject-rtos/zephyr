@@ -113,8 +113,7 @@
 		uart0: serial@fff50000 {
 			compatible = "neorv32,uart";
 			reg = <0xfff50000 0x10000>;
-			interrupts = <2>, <3>;
-			interrupt-names = "RX", "TX";
+			interrupts = <2>;
 			syscon = <&sysinfo>;
 			status = "disabled";
 		};
@@ -122,8 +121,7 @@
 		uart1: serial@fff60000 {
 			compatible = "neorv32,uart";
 			reg = <0xfff60000 0x10000>;
-			interrupts = <4>, <5>;
-			interrupt-names = "RX", "TX";
+			interrupts = <3>;
 			syscon = <&sysinfo>;
 			status = "disabled";
 		};

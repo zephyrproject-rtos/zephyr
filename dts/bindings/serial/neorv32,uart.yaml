@@ -11,9 +11,6 @@ properties:
   interrupts:
     required: true
 
-  interrupt-names:
-    required: true
-
   current-speed:
     required: true
 

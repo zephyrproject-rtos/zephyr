@@ -17,15 +17,20 @@
 
 LOG_MODULE_REGISTER(neorv32_gptmr, CONFIG_COUNTER_LOG_LEVEL);
 
-/* Registers */
-#define NEORV32_GPTMR_CTRL         0x00
-#define NEORV32_GPTMR_CTRL_EN      BIT(0)
-#define NEORV32_GPTMR_CTRL_PRSC    GENMASK(3, 1)
-#define NEORV32_GPTMR_CTRL_IRQ_CLR BIT(30)
-#define NEORV32_GPTMR_CTRL_IRQ_PND BIT(31)
+/* The driver uses the first timer slice only */
+#define NEORV32_GPTMR_SLICE 0U
 
-#define NEORV32_GPTMR_THRES 0x04
-#define NEORV32_GPTMR_COUNT 0x08
+/* Registers */
+#define NEORV32_GPTMR_CSR0      0x00
+#define NEORV32_GPTMR_CSR0_EN   BIT(NEORV32_GPTMR_SLICE)
+#define NEORV32_GPTMR_CSR0_MODE BIT(16U + NEORV32_GPTMR_SLICE)
+
+#define NEORV32_GPTMR_CSR1      0x04
+#define NEORV32_GPTMR_CSR1_IRQ  BIT(NEORV32_GPTMR_SLICE)
+#define NEORV32_GPTMR_CSR1_PRSC GENMASK(18, 16)
+
+#define NEORV32_GPTMR_CNT (0x80 + 8U * NEORV32_GPTMR_SLICE)
+#define NEORV32_GPTMR_THR (0x84 + 8U * NEORV32_GPTMR_SLICE)
 
 struct neorv32_gptmr_config {
 	struct counter_config_info info;
@@ -59,13 +64,13 @@ static int neorv32_gptmr_start(const struct device *dev)
 {
 	struct neorv32_gptmr_data *data = dev->data;
 	k_spinlock_key_t key;
-	uint32_t ctrl;
+	uint32_t csr0;
 
 	key = k_spin_lock(&data->lock);
 
-	ctrl = neorv32_gptmr_read(dev, NEORV32_GPTMR_CTRL);
-	ctrl |= NEORV32_GPTMR_CTRL_EN;
-	neorv32_gptmr_write(dev, NEORV32_GPTMR_CTRL, ctrl);
+	csr0 = neorv32_gptmr_read(dev, NEORV32_GPTMR_CSR0);
+	csr0 |= NEORV32_GPTMR_CSR0_EN;
+	neorv32_gptmr_write(dev, NEORV32_GPTMR_CSR0, csr0);
 
 	k_spin_unlock(&data->lock, key);
 
@@ -76,13 +81,15 @@ static int neorv32_gptmr_stop(const struct device *dev)
 {
 	struct neorv32_gptmr_data *data = dev->data;
 	k_spinlock_key_t key;
-	uint32_t ctrl;
+	uint32_t csr0;
 
 	key = k_spin_lock(&data->lock);
 
-	ctrl = neorv32_gptmr_read(dev, NEORV32_GPTMR_CTRL);
-	ctrl &= ~NEORV32_GPTMR_CTRL_EN;
-	neorv32_gptmr_write(dev, NEORV32_GPTMR_CTRL, ctrl);
+	/* Disabling the slice clears its pending interrupt, but not its count */
+	csr0 = neorv32_gptmr_read(dev, NEORV32_GPTMR_CSR0);
+	csr0 &= ~NEORV32_GPTMR_CSR0_EN;
+	neorv32_gptmr_write(dev, NEORV32_GPTMR_CSR0, csr0);
+	neorv32_gptmr_write(dev, NEORV32_GPTMR_CNT, 0U);
 
 	k_spin_unlock(&data->lock, key);
 
@@ -91,7 +98,7 @@ static int neorv32_gptmr_stop(const struct device *dev)
 
 static int neorv32_gptmr_get_value(const struct device *dev, uint32_t *ticks)
 {
-	*ticks = neorv32_gptmr_read(dev, NEORV32_GPTMR_COUNT);
+	*ticks = neorv32_gptmr_read(dev, NEORV32_GPTMR_CNT);
 
 	return 0;
 }
@@ -102,7 +109,7 @@ static int neorv32_gptmr_set_top_value(const struct device *dev, const struct co
 	k_spinlock_key_t key;
 	bool restart = false;
 	uint32_t count;
-	uint32_t ctrl;
+	uint32_t csr0;
 	int err = 0;
 
 	__ASSERT_NO_MSG(cfg != NULL);
@@ -121,17 +128,17 @@ static int neorv32_gptmr_set_top_value(const struct device *dev, const struct co
 	data->top_callback = cfg->callback;
 	data->top_user_data = cfg->user_data;
 
-	ctrl = neorv32_gptmr_read(dev, NEORV32_GPTMR_CTRL);
-	count = neorv32_gptmr_read(dev, NEORV32_GPTMR_COUNT);
+	csr0 = neorv32_gptmr_read(dev, NEORV32_GPTMR_CSR0);
+	count = neorv32_gptmr_read(dev, NEORV32_GPTMR_CNT);
 
-	if ((ctrl & NEORV32_GPTMR_CTRL_EN) != 0U) {
+	if ((csr0 & NEORV32_GPTMR_CSR0_EN) != 0U) {
 		if ((cfg->flags & COUNTER_TOP_CFG_DONT_RESET) == 0U) {
-			neorv32_gptmr_write(dev, NEORV32_GPTMR_CTRL, ctrl & ~NEORV32_GPTMR_CTRL_EN);
+			neorv32_gptmr_write(dev, NEORV32_GPTMR_CSR0, csr0 & ~NEORV32_GPTMR_CSR0_EN);
 			restart = true;
 		} else if (count >= cfg->ticks) {
 			if ((cfg->flags & COUNTER_TOP_CFG_RESET_WHEN_LATE) != 0U) {
-				neorv32_gptmr_write(dev, NEORV32_GPTMR_CTRL,
-						    ctrl & ~NEORV32_GPTMR_CTRL_EN);
+				neorv32_gptmr_write(dev, NEORV32_GPTMR_CSR0,
+						    csr0 & ~NEORV32_GPTMR_CSR0_EN);
 				restart = true;
 			}
 
@@ -139,10 +146,11 @@ static int neorv32_gptmr_set_top_value(const struct device *dev, const struct co
 		}
 	}
 
-	neorv32_gptmr_write(dev, NEORV32_GPTMR_THRES, cfg->ticks);
+	neorv32_gptmr_write(dev, NEORV32_GPTMR_THR, cfg->ticks);
 
 	if (restart) {
-		neorv32_gptmr_write(dev, NEORV32_GPTMR_CTRL, ctrl);
+		neorv32_gptmr_write(dev, NEORV32_GPTMR_CNT, 0U);
+		neorv32_gptmr_write(dev, NEORV32_GPTMR_CSR0, csr0);
 	}
 
 	k_spin_unlock(&data->lock, key);
@@ -152,16 +160,16 @@ static int neorv32_gptmr_set_top_value(const struct device *dev, const struct co
 
 static uint32_t neorv32_gptmr_get_pending_int(const struct device *dev)
 {
-	uint32_t ctrl;
+	uint32_t csr1;
 
-	ctrl = neorv32_gptmr_read(dev, NEORV32_GPTMR_CTRL);
+	csr1 = neorv32_gptmr_read(dev, NEORV32_GPTMR_CSR1);
 
-	return (ctrl & NEORV32_GPTMR_CTRL_IRQ_PND) != 0 ? 1 : 0;
+	return (csr1 & NEORV32_GPTMR_CSR1_IRQ) != 0 ? 1 : 0;
 }
 
 static uint32_t neorv32_gptmr_get_top_value(const struct device *dev)
 {
-	return neorv32_gptmr_read(dev, NEORV32_GPTMR_THRES);
+	return neorv32_gptmr_read(dev, NEORV32_GPTMR_THR);
 }
 
 static uint32_t neorv32_gptmr_get_freq(const struct device *dev)
@@ -186,13 +194,14 @@ static void neorv32_gptmr_isr(const struct device *dev)
 	counter_top_callback_t top_callback;
 	void *top_user_data;
 	k_spinlock_key_t key;
-	uint32_t ctrl;
+	uint32_t csr1;
 
 	key = k_spin_lock(&data->lock);
 
-	ctrl = neorv32_gptmr_read(dev, NEORV32_GPTMR_CTRL);
-	ctrl |= NEORV32_GPTMR_CTRL_IRQ_CLR;
-	neorv32_gptmr_write(dev, NEORV32_GPTMR_CTRL, ctrl);
+	/* Write zero to clear the pending interrupt, keep the prescaler */
+	csr1 = neorv32_gptmr_read(dev, NEORV32_GPTMR_CSR1);
+	csr1 &= ~NEORV32_GPTMR_CSR1_IRQ;
+	neorv32_gptmr_write(dev, NEORV32_GPTMR_CSR1, csr1);
 
 	top_callback = data->top_callback;
 	top_user_data = data->top_user_data;
@@ -208,7 +217,6 @@ static int neorv32_gptmr_init(const struct device *dev)
 {
 	const struct neorv32_gptmr_config *config = dev->config;
 	uint32_t features;
-	uint32_t ctrl;
 	int err;
 
 	if (!device_is_ready(config->syscon)) {
@@ -227,10 +235,12 @@ static int neorv32_gptmr_init(const struct device *dev)
 		return -ENODEV;
 	}
 
-	/* Stop timer, set prescaler, clear any pending interrupt */
-	ctrl = FIELD_PREP(NEORV32_GPTMR_CTRL_PRSC, config->prescaler) | NEORV32_GPTMR_CTRL_IRQ_CLR;
-	neorv32_gptmr_write(dev, NEORV32_GPTMR_CTRL, ctrl);
-	neorv32_gptmr_write(dev, NEORV32_GPTMR_THRES, config->info.max_top_value);
+	/* Stop timer, select continuous mode, set prescaler, clear any pending interrupt */
+	neorv32_gptmr_write(dev, NEORV32_GPTMR_CSR0, NEORV32_GPTMR_CSR0_MODE);
+	neorv32_gptmr_write(dev, NEORV32_GPTMR_CSR1,
+			    FIELD_PREP(NEORV32_GPTMR_CSR1_PRSC, config->prescaler));
+	neorv32_gptmr_write(dev, NEORV32_GPTMR_CNT, 0U);
+	neorv32_gptmr_write(dev, NEORV32_GPTMR_THR, config->info.max_top_value);
 
 	config->irq_config_func();
 
