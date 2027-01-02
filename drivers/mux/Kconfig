@@ -41,6 +41,7 @@ rsource "Kconfig.adi_adgm3121"
 rsource "Kconfig.gpio"
 rsource "Kconfig.nxp_inputmux"
 rsource "Kconfig.nxp_trgmux"
+rsource "Kconfig.nxp_trgsync"
 rsource "Kconfig.nxp_xbar"
 rsource "Kconfig.wch_ch446q"
 # zephyr-keep-sorted-stop
