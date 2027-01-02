@@ -1,0 +1,28 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Clock provider for the TLV320AIC3104 tests. It records the clock control
+  calls. Like a clock controller of an SoC, it has a clock-frequency that is
+  not the rate of the output the codec uses.
+
+compatible: "vnd,aic3104-test-clock"
+
+include: [clock-controller.yaml, base.yaml]
+
+properties:
+  clock-frequency:
+    type: int
+    required: true
+    description: Input frequency in Hz. The codec driver must not use it.
+
+  output-rate:
+    type: int
+    required: true
+    description: Rate in Hz that clock_control_get_rate() reports.
+
+  "#clock-cells":
+    const: 1
+
+clock-cells:
+  - name

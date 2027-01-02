@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+title: Texas Instruments TLV320AIC3104 stereo audio codec
+
+description: |
+  Texas Instruments TLV320AIC3104 low-power stereo audio codec.
+  I2C control interface with page-based register access (pages 0 and 1).
+  Datasheet: https://www.ti.com/product/TLV320AIC3104
+
+  The 32-pin RHB package has no interrupt output pin, so a headphone
+  short-circuit is seen only when software reads the codec's sticky
+  flags.
+
+  When the codec drives the bit clock, 20 and 24 bit words give bit
+  clock periods of unequal length (SLAS510G 10.3.2). Use 16 or 32 bit
+  words on a board where the bit clock feeds a PLL.
+
+compatible: "ti,tlv320aic3104"
+
+include: ti,tlv320aic310x-common.yaml

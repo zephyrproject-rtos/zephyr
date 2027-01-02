@@ -1,0 +1,105 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config AUDIO_TLV320AIC3104
+	bool "TLV320AIC3104 and TLV320AIC3106 audio codecs"
+	default y
+	depends on DT_HAS_TI_TLV320AIC3104_ENABLED || DT_HAS_TI_TLV320AIC3106_ENABLED
+	depends on MULTITHREADING
+	select I2C
+	select GPIO
+	select CLOCK_CONTROL if $(dt_compat_any_has_prop,$(DT_COMPAT_TI_TLV320AIC3104),clocks) || \
+		$(dt_compat_any_has_prop,$(DT_COMPAT_TI_TLV320AIC3106),clocks)
+	help
+	  Texas Instruments TLV320AIC3104 and TLV320AIC3106 low-power stereo
+	  audio codecs. I2C control, supports volume and mute via the
+	  audio_codec API.
+
+	  audio_codec_cfg.dai_route selects the powered paths: playback and
+	  playback-capture power the DACs and output drivers, capture leaves
+	  them off, and bypass returns -ENOTSUP. Starting playback or capture
+	  returns -ENOTSUP when that path is not configured.
+
+	  The I2S configuration must use the data format of the DAI type, MSB
+	  first and no inverted clock, and two channels with a justified
+	  format; anything else returns -ENOTSUP. When the codec drives the
+	  bit clock, 20 and 24 bit words give bit clock periods of unequal
+	  length and more jitter than 16 or 32 bit words.
+
+	  The MCLK rate comes from the devicetree "mclk" clock, or without one
+	  from audio_codec_cfg.mclk_freq. It may be 512 kHz to 50 MHz and the
+	  sample rate 8 to 53 kHz; the 88.2 and 96 kHz modes of the part are
+	  not supported. The clock setup takes, in order: an integer divider Q
+	  of 2 to 17 reaching an fS(ref) of 39 kHz or more, an exact PLL J.D
+	  setting, then an integer divider at a lower fS(ref). An MCLK that
+	  fits none returns -ENOTSUP; so do 13 MHz and 19.68 MHz at 44.1 and
+	  48 kHz, which need an inexact PLL setting.
+
+	  Output volume takes 9 to -117; values outside the range return
+	  -EINVAL. Above 0 each step is 1 dB of gain in the headphone and line
+	  output stages. Below 0 each step lowers the DAC by 0.5 dB and the
+	  output stage by one step of its own scale, about 1 dB in total near
+	  full scale.
+
+	  Input volume takes 0.1 dB units, rounded down to 0.5 dB steps and
+	  clamped to -12 to 59.5 dB. Below 0 dB the level control of the
+	  selected input attenuates. The mono mix of two pins already uses 6 dB
+	  of it, so there the attenuation ends between -5 and -6 dB.
+
+	  The devicetree property adc-pga-gain sets the input volume after
+	  boot. A reconfigure keeps the output volume and mute, the input
+	  volume and the selected terminals.
+
+	  The agc- devicetree properties and tlv320aic3104_agc_set() run the
+	  automatic gain control of each ADC. While it runs, it owns the PGA
+	  gain: a new input volume attenuates at once, and its gain applies
+	  when the AGC is switched off.
+
+	  Mono output (AUDIO_CHANNEL_FRONT_CENTER) mixes LINE2 left and right
+	  into each ADC routed to LINE2, on the TLV320AIC3106 MIC3 left and
+	  right into each ADC routed to MIC3. An ADC routed to any other input
+	  has one pin and no mix.
+
+	  A codec that drives the bit or word clock keeps it running after
+	  audio_codec_stop() and until the next configure.
+
+	  The TLV320AIC3104 has no interrupt pin, and the driver does not use
+	  the GPIO interrupts of the TLV320AIC3106. A headphone short latches
+	  in the codec and reaches the error callback at the end of the next
+	  playback start, volume or mute call, after the driver lock is
+	  released. A callback that sets the volume or mute is not called again
+	  from within that call. The headphone drivers limit the current while
+	  the short lasts, and playback resumes by itself when it is gone.
+	  audio_codec_clear_errors() only forgets the error.
+
+	  With supply properties in devicetree, the driver switches the codec
+	  supplies on at boot. With PM_DEVICE a suspend switches them off; it
+	  returns -EBUSY while a stream runs. After boot and after a resume
+	  calls that need the codec return -ENODEV and change nothing until
+	  audio_codec_configure(). With reset-gpios the codec stays in reset
+	  until then. The volumes, terminals and AGC set before a suspend come
+	  back with that configure.
+
+if AUDIO_TLV320AIC3104
+
+config AUDIO_TLV320AIC3104_REGULATOR
+	def_bool $(dt_compat_any_has_prop,$(DT_COMPAT_TI_TLV320AIC3104),iovdd-supply) || \
+		$(dt_compat_any_has_prop,$(DT_COMPAT_TI_TLV320AIC3106),iovdd-supply) || \
+		$(dt_compat_any_has_prop,$(DT_COMPAT_TI_TLV320AIC3104),avdd-supply) || \
+		$(dt_compat_any_has_prop,$(DT_COMPAT_TI_TLV320AIC3106),avdd-supply) || \
+		$(dt_compat_any_has_prop,$(DT_COMPAT_TI_TLV320AIC3104),drvdd-supply) || \
+		$(dt_compat_any_has_prop,$(DT_COMPAT_TI_TLV320AIC3106),drvdd-supply) || \
+		$(dt_compat_any_has_prop,$(DT_COMPAT_TI_TLV320AIC3104),dvdd-supply) || \
+		$(dt_compat_any_has_prop,$(DT_COMPAT_TI_TLV320AIC3106),dvdd-supply)
+	select REGULATOR
+
+config AUDIO_TLV320AIC3104_INIT_PRIORITY
+	int "TLV320AIC3104 and TLV320AIC3106 init priority"
+	default 89 if AUDIO_TLV320AIC3104_REGULATOR
+	default AUDIO_CODEC_INIT_PRIORITY
+	help
+	  Init priority of the driver. It must be greater than the init
+	  priorities of the I2C bus, of the reset GPIO and of the regulators
+	  that supply the codec.
+
+endif # AUDIO_TLV320AIC3104
