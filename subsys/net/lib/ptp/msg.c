@@ -549,6 +549,7 @@ struct ptp_tlv *ptp_msg_add_tlv(struct ptp_msg *msg, int length)
 {
 	struct ptp_tlv_container *tlv_container;
 	uint8_t *suffix = msg_suffix(msg);
+	size_t used;
 
 	if (!suffix) {
 		return NULL;
@@ -561,7 +562,9 @@ struct ptp_tlv *ptp_msg_add_tlv(struct ptp_msg *msg, int length)
 		suffix += tlv_container->tlv->length;
 	}
 
-	if ((intptr_t)(suffix + length) >= (intptr_t)&msg->ref) {
+	/* The TLV has to end within the buffer of the message. */
+	used = suffix - msg->mtu;
+	if (length < 0 || used > sizeof(msg->mtu) || (size_t)length > sizeof(msg->mtu) - used) {
 		LOG_ERR("Not enough space for TLV of %d length", length);
 		return NULL;
 	}
