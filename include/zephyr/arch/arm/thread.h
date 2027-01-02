@@ -89,11 +89,6 @@ struct _thread_arch {
 	uint32_t swap_return_value;
 #endif
 
-#ifdef _ARM_M_SWITCH
-	uint32_t iciit_pc;
-	uint32_t iciit_apsr;
-#endif
-
 #if defined(CONFIG_FPU) && defined(CONFIG_FPU_SHARING)
 	/*
 	 * No cooperative floating point register set structure exists for

@@ -63,6 +63,8 @@
 #if defined(CONFIG_THREAD_STACK_INFO)
 #define _thread_offset_to_stack_info_start \
 	(___thread_stack_info_t_start_OFFSET + ___thread_t_stack_info_OFFSET)
+#define _thread_offset_to_stack_info_size \
+	(___thread_stack_info_t_size_OFFSET + ___thread_t_stack_info_OFFSET)
 #endif
 
 #if defined(CONFIG_ARM_PAC_PER_THREAD)

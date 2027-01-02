@@ -27,6 +27,7 @@ enum {
 	THREAD_INFO_OFFSET_T_ARC_RELINQUISH_CAUSE,
 	THREAD_INFO_OFFSET_CPU_STRIDE,
 	THREAD_INFO_OFFSET_NUM_CPUS,
+	THREAD_INFO_OFFSET_T_ARM_M_SWITCH_FRAME,
 };
 
 /* Forward-compatibility notes: 1) Only append items to this table; otherwise
@@ -172,6 +173,19 @@ const size_t _kernel_thread_info_offsets[] = {
 	 */
 	[THREAD_INFO_OFFSET_CPU_STRIDE] = sizeof(struct _cpu),
 	[THREAD_INFO_OFFSET_NUM_CPUS] = CONFIG_MP_MAX_NUM_CPUS,
+#if defined(CONFIG_CPU_CORTEX_M) && defined(CONFIG_USE_SWITCH)
+	/*
+	 * Not an offset: 1 tells that T_STACK_PTR holds a switch handle.
+	 * With bit 0 cleared, the handle points to the suspended thread's
+	 * s16-s31, then r4-r11, then the exception frame. s16-s31 are
+	 * present, and the exception frame is the extended one, only if
+	 * T_ARM_EXC_RETURN is implemented and the EXC_RETURN byte it
+	 * locates has FType (bit 4) clear.
+	 */
+	[THREAD_INFO_OFFSET_T_ARM_M_SWITCH_FRAME] = 1,
+#else
+	[THREAD_INFO_OFFSET_T_ARM_M_SWITCH_FRAME] = THREAD_INFO_UNIMPLEMENTED,
+#endif
 };
 
 extern const size_t __attribute__((alias("_kernel_thread_info_offsets")))

@@ -19,6 +19,9 @@
 #include <zephyr/arch/cpu.h>
 #include <zephyr/syscall.h>
 #include <zephyr/linker/sections.h>
+#if defined(CONFIG_USE_SWITCH)
+#include "arm-m-switch.inc"
+#endif
 
 _ASM_FILE_PROLOGUE
 
@@ -41,6 +44,89 @@ GDATA(_kernel)
  *
  */
 SECTION_FUNC(TEXT, z_arm_svc)
+#if defined(CONFIG_USE_SWITCH) && defined(CONFIG_ARMV6_M_ARMV8_M_BASELINE)
+    /* arch_switch() resuming a frame saved by PendSV, or a new thread:
+     * SVC _SVC_CALL_CONTEXT_SWITCH from thread mode, with the stacked r0
+     * holding the switch handle, bit 0 cleared.  The frame of this SVC
+     * is dropped.
+     */
+    movs r3, #_EXC_RETURN_SPSEL_Msk
+    mov r2, lr
+    tst r2, r3
+    beq .L_not_switch
+    mrs r1, PSP
+    ldr r3, [r1, #24]
+    subs r3, #2
+    ldrb r3, [r3]
+    cmp r3, #_SVC_CALL_CONTEXT_SWITCH
+    bne .L_not_switch
+#if defined(CONFIG_USERSPACE)
+    /* Only kernel code may switch: user mode gets the oops below */
+    mrs r3, CONTROL
+    movs r2, #1
+    tst r3, r2
+    bne .L_not_switch
+#endif
+    ldr r0, [r1]
+    adds r0, #16
+    ldmia r0!, {r4-r7}
+    mov r8, r4
+    mov r9, r5
+    mov r10, r6
+    mov r11, r7
+    subs r0, #32
+    ldmia r0!, {r4-r7}
+    adds r0, #16
+#if defined(CONFIG_BUILTIN_STACK_GUARD)
+    movs r1, #0
+    msr PSPLIM, r1
+#endif
+    msr PSP, r0
+#if defined(ARM_M_SWITCH_HOOK)
+    push {r0, lr}
+    bl arm_m_switch_hook
+    pop {r0, r1}
+    mov lr, r1
+#endif
+#if defined(CONFIG_ARM_STORE_EXC_RETURN)
+    ldr r0, =_kernel
+    ldr r0, [r0, #_kernel_offset_to_current]
+    ldr r1, =_thread_offset_to_mode_exc_return
+    ldrsb r0, [r0, r1]
+    bx r0
+#else
+    bx lr
+#endif
+.L_not_switch:
+#elif defined(CONFIG_USE_SWITCH)
+    /* arch_switch() resuming a frame saved by PendSV, or a new thread:
+     * SVC _SVC_CALL_CONTEXT_SWITCH from thread mode, with the stacked r0
+     * holding the switch handle.  arch_switch() already saved the
+     * outgoing thread, so the frame of this SVC is dropped.
+     */
+    tst lr, #_EXC_RETURN_SPSEL_Msk
+    beq .L_not_switch
+    mrs r12, PSP
+    ldr r3, [r12, #24]
+    ldrb r3, [r3, #-2]
+    cmp r3, #_SVC_CALL_CONTEXT_SWITCH
+    bne .L_not_switch
+#if defined(CONFIG_USERSPACE)
+    /* Only kernel code may switch: user mode gets the oops below */
+    mrs r3, CONTROL
+    tst r3, #1
+    bne .L_not_switch
+#endif
+    /* r0 from the stack, as it may hold another handler's value if the
+     * SVC was tail-chained
+     */
+    ldr r0, [r12]
+#if defined(ARM_M_SWITCH_HOOK)
+    movs r3, #0
+#endif
+    switch_in 1
+.L_not_switch:
+#endif
   /* Use EXC_RETURN state to find out if stack frame is on the
    * MSP or PSP
    */
@@ -77,7 +163,7 @@ SECTION_FUNC(TEXT, z_arm_svc)
 
    /*
     * grab service call number:
-    * 0: Unused
+    * 0: context switch (handled above, oops from user mode)
     * 1: irq_offload (if configured)
     * 2: kernel panic or oops (software generated fatal exception)
     * 3: System call (if user mode supported)
@@ -116,18 +202,11 @@ SECTION_FUNC(TEXT, z_arm_svc)
 #endif
 
 #ifdef CONFIG_USE_SWITCH
-    /* FIXME: this uses the pre-hook LR, but we want to refetch the
-     * one in the stack frame, otherwise irq_offload() won't context
-     * switch correctly (which... isn't tested?)
-     */
-    push {r0, lr}
-    bl arm_m_legacy_exit
-    pop {r0, lr}
-    bx lr
+    ldr r0, =arm_m_svc_exit
 #else
     ldr r0, =z_arm_int_exit
-    bx r0
 #endif
+    bx r0
 
 #endif
 
@@ -167,7 +246,8 @@ SECTION_FUNC(TEXT, z_arm_svc)
 #endif /* CONFIG_EXTRA_EXCEPTION_INFO */
 
 #ifdef CONFIG_USE_SWITCH
-    bl arm_m_legacy_exit
+    /* Pend PendSV if the oops aborted the current thread */
+    bl arm_m_svc_exit
 #endif
 
     pop {r0, pc}

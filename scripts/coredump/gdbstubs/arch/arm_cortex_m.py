@@ -138,6 +138,38 @@ class GdbStub_ARM_CortexM(GdbStub):
     def arch_supports_thread_operations(self):
         return True
 
+    def get_thread_exc_return(self, thread_ptr):
+        t_arch_offset = self.elffile.get_kernel_thread_info_offset(
+            ThreadInfoOffset.THREAD_INFO_OFFSET_T_ARCH
+        )
+        t_exc_return_offset = self.elffile.get_kernel_thread_info_offset(
+            ThreadInfoOffset.THREAD_INFO_OFFSET_T_ARM_EXC_RETURN
+        )
+
+        # Value of 0xffffffff indicates THREAD_INFO_UNIMPLEMENTED
+        if t_exc_return_offset is None or t_exc_return_offset == 0xFFFFFFFF:
+            return None
+
+        exc_return_bytes = self.get_memory(thread_ptr + t_arch_offset + t_exc_return_offset, 1)
+        if exc_return_bytes is None:
+            return None
+
+        return int.from_bytes(exc_return_bytes, "little")
+
+    def read_callee_saved(self, thread_registers, addr):
+        size_t_size = self.elffile.get_kernel_thread_info_size_t_size()
+        callee_saved_bytes = self.get_memory(addr, size_t_size * 8)
+        if callee_saved_bytes is not None:
+            callee_regs = struct.unpack("<IIIIIIII", callee_saved_bytes)
+            thread_registers[RegNum.R4] = callee_regs[0]
+            thread_registers[RegNum.R5] = callee_regs[1]
+            thread_registers[RegNum.R6] = callee_regs[2]
+            thread_registers[RegNum.R7] = callee_regs[3]
+            thread_registers[RegNum.R8] = callee_regs[4]
+            thread_registers[RegNum.R9] = callee_regs[5]
+            thread_registers[RegNum.R10] = callee_regs[6]
+            thread_registers[RegNum.R11] = callee_regs[7]
+
     def handle_thread_register_group_read_packet(self):
         # For selected_thread 0, use the register data retrieved from the dump's arch section
         if self.selected_thread == 0:
@@ -155,9 +187,28 @@ class GdbStub_ARM_CortexM(GdbStub):
             thread_registers = dict()
 
             if stack_ptr_bytes is not None:
-                # Read registers stored at top of stack
                 stack_ptr = int.from_bytes(stack_ptr_bytes, "little")
-                barray = self.get_memory(stack_ptr, (size_t_size * 8))
+                exc_return = self.get_thread_exc_return(thread_ptr)
+                # FType (bit 4) clear: the frame is extended for floating point
+                fp_frame = exc_return is not None and (exc_return & (1 << 4)) == 0
+
+                switch_frame = self.elffile.get_kernel_thread_info_offset(
+                    ThreadInfoOffset.THREAD_INFO_OFFSET_T_ARM_M_SWITCH_FRAME
+                )
+                if switch_frame == 1:
+                    # stack_ptr is the switch handle: with bit 0 cleared, it points
+                    # to s16-s31 for a thread with an FP context, then r4-r11, then
+                    # the exception frame.
+                    regs_ptr = stack_ptr & ~1
+                    if fp_frame:
+                        regs_ptr += 64
+                    self.read_callee_saved(thread_registers, regs_ptr)
+                    frame_ptr = regs_ptr + 32
+                else:
+                    frame_ptr = stack_ptr
+
+                # Read the exception frame
+                barray = self.get_memory(frame_ptr, (size_t_size * 8))
 
                 if barray is not None:
                     tu = struct.unpack("<IIIIIIII", barray)
@@ -171,45 +222,21 @@ class GdbStub_ARM_CortexM(GdbStub):
                     thread_registers[RegNum.XPSR] = tu[7]
 
                     # Set SP to point to stack just after these registers
-                    thread_registers[RegNum.SP] = stack_ptr + 32
+                    thread_registers[RegNum.SP] = frame_ptr + 32
+                    if fp_frame:
+                        thread_registers[RegNum.SP] += 72
 
-                    # Read the exc_return value from the thread's arch struct
-                    t_arch_offset = self.elffile.get_kernel_thread_info_offset(
-                        ThreadInfoOffset.THREAD_INFO_OFFSET_T_ARCH
-                    )
-                    t_exc_return_offset = self.elffile.get_kernel_thread_info_offset(
-                        ThreadInfoOffset.THREAD_INFO_OFFSET_T_ARM_EXC_RETURN
-                    )
-
-                    # Value of 0xffffffff indicates THREAD_INFO_UNIMPLEMENTED
-                    if t_exc_return_offset != 0xFFFFFFFF:
-                        exc_return_bytes = self.get_memory(
-                            thread_ptr + t_arch_offset + t_exc_return_offset, 1
-                        )
-                        exc_return = int.from_bytes(exc_return_bytes, "little")
-
-                        # If the bit 4 is not set, the stack frame is extended for floating point
-                        # data, adjust the SP accordingly
-                        if (exc_return & (1 << 4)) == 0:
-                            thread_registers[RegNum.SP] = thread_registers[RegNum.SP] + 72
-
-                    # Set R7 to match the stack pointer in case the frame pointer is not omitted
-                    thread_registers[RegNum.R7] = thread_registers[RegNum.SP]
+                    if switch_frame == 1:
+                        # xPSR bit 9: the hardware aligned the frame with a padding word
+                        if (tu[7] & (1 << 9)) != 0:
+                            thread_registers[RegNum.SP] += 4
+                    else:
+                        # Set R7 to match the stack pointer in case the frame pointer
+                        # is not omitted
+                        thread_registers[RegNum.R7] = thread_registers[RegNum.SP]
 
                 # Read callee-saved registers (r4-r11) from _callee_saved struct.
-                if self.callee_saved_offset is not None:
-                    callee_saved_bytes = self.get_memory(
-                        thread_ptr + self.callee_saved_offset, size_t_size * 8
-                    )
-                    if callee_saved_bytes is not None:
-                        callee_regs = struct.unpack("<IIIIIIII", callee_saved_bytes)
-                        thread_registers[RegNum.R4] = callee_regs[0]
-                        thread_registers[RegNum.R5] = callee_regs[1]
-                        thread_registers[RegNum.R6] = callee_regs[2]
-                        thread_registers[RegNum.R7] = callee_regs[3]
-                        thread_registers[RegNum.R8] = callee_regs[4]
-                        thread_registers[RegNum.R9] = callee_regs[5]
-                        thread_registers[RegNum.R10] = callee_regs[6]
-                        thread_registers[RegNum.R11] = callee_regs[7]
+                if switch_frame != 1 and self.callee_saved_offset is not None:
+                    self.read_callee_saved(thread_registers, thread_ptr + self.callee_saved_offset)
 
             self.send_registers_packet(thread_registers)

@@ -18,6 +18,13 @@
 #include <kswap.h>
 #include <cmsis_core.h>
 
+#ifdef CONFIG_USE_SWITCH
+/* z_arm_int_exit() and z_arm_exc_exit() are inline with CONFIG_USE_SWITCH */
+void arm_m_svc_exit(void)
+{
+	arm_m_exc_tail();
+}
+#else
 /**
  *
  * @brief Kernel housekeeping when exiting interrupt handler installed
@@ -69,3 +76,4 @@ Z_GENERIC_SECTION(.text._HandlerModeExit) void z_arm_exc_exit(void)
 	z_check_stack_sentinel();
 #endif /* CONFIG_STACK_SENTINEL */
 }
+#endif

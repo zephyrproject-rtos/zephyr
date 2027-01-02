@@ -87,6 +87,7 @@ GEN_ABSOLUTE_SYM(___extra_esf_info_t_SIZEOF, sizeof(struct __extra_esf_info));
 
 #if defined(CONFIG_THREAD_STACK_INFO)
 GEN_OFFSET_SYM(_thread_stack_info_t, start);
+GEN_OFFSET_SYM(_thread_stack_info_t, size);
 #endif
 
 /*

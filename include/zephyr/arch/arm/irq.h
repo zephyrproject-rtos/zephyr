@@ -40,9 +40,7 @@ extern "C" {
 #define arch_irq_set_pending                arm_irq_set_pending
 #define arch_irq_is_pending                 arm_irq_is_pending
 #endif
-#ifndef CONFIG_USE_SWITCH
 GTEXT(z_arm_int_exit);
-#endif
 GTEXT(arch_irq_enable)
 GTEXT(arch_irq_disable)
 GTEXT(arch_irq_is_enabled)
@@ -120,10 +118,12 @@ bool z_soc_irq_is_pending(unsigned int irq);
 #endif
 
 #if defined(CONFIG_CPU_CORTEX_M) && defined(CONFIG_USE_SWITCH)
-/* CMSIS may include SoC headers that include <zephyr/irq.h>. Keep this after the IRQ mappings. */
+/* CMSIS may include SoC headers that include <zephyr/irq.h>: this comes
+ * after the IRQ mappings
+ */
 #include <zephyr/arch/arm/arm-m-switch.h>
 
-static inline void z_arm_int_exit(void)
+static ALWAYS_INLINE void z_arm_int_exit(void)
 {
 	arm_m_exc_tail();
 }

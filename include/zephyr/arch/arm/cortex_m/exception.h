@@ -62,7 +62,6 @@ GTEXT(z_arm_exc_exit);
 #endif
 #else
 #include <zephyr/types.h>
-#include <zephyr/arch/arm/arm-m-switch.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -143,7 +142,9 @@ struct arch_esf {
 extern uint32_t z_arm_coredump_fault_sp;
 
 #ifdef CONFIG_USE_SWITCH
-static inline void z_arm_exc_exit(void)
+#include <zephyr/arch/arm/arm-m-switch.h>
+
+static ALWAYS_INLINE void z_arm_exc_exit(void)
 {
 	arm_m_exc_tail();
 }

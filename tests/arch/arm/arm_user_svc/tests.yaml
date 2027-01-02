@@ -1,0 +1,19 @@
+common:
+  filter: CONFIG_CPU_CORTEX_M and CONFIG_ARCH_HAS_USERSPACE
+  tags:
+    - arm
+    - userspace
+  arch_allow: arm
+  ignore_faults: true
+tests:
+  arch.arm.user_svc: {}
+  arch.arm.user_svc.use_switch:
+    filter: CONFIG_USE_SWITCH_SUPPORTED
+    extra_configs:
+      - CONFIG_USE_SWITCH=y
+  arch.arm.user_svc.use_switch_fp:
+    filter: CONFIG_USE_SWITCH_SUPPORTED and CONFIG_CPU_HAS_FPU
+    extra_configs:
+      - CONFIG_USE_SWITCH=y
+      - CONFIG_FPU=y
+      - CONFIG_FPU_SHARING=y
