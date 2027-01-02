@@ -29,7 +29,15 @@ description: |
 
   Each Base Board instantiates one node per slot using this binding
   (e.g. wisblock_sensor_a, wisblock_sensor_b, ...) and maps the logical
-  slot pins to the underlying SoC GPIO lines via wisblock_io.
+  slot pins to the underlying SoC GPIO lines via wisblock_io. Both the slot
+  count and the lines each slot reaches are properties of the Base Board, so
+  the nodes belong to the Base Board rather than to a shared devicetree
+  include.
+
+  The TXD and RXD pins are mapped like any other pin, so a module can drive
+  them as GPIO. To use them as a UART instead, the Base Board also names the
+  controller they reach with a wisblock_sensor_<slot>_uart node label, per
+  Core Module.
 
 compatible: "wisblock-sensor-slot"
 

@@ -361,7 +361,11 @@ Relevant devicetree node labels:
 - ``wisblock_uart1``
 
 Note that Sensor Slots are labeled ``wisblock_sensor_a`` through
-``wisblock_sensor_f`` after the Slot they implement.
+``wisblock_sensor_f`` after the Slot they implement. A Base Board declares its
+own Slot nodes, because both the number of Slots and the lines each Slot
+reaches are properties of the Base Board. Where a Slot carries a UART, the Base
+Board also names the controller it reaches ``wisblock_sensor_a_uart`` through
+``wisblock_sensor_f_uart``.
 
 
 Xiao

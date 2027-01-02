@@ -120,10 +120,10 @@ WisBlock Sensor Slot A-D Pin Assignments
 
 +----------+----------+----------+----------+-----+-----+----------+----------+----------+----------+
 | D        | C        | B        | A        | Pin | Pin | A        | B        | C        | D        |
++==========+==========+==========+==========+=====+=====+==========+==========+==========+==========+
+| TXD1     | NC       | NC       | TXD1     | 1   | 2   | GND      | GND      | GND      | GND      |
 +----------+----------+----------+----------+-----+-----+----------+----------+----------+----------+
-| NC       | NC       | NC       | TXD0     | 1   | 2   | GND      | GND      | GND      | GND      |
-+----------+----------+----------+----------+-----+-----+----------+----------+----------+----------+
-| SPI_CS   | SPI_CS   | SPI_CS   | SPI_CS   | 3   | 4   | SPI_CS   | SPI_CS   | SPI_CS   | SPI_CS   |
+| SPI_CS   | SPI_CS   | SPI_CS   | SPI_CS   | 3   | 4   | SPI_CLK  | SPI_CLK  | SPI_CLK  | SPI_CLK  |
 +----------+----------+----------+----------+-----+-----+----------+----------+----------+----------+
 | SPI_MISO | SPI_MISO | SPI_MISO | SPI_MISO | 5   | 6   | SPI_MOSI | SPI_MOSI | SPI_MOSI | SPI_MOSI |
 +----------+----------+----------+----------+-----+-----+----------+----------+----------+----------+
@@ -131,9 +131,9 @@ WisBlock Sensor Slot A-D Pin Assignments
 +----------+----------+----------+----------+-----+-----+----------+----------+----------+----------+
 | VDD      | VDD      | VDD      | VDD      | 9   | 10  | IO2      | IO1      | IO4      | IO6      |
 +----------+----------+----------+----------+-----+-----+----------+----------+----------+----------+
-| 3V3      | 3V3      | 3V3      | 3V3      | 11  | 12  | IO1      | IO2      | IO3      | IO5      |
+| 3V3_S    | 3V3_S    | 3V3_S    | 3V3_S    | 11  | 12  | IO1      | IO2      | IO3      | IO5      |
 +----------+----------+----------+----------+-----+-----+----------+----------+----------+----------+
-| NC       | NC       | NC       | NC       | 13  | 14  | 3V3      | 3V3      | 3V3      | 3V3      |
+| NC       | NC       | NC       | NC       | 13  | 14  | 3V3_S    | 3V3_S    | 3V3_S    | 3V3_S    |
 +----------+----------+----------+----------+-----+-----+----------+----------+----------+----------+
 | NC       | NC       | NC       | NC       | 15  | 16  | VDD      | VDD      | VDD      | VDD      |
 +----------+----------+----------+----------+-----+-----+----------+----------+----------+----------+
@@ -143,8 +143,18 @@ WisBlock Sensor Slot A-D Pin Assignments
 +----------+----------+----------+----------+-----+-----+----------+----------+----------+----------+
 | NC       | NC       | NC       | NC       | 21  | 22  | NC       | NC       | NC       | NC       |
 +----------+----------+----------+----------+-----+-----+----------+----------+----------+----------+
-| GND      | GND      | GND      | GND      | 19  | 20  | RXD0     | NC       | NC       | NC       |
+| GND      | GND      | GND      | GND      | 23  | 24  | RXD1     | NC       | NC       | RXD1     |
 +----------+----------+----------+----------+-----+-----+----------+----------+----------+----------+
+
+Sensor Slot UART
+****************
+
+Slots A and D carry TXD1 and RXD1. A module can drive the two pins as GPIO
+through the Slot nexus. To use them as a UART instead, refer to
+``wisblock_sensor_a_uart`` or ``wisblock_sensor_d_uart``, which the shield
+points at the controller the WisBlock Core module brings out on those lines. A Core
+module that uses that controller for its own console brings out no such node, which
+leaves both Slots without a UART on ``rak11162``.
 
 
 Programming
