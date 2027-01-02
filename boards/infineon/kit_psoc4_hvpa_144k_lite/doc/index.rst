@@ -91,6 +91,27 @@ system clock source. The clock path is:
 - **CLK_HF**: 48 MHz (system clock)
 - **CLK_PUMP**: IMO (analog pump clock)
 
+When enabling ``adc0``, enable ``peri_clk_div1`` and set ``clock-div`` to 16
+for a 3 MHz modulator clock.
+
+ADC
+===
+
+The PSOC™ 4 HVPA 144K delta-sigma ADC (PACSS) is supported through the standard
+Zephyr ADC API. Each ADC channel maps to one of the four digital channels and is
+configured with the standard ``zephyr,*`` channel properties. Input selection
+values are defined in :zephyr_file:`include/zephyr/dt-bindings/adc/infineon-dsadc.h`.
+See :zephyr_file:`samples/drivers/adc/adc_dt/boards/kit_psoc4_hvpa_144k_lite.overlay`
+for an example.
+
+To sample the potentiometer on VTEMP (P1.1), short pins 1 and 2 of J6.
+The ``adc_dt`` and ``adc_sequence`` overlays enable the supply and return
+GPIOs (``vtemp_sup`` and ``vtemp_ret``) on P1.0 and P1.2, respectively.
+
+``HVDIV0`` and ``HVDIV1`` measure the divider outputs. Multiply the measured
+voltage by the configured HVSS attenuation (16 or 24) to get the input voltage.
+``VINT`` measures the on-die sensor voltage, not temperature in degrees Celsius.
+
 SRAM ECC
 ========
 
