@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 2020 Nordic Semiconductor ASA
+ * Copyright (c) 2026 Silicon Laboratories Inc.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -67,13 +68,13 @@ static int isr_rx_pdu(struct lll_scan *lll, struct lll_scan_aux *lll_aux,
 		      uint8_t rssi_ready);
 static void isr_tx_scan_req_ull_schedule(void *param);
 static void isr_tx_scan_req_lll_schedule(void *param);
+static void isr_early_abort(void *param);
 #if defined(CONFIG_BT_CENTRAL)
 static void isr_tx_connect_req(void *param);
 static void isr_rx_connect_rsp(void *param);
 static bool isr_rx_connect_rsp_check(struct lll_scan *lll,
 				     struct pdu_adv *pdu_tx,
 				     struct pdu_adv *pdu_rx, uint8_t rl_idx);
-static void isr_early_abort(void *param);
 #endif /* CONFIG_BT_CENTRAL */
 
 static uint16_t trx_cnt; /* TODO: move to a union in lll.c, common to all roles
@@ -494,14 +495,21 @@ static int prepare_cb(struct lll_prepare_param *p)
 		goto sync_aux_prepare_done;
 	}
 
+	/* Check if stopped (scan disabled, at the end of its duration, or on
+	 * connection establishment race between LL and ULL).
+	 */
+	if (unlikely(lll->is_stop != 0U)) {
+		radio_isr_set(isr_early_abort, lll_aux);
+		radio_disable();
+
+		return 0;
+	}
+
 #if defined(CONFIG_BT_CENTRAL)
 	/* Check if stopped (on connection establishment race between
 	 * LL and ULL.
 	 */
-	if (unlikely(lll->is_stop ||
-		     (lll->conn &&
-		      (lll->conn->central.initiated ||
-		       lll->conn->central.cancelled)))) {
+	if (unlikely(lll->conn && (lll->conn->central.initiated || lll->conn->central.cancelled))) {
 		radio_isr_set(isr_early_abort, lll_aux);
 		radio_disable();
 
@@ -950,6 +958,15 @@ static void isr_rx(struct lll_scan *lll, struct lll_scan_aux *lll_aux,
 		 * maximum receive data length used to setup the radio packet
 		 * reception.
 		 */
+		err = -EINVAL;
+
+		goto isr_rx_do_close;
+	}
+
+	/* Once the scan is stopping, the resolving list can change: do not match
+	 * AdvA against the filter that was set up for the scan
+	 */
+	if (unlikely(lll->is_stop != 0U)) {
 		err = -EINVAL;
 
 		goto isr_rx_do_close;
@@ -1831,6 +1848,7 @@ static bool isr_rx_connect_rsp_check(struct lll_scan *lll,
 	       (memcmp(&pdu_rx->adv_ext_ind.ext_hdr.data[TGTA_OFFSET],
 		       pdu_tx->connect_ind.init_addr, BDADDR_SIZE) == 0);
 }
+#endif /* CONFIG_BT_CENTRAL */
 
 static void isr_early_abort(void *param)
 {
@@ -1845,4 +1863,3 @@ static void isr_early_abort(void *param)
 
 	lll_isr_early_abort(param);
 }
-#endif /* CONFIG_BT_CENTRAL */
