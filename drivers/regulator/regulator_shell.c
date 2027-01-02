@@ -1,6 +1,7 @@
 /*
  * Copyright 2022 NXP
  * Copyright 2022 Nordic Semiconductor ASA
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -13,6 +14,141 @@
 #include <zephyr/shell/shell.h>
 #include <zephyr/drivers/regulator.h>
 #include <zephyr/toolchain.h>
+
+#if defined(CONFIG_REGULATOR_CONSUMER)
+
+#include <zephyr/drivers/regulator/regulator_consumer.h>
+#include <zephyr/sys/slist.h>
+
+struct regulator_shell_config {
+	sys_slist_t reg_shell_list;
+};
+
+struct regulator_shell_consumer {
+	const struct device *rdev;
+	struct regulator reg;
+	sys_snode_t node;
+};
+
+static K_MUTEX_DEFINE(reg_consumer_lock);
+
+static struct regulator_shell_config reg_shell_config = {
+	.reg_shell_list = SYS_SLIST_STATIC_INIT(&reg_shell_config.reg_shell_list),
+};
+
+static struct regulator_shell_consumer *alloc_regulator_consumer(const struct device *dev,
+								 struct shell_static_entry *entry)
+{
+	struct regulator_shell_consumer *consumer = NULL;
+	int ret;
+
+	if (dev == NULL || entry == NULL) {
+		return NULL;
+	}
+
+	consumer = calloc(1, sizeof(*consumer));
+
+	if (consumer == NULL) {
+		entry->syntax = NULL;
+		return NULL;
+	}
+
+	consumer->rdev = dev;
+	consumer->reg.rdev = dev;
+
+	ret = regulator_get(&consumer->reg);
+
+	/*
+	 * For single consumer devices, dont fail rather mark this regulator
+	 * inaccessible from regulator-shell.
+	 */
+	if (ret == -EPERM) {
+		consumer->reg.rdev = NULL;
+	}
+
+	if (ret < 0 && ret != -EPERM) {
+		free(consumer);
+		return NULL;
+	}
+
+	sys_slist_append(&reg_shell_config.reg_shell_list, &consumer->node);
+
+	return consumer;
+}
+
+static struct regulator_shell_consumer *find_registered_consumer(const struct device *dev)
+{
+	struct regulator_shell_consumer *consumer = NULL, *safe_node = NULL;
+
+	if (dev == NULL) {
+		return NULL;
+	}
+
+	k_mutex_lock(&reg_consumer_lock, K_NO_WAIT);
+
+	/* list may be empty if no subcmd used */
+	if (sys_slist_is_empty(&reg_shell_config.reg_shell_list)) {
+		goto exit;
+	}
+
+	SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&reg_shell_config.reg_shell_list, consumer, safe_node,
+					  node) {
+		if (consumer->rdev == dev) {
+			goto exit;
+		}
+	}
+
+	consumer = NULL;
+exit:
+	k_mutex_unlock(&reg_consumer_lock);
+
+	return consumer;
+}
+
+static void get_regulator_handle(const struct device *dev, struct shell_static_entry *entry)
+{
+	struct regulator_shell_consumer *consumer = NULL;
+
+	k_mutex_lock(&reg_consumer_lock, K_NO_WAIT);
+
+	if (sys_slist_is_empty(&reg_shell_config.reg_shell_list)) {
+		consumer = alloc_regulator_consumer(dev, entry);
+
+		if (consumer == NULL) {
+			entry->syntax = NULL;
+			goto uninit_exit;
+		}
+
+		goto exit;
+	}
+
+	consumer = find_registered_consumer(dev);
+
+	if (consumer == NULL) {
+		consumer = alloc_regulator_consumer(dev, entry);
+		if (consumer == NULL) {
+			entry->syntax = NULL;
+			goto uninit_exit;
+		}
+	}
+exit:
+	entry->syntax = dev->name;
+uninit_exit:
+	entry->handler = NULL;
+	entry->help = NULL;
+	entry->subcmd = NULL;
+
+	k_mutex_unlock(&reg_consumer_lock);
+}
+#else
+static void get_regulator_handle(const struct device *dev, struct shell_static_entry *entry)
+{
+	entry->syntax = (dev != NULL) ? dev->name : NULL;
+	entry->handler = NULL;
+	entry->help = NULL;
+	entry->subcmd = NULL;
+}
+#endif
 
 static int strtomicro(char *inp, char units, int32_t *val)
 {
@@ -95,7 +231,19 @@ static int cmd_enable(const struct shell *sh, size_t argc, char **argv)
 		return -ENODEV;
 	}
 
+#if defined(CONFIG_REGULATOR_CONSUMER)
+	struct regulator_shell_consumer *reg = NULL;
+
+	reg = find_registered_consumer(dev);
+	if (reg == NULL || reg->reg.rdev == NULL) {
+		shell_error(sh, "Regulator device %s not available", argv[1]);
+		return -ENODEV;
+	}
+
+	ret = regulator_enable(&reg->reg);
+#else
 	ret = regulator_enable(dev);
+#endif
 	if (ret < 0) {
 		shell_error(sh, "Could not enable regulator (%d)", ret);
 		return ret;
@@ -117,7 +265,19 @@ static int cmd_disable(const struct shell *sh, size_t argc, char **argv)
 		return -ENODEV;
 	}
 
+#if defined(CONFIG_REGULATOR_CONSUMER)
+	struct regulator_shell_consumer *reg = NULL;
+
+	reg = find_registered_consumer(dev);
+	if (reg == NULL || reg->reg.rdev == NULL) {
+		shell_error(sh, "Regulator device %s not available", argv[1]);
+		return -ENODEV;
+	}
+
+	ret = regulator_disable(&reg->reg);
+#else
 	ret = regulator_disable(dev);
+#endif
 	if (ret < 0) {
 		shell_error(sh, "Could not disable regulator (%d)", ret);
 		return ret;
@@ -129,6 +289,7 @@ static int cmd_disable(const struct shell *sh, size_t argc, char **argv)
 static int cmd_is_enabled(const struct shell *sh, size_t argc, char **argv)
 {
 	const struct device *dev;
+	bool ret;
 
 	ARG_UNUSED(argc);
 
@@ -138,7 +299,20 @@ static int cmd_is_enabled(const struct shell *sh, size_t argc, char **argv)
 		return -ENODEV;
 	}
 
-	if (regulator_is_enabled(dev)) {
+#if defined(CONFIG_REGULATOR_CONSUMER)
+	struct regulator_shell_consumer *reg = NULL;
+
+	reg = find_registered_consumer(dev);
+	if (reg == NULL || reg->reg.rdev == NULL) {
+		shell_error(sh, "Regulator device %s not available", argv[1]);
+		return -ENODEV;
+	}
+
+	ret = regulator_is_enabled(&reg->reg);
+#else
+	ret = regulator_is_enabled(dev);
+#endif
+	if (ret == true) {
 		shell_print(sh, "Regulator is enabled");
 	} else {
 		shell_print(sh, "Regulator is disabled");
@@ -161,13 +335,28 @@ static int cmd_vlist(const struct shell *sh, size_t argc, char **argv)
 		return -ENODEV;
 	}
 
+#if defined(CONFIG_REGULATOR_CONSUMER)
+	struct regulator_shell_consumer *reg = NULL;
+
+	reg = find_registered_consumer(dev);
+	if (reg == NULL || reg->reg.rdev == NULL) {
+		shell_error(sh, "Regulator device %s not available", argv[1]);
+		return -ENODEV;
+	}
+
+	volt_cnt = regulator_count_voltages(&reg->reg);
+#else
 	volt_cnt = regulator_count_voltages(dev);
+#endif
 
 	for (unsigned int i = 0U; i < volt_cnt; i++) {
 		int32_t volt_uv = 0;
 
+#if defined(CONFIG_REGULATOR_CONSUMER)
+		(void)regulator_list_voltage(&reg->reg, i, &volt_uv);
+#else
 		(void)regulator_list_voltage(dev, i, &volt_uv);
-
+#endif
 		/* do not print repeated voltages */
 		if ((i == 0U) || (last_volt_uv != volt_uv)) {
 			microtoshell(sh, 'V', volt_uv);
@@ -207,7 +396,19 @@ static int cmd_vset(const struct shell *sh, size_t argc, char **argv)
 		max_uv = min_uv;
 	}
 
+#if defined(CONFIG_REGULATOR_CONSUMER)
+	struct regulator_shell_consumer *reg = NULL;
+
+	reg = find_registered_consumer(dev);
+	if (reg == NULL || reg->reg.rdev == NULL) {
+		shell_error(sh, "Regulator device %s not available", argv[1]);
+		return -ENODEV;
+	}
+
+	ret = regulator_set_voltage(&reg->reg, min_uv, max_uv);
+#else
 	ret = regulator_set_voltage(dev, min_uv, max_uv);
+#endif
 	if (ret < 0) {
 		shell_error(sh, "Could not set voltage (%d)", ret);
 		return ret;
@@ -230,7 +431,19 @@ static int cmd_vget(const struct shell *sh, size_t argc, char **argv)
 		return -ENODEV;
 	}
 
+#if defined(CONFIG_REGULATOR_CONSUMER)
+	struct regulator_shell_consumer *reg = NULL;
+
+	reg = find_registered_consumer(dev);
+	if (reg == NULL || reg->reg.rdev == NULL) {
+		shell_error(sh, "Regulator device %s not available", argv[1]);
+		return -ENODEV;
+	}
+
+	ret = regulator_get_voltage(&reg->reg, &volt_uv);
+#else
 	ret = regulator_get_voltage(dev, &volt_uv);
+#endif
 	if (ret < 0) {
 		shell_error(sh, "Could not get voltage (%d)", ret);
 		return ret;
@@ -255,12 +468,27 @@ static int cmd_clist(const struct shell *sh, size_t argc, char **argv)
 		return -ENODEV;
 	}
 
-	current_cnt = regulator_count_current_limits(dev);
+#if defined(CONFIG_REGULATOR_CONSUMER)
+	struct regulator_shell_consumer *reg = NULL;
 
+	reg = find_registered_consumer(dev);
+	if (reg == NULL || reg->reg.rdev == NULL) {
+		shell_error(sh, "Regulator device %s not available", argv[1]);
+		return -ENODEV;
+	}
+
+	current_cnt = regulator_count_current_limits(&reg->reg);
+#else
+	current_cnt = regulator_count_current_limits(dev);
+#endif
 	for (unsigned int i = 0U; i < current_cnt; i++) {
 		int32_t current_ua = 0;
 
+#if defined(CONFIG_REGULATOR_CONSUMER)
+		(void)regulator_list_current_limit(&reg->reg, i, &current_ua);
+#else
 		(void)regulator_list_current_limit(dev, i, &current_ua);
+#endif
 
 		/* do not print repeated current limits */
 		if ((i == 0U) || (last_current_ua != current_ua)) {
@@ -300,7 +528,19 @@ static int cmd_iset(const struct shell *sh, size_t argc, char **argv)
 		max_ua = min_ua;
 	}
 
+#if defined(CONFIG_REGULATOR_CONSUMER)
+	struct regulator_shell_consumer *reg = NULL;
+
+	reg = find_registered_consumer(dev);
+	if (reg == NULL || reg->reg.rdev == NULL) {
+		shell_error(sh, "Regulator device %s not available", argv[1]);
+		return -ENODEV;
+	}
+
+	ret = regulator_set_current_limit(&reg->reg, min_ua, max_ua);
+#else
 	ret = regulator_set_current_limit(dev, min_ua, max_ua);
+#endif
 	if (ret < 0) {
 		shell_error(sh, "Could not set current limit (%d)", ret);
 		return ret;
@@ -323,7 +563,19 @@ static int cmd_iget(const struct shell *sh, size_t argc, char **argv)
 		return -ENODEV;
 	}
 
+#if defined(CONFIG_REGULATOR_CONSUMER)
+	struct regulator_shell_consumer *reg = NULL;
+
+	reg = find_registered_consumer(dev);
+	if (reg == NULL || reg->reg.rdev == NULL) {
+		shell_error(sh, "Regulator device %s not available", argv[1]);
+		return -ENODEV;
+	}
+
+	ret = regulator_get_current_limit(&reg->reg, &curr_ua);
+#else
 	ret = regulator_get_current_limit(dev, &curr_ua);
+#endif
 	if (ret < 0) {
 		shell_error(sh, "Could not get current limit (%d)", ret);
 		return ret;
@@ -350,7 +602,19 @@ static int cmd_modeset(const struct shell *sh, size_t argc, char **argv)
 
 	mode = (regulator_mode_t)strtoul(argv[2], NULL, 10);
 
+#if defined(CONFIG_REGULATOR_CONSUMER)
+	struct regulator_shell_consumer *reg = NULL;
+
+	reg = find_registered_consumer(dev);
+	if (reg == NULL || reg->reg.rdev == NULL) {
+		shell_error(sh, "Regulator device %s not available", argv[1]);
+		return -ENODEV;
+	}
+
+	ret = regulator_set_mode(&reg->reg, mode);
+#else
 	ret = regulator_set_mode(dev, mode);
+#endif
 	if (ret < 0) {
 		shell_error(sh, "Could not set mode (%d)", ret);
 		return ret;
@@ -373,7 +637,19 @@ static int cmd_modeget(const struct shell *sh, size_t argc, char **argv)
 		return -ENODEV;
 	}
 
+#if defined(CONFIG_REGULATOR_CONSUMER)
+	struct regulator_shell_consumer *reg = NULL;
+
+	reg = find_registered_consumer(dev);
+	if (reg == NULL || reg->reg.rdev == NULL) {
+		shell_error(sh, "Regulator device %s not available", argv[1]);
+		return -ENODEV;
+	}
+
+	ret = regulator_get_mode(&reg->reg, &mode);
+#else
 	ret = regulator_get_mode(dev, &mode);
+#endif
 	if (ret < 0) {
 		shell_error(sh, "Could not get mode (%d)", ret);
 		return ret;
@@ -407,7 +683,19 @@ static int cmd_adset(const struct shell *sh, size_t argc, char **argv)
 		return -EINVAL;
 	}
 
+#if defined(CONFIG_REGULATOR_CONSUMER)
+	struct regulator_shell_consumer *reg = NULL;
+
+	reg = find_registered_consumer(dev);
+	if (reg == NULL || reg->reg.rdev == NULL) {
+		shell_error(sh, "Regulator device %s not available", argv[1]);
+		return -ENODEV;
+	}
+
+	ret = regulator_set_active_discharge(&reg->reg, ad);
+#else
 	ret = regulator_set_active_discharge(dev, ad);
+#endif
 	if (ret < 0) {
 		shell_error(sh, "Could not set active discharge (%d)", ret);
 		return ret;
@@ -430,7 +718,19 @@ static int cmd_adget(const struct shell *sh, size_t argc, char **argv)
 		return -ENODEV;
 	}
 
+#if defined(CONFIG_REGULATOR_CONSUMER)
+	struct regulator_shell_consumer *reg = NULL;
+
+	reg = find_registered_consumer(dev);
+	if (reg == NULL || reg->reg.rdev == NULL) {
+		shell_error(sh, "Regulator device %s not available", argv[1]);
+		return -ENODEV;
+	}
+
+	ret = regulator_get_active_discharge(&reg->reg, &ad);
+#else
 	ret = regulator_get_active_discharge(dev, &ad);
+#endif
 	if (ret < 0) {
 		shell_error(sh, "Could not get active discharge (%d)", ret);
 		return ret;
@@ -455,7 +755,19 @@ static int cmd_errors(const struct shell *sh, size_t argc, char **argv)
 		return -ENODEV;
 	}
 
+#if defined(CONFIG_REGULATOR_CONSUMER)
+	struct regulator_shell_consumer *reg = NULL;
+
+	reg = find_registered_consumer(dev);
+	if (reg == NULL || reg->reg.rdev == NULL) {
+		shell_error(sh, "Regulator device %s not available", argv[1]);
+		return -ENODEV;
+	}
+
+	ret = regulator_get_error_flags(&reg->reg, &errors);
+#else
 	ret = regulator_get_error_flags(dev, &errors);
+#endif
 	if (ret < 0) {
 		shell_error(sh, "Could not get error flags (%d)", ret);
 		return ret;
@@ -536,10 +848,7 @@ static void device_name_get_regulator(size_t idx, struct shell_static_entry *ent
 {
 	const struct device *dev = shell_device_filter(idx, device_is_regulator);
 
-	entry->syntax = (dev != NULL) ? dev->name : NULL;
-	entry->handler = NULL;
-	entry->help = NULL;
-	entry->subcmd = NULL;
+	get_regulator_handle(dev, entry);
 }
 
 static void device_name_get_regulator_parent(size_t idx, struct shell_static_entry *entry)

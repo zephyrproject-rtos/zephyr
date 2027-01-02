@@ -1,0 +1,19 @@
+# Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+# SPDX-License-Identifier: Apache-2.0
+
+config REGULATOR_DUMMY
+	bool "Dummy regulator driver"
+	default y
+	depends on DT_HAS_ZEPHYR_REGULATOR_DUMMY_ENABLED
+	help
+	  Enable support for dummy regulator driver.
+
+if REGULATOR_DUMMY
+
+config REGULATOR_DUMMY_INIT_PRIORITY
+	int "Dummy regulator driver init priority"
+	default 76
+	help
+	  Init priority for the dummy regulator driver.
+
+endif
