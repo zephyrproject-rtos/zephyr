@@ -13,38 +13,6 @@
 #include <swap_macros.h>
 #include <v2/irq.h>
 
-.macro clear_scratch_regs
-	mov_s r1, 0
-	mov_s r2, 0
-	mov_s r3, 0
-	mov_s r4, 0
-	mov_s r5, 0
-	mov_s r6, 0
-	mov_s r7, 0
-	mov_s r8, 0
-	mov_s r9, 0
-	mov_s r10, 0
-	mov_s r11, 0
-	mov_s r12, 0
-.endm
-
-.macro clear_callee_regs
-	mov_s r25, 0
-	mov_s r24, 0
-	mov_s r23, 0
-	mov_s r22, 0
-	mov_s r21, 0
-	mov_s r20, 0
-	mov_s r19, 0
-	mov_s r18, 0
-	mov_s r17, 0
-	mov_s r16, 0
-
-	mov_s r15, 0
-	mov_s r14, 0
-	mov_s r13, 0
-.endm
-
 GTEXT(z_arc_userspace_enter)
 GTEXT(_arc_do_syscall)
 GTEXT(z_user_thread_entry_wrapper)
@@ -168,14 +136,34 @@ _arc_go_to_user_space:
 #endif
 	mov_s sp, blink
 
+	/* clear the core registers, except ilink, sp and gp */
 	mov_s r0, 0
-
-	clear_callee_regs
-
-	clear_scratch_regs
-
+	mov_s r1, 0
+	mov_s r2, 0
+	mov_s r3, 0
+	mov_s r4, 0
+	mov_s r5, 0
+	mov_s r6, 0
+	mov_s r7, 0
+	mov_s r8, 0
+	mov_s r9, 0
+	mov_s r10, 0
+	mov_s r11, 0
+	mov_s r12, 0
+	mov_s r13, 0
+	mov_s r14, 0
+	mov_s r15, 0
+	mov_s r16, 0
+	mov_s r17, 0
+	mov_s r18, 0
+	mov_s r19, 0
+	mov_s r20, 0
+	mov_s r21, 0
+	mov_s r22, 0
+	mov_s r23, 0
+	mov_s r24, 0
+	mov_s r25, 0
 	mov fp, 0
-	mov r29, 0
 	mov r30, 0
 	mov blink, 0
 
@@ -213,9 +201,6 @@ SECTION_FUNC(TEXT, _arc_do_syscall)
 
 	/* save return value */
 	st_s r0, [sp, ___isf_t_r0_OFFSET]
-
-	mov r29, 0
-	mov r30, 0
 
 	/* through fake exception return, go back to the caller */
 	lr r0, [_ARC_V2_STATUS32]
