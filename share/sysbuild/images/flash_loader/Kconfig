@@ -1,0 +1,37 @@
+# Copyright (c) 2026 MASSDRIVER EI (massdriver.space)
+#
+# SPDX-License-Identifier: Apache-2.0
+
+config SUPPORT_UNIVERSAL_FLASH_LOADER
+	bool
+	default y
+
+choice FLASH_LOADER
+	prompt "Flash loader"
+	default FLASH_LOADER_NONE
+
+config FLASH_LOADER_NONE
+	bool "None"
+	help
+	  Do not include a flash loader in the build.
+
+config FLASH_LOADER_UNIVERSAL_FLASH_LOADER
+	bool "universal_flash_loader"
+	depends on SUPPORT_UNIVERSAL_FLASH_LOADER
+	help
+	  Include the MCUmgr ``universal_flash_loader`` sample as the flash loader image to use.
+
+endchoice
+
+config FLASH_LOADER_NAME
+	string
+	default "universal_flash_loader" if FLASH_LOADER_UNIVERSAL_FLASH_LOADER
+	help
+	  Name of flash loader image.
+
+config FLASH_LOADER_PATH
+	string
+	default "$(ZEPHYR_BASE)/samples/subsys/mgmt/mcumgr/universal_flash_loader" \
+		if FLASH_LOADER_UNIVERSAL_FLASH_LOADER
+	help
+	  Source directory of flash loader image.

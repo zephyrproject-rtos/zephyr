@@ -192,3 +192,9 @@ config BOARD_HAS_TIMING_FUNCTIONS
 	help
 	  Should be selected if board provides custom method for retrieving
 	  timestamps and cycle count.
+
+config BOARD_HAS_FLASH_LOADER
+	bool "Has a flash loader (set by sysbuild)"
+	help
+	  This option signifies that the target build configuration uses a flash loader,
+	  it is used to discriminate flash tool configuration.

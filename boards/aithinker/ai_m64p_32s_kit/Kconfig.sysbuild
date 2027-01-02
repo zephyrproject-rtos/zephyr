@@ -16,3 +16,7 @@ choice MCUBOOT_MODE
 endchoice
 
 endif
+
+choice FLASH_LOADER
+	default FLASH_LOADER_UNIVERSAL_FLASH_LOADER
+endchoice

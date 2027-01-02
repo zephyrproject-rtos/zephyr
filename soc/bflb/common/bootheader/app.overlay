@@ -1,0 +1,13 @@
+/*
+ * Copyright (c) 2026 MASSDRIVER EI (massdriver.space)
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	chosen {
+		/* Only bank1 can be used to boot */
+		zephyr,flash-controller = &sf_bank1;
+		zephyr,code-partition = &boot_header_partition;
+	};
+};

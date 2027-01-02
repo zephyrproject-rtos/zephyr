@@ -1,0 +1,29 @@
+# Copyright (c) 2026 MASSDRIVER EI (massdriver.space)
+# SPDX-License-Identifier: Apache-2.0
+
+mainmenu "MCUmgr Universal Flash Loader sample"
+
+config UNIVERSAL_FLASH_LOADER
+	bool
+	default y
+	help
+	  Hidden option used to indicate that the current image is Universal Flash Loader
+
+if UNIVERSAL_FLASH_LOADER
+
+config UNIVERSAL_FLASH_LOADER_SERIAL_SPEED
+	bool "Enable serial speed setting handler"
+	default y if MCUMGR_TRANSPORT_SHELL || MCUMGR_TRANSPORT_UART
+	depends on MCUMGR_GRP_SETTINGS
+	depends on SETTINGS
+	depends on SETTINGS_RUNTIME
+	depends on UART_USE_RUNTIME_CONFIGURE
+	help
+	  Allows changing the speed of the serial interface used with the sample via the
+	  MCUmgr settings group and the runtime settings API
+
+endif
+
+rsource "mcumgr/grp/flash_img_mgmt/Kconfig"
+
+source "Kconfig.zephyr"

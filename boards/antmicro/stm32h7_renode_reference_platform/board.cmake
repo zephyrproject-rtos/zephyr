@@ -13,3 +13,6 @@ set_ifndef(BOARD_SIM_RUNNER renode)
 set_ifndef(BOARD_ROBOT_RUNNER renode-robot)
 include(${ZEPHYR_BASE}/boards/common/renode.board.cmake)
 include(${ZEPHYR_BASE}/boards/common/renode_robot.board.cmake)
+
+# Enable flash loader when doing test runs (or effectively using it)
+include(${ZEPHYR_BASE}/boards/common/universal_flash_loader.board.cmake)

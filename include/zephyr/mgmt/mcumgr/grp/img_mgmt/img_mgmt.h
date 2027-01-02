@@ -15,8 +15,14 @@
  */
 
 #include <inttypes.h>
-#include <bootutil/image.h>
 #include <zcbor_common.h>
+
+#ifdef CONFIG_MCUBOOT_BOOTUTIL_LIB
+#include <bootutil/image.h>
+#else
+/* Only used through pointers here, the definition comes from bootutil */
+struct image_version;
+#endif
 
 #ifdef CONFIG_MCUMGR_GRP_IMG_VERBOSE_ERR
 #include <zephyr/mgmt/mcumgr/mgmt/mgmt.h>

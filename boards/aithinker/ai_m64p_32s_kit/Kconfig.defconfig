@@ -1,0 +1,8 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 MASSDRIVER EI (massdriver.space)
+# SPDX-License-Identifier: Apache-2.0
+
+configdefault BOOTHEADER_USE_SCHEMA
+	default y
+
+configdefault MCUMGR_TRANSPORT_NETBUF_SIZE
+	default 8192

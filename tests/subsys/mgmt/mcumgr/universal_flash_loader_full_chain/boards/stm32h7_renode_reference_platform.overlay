@@ -1,0 +1,12 @@
+/*
+ * Copyright (c) 2026 MASSDRIVER EI (massdriver.space)
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	chosen {
+		/* Ensure the code partition is the boot partition */
+		zephyr,code-partition = &boot_partition;
+	};
+};

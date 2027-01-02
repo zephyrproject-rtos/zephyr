@@ -1,0 +1,20 @@
+tests:
+  mgmt.mcumgr.universal_flash_loader_full_chain.renode:
+    sysbuild: true
+    platform_allow:
+      - stm32h7_renode_reference_platform/stm32h753xx
+    integration_platforms:
+      - stm32h7_renode_reference_platform/stm32h753xx
+    harness: robot
+    harness_config:
+      robot_testsuite: universal_flash_loader_full_chain.robot
+  mgmt.mcumgr.universal_flash_loader_full_chain.hil.bl616cl:
+    sysbuild: true
+    platform_allow:
+      - ai_m64p_32s_kit
+    harness: console
+    harness_config:
+      fixture: universal_flash_loader_hil
+      type: one_line
+      regex:
+        - "UFL chain payload booted"
