@@ -21,8 +21,12 @@ tests:
     # messages would not reach the backend before capture is stopped.
     extra_configs:
       - CONFIG_LOG_MODE_IMMEDIATE=y
+      - platform:qemu_cortex_a9/xc7z007s:CONFIG_EXTRA_EXCEPTION_INFO=y
+      - platform:qemu_cortex_r5/zynqmp_rpu:CONFIG_EXTRA_EXCEPTION_INFO=y
     integration_platforms:
       - mps2/an385
+      - qemu_cortex_a9
+      - qemu_cortex_r5
       - qemu_riscv32
       - qemu_riscv64
       - native_sim
