@@ -29,6 +29,8 @@ tests:
       - lp_mspm0g3519
       - lp_mspm0l2228
       - lp_am13e230
+      - frdm_mcxw70
+      - mcxw72_evk
     integration_platforms:
       - frdm_k64f
       - native_sim
