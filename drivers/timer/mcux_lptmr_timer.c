@@ -51,6 +51,7 @@ BUILD_ASSERT(DT_NODE_HAS_COMPAT(DT_CHOSEN(zephyr_system_timer), nxp_lptmr),
  */
 #define TIMER_CORE_BACKEND_COMPARE_EXACT
 #define TIMER_CORE_COUNTER_WIDTH LPTMR_RESOLUTION
+#define TIMER_CORE_HAVE_NO_TIMEOUT
 
 static inline uint32_t timer_driver_cycle_get(void)
 {
@@ -74,23 +75,16 @@ static inline void timer_driver_set_compare(uint32_t cycles)
 	LPTMR_EnableInterrupts(LPTMR_BASE, kLPTMR_TimerInterruptEnable);
 }
 
-#include "system_timer_generic.h"
-
-void sys_clock_no_timeout(void)
+static void timer_driver_no_timeout(void)
 {
-	if (!IS_ENABLED(CONFIG_TICKLESS_KERNEL)) {
-		/* The interrupt masked below is the periodic tick there, and
-		 * sys_clock_set_timeout() would not bring it back.
-		 */
-		return;
-	}
-
 	/* Nothing pending: stop taking wakeups. The counter keeps running, so
 	 * the cycle getters go on working; sys_clock_idle_exit() and the next
 	 * arm both re-enable the interrupt.
 	 */
 	LPTMR_DisableInterrupts(LPTMR_BASE, kLPTMR_TimerInterruptEnable);
 }
+
+#include "system_timer_generic.h"
 
 void sys_clock_idle_exit(void)
 {
