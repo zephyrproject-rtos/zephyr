@@ -1,0 +1,15 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+tests:
+  crypto.psa.threading:
+    filter: CONFIG_MULTITHREADING and CONFIG_TF_PSA_CRYPTO_BUILTIN
+    platform_allow:
+      - qemu_cortex_a53/qemu_cortex_a53/smp
+      - qemu_x86/atom
+    integration_platforms:
+      - qemu_cortex_a53/qemu_cortex_a53/smp
+      - qemu_x86/atom
+    tags:
+      - mbedtls
+      - psa
