@@ -485,27 +485,24 @@ static void snk_loc_cfg_changed(const struct bt_gatt_attr *attr, uint16_t value)
 }
 #endif /* CONFIG_BT_PAC_SNK_LOC_NOTIFIABLE */
 
-static void set_snk_location(enum bt_audio_location audio_location)
+static int set_snk_location(enum bt_audio_location audio_location)
 {
-	if (atomic_test_bit(pacs.flags, PACS_FLAG_SNK_LOC)) {
-		if (audio_location == pacs_snk_location) {
-			return;
-		}
-
-		pacs_snk_location = audio_location;
-
-		if (IS_ENABLED(CONFIG_BT_PAC_SNK_LOC_NOTIFIABLE)) {
-			pacs_set_notify_bit(FLAG_SINK_AUDIO_LOCATIONS_CHANGED);
-			deferred_nfy_work_schedule(K_NO_WAIT);
-		}
+	if (!atomic_test_bit(pacs.flags, PACS_FLAG_SNK_LOC)) {
+		return -ENOENT;
 	}
-}
-#else
-static void set_snk_location(enum bt_audio_location location)
-{
-	ARG_UNUSED(location);
 
-	return;
+	if (audio_location == pacs_snk_location) {
+		return 0;
+	}
+
+	pacs_snk_location = audio_location;
+
+	if (IS_ENABLED(CONFIG_BT_PAC_SNK_LOC_NOTIFIABLE)) {
+		pacs_set_notify_bit(FLAG_SINK_AUDIO_LOCATIONS_CHANGED);
+		deferred_nfy_work_schedule(K_NO_WAIT);
+	}
+
+	return 0;
 }
 #endif /* CONFIG_BT_PAC_SNK_LOC */
 
@@ -534,7 +531,10 @@ static ssize_t snk_loc_write(struct bt_conn *conn,
 	}
 
 	if (location != pacs_snk_location) {
-		set_snk_location(location);
+		if (set_snk_location(location) != 0) {
+			return BT_GATT_ERR(BT_ATT_ERR_WRITE_REQ_REJECTED);
+		}
+
 		pacs_location_changed(conn, BT_AUDIO_DIR_SINK, location);
 	}
 
@@ -600,27 +600,24 @@ static void src_loc_cfg_changed(const struct bt_gatt_attr *attr, uint16_t value)
 }
 #endif /* CONFIG_BT_PAC_SRC_LOC_NOTIFIABLE */
 
-static void set_src_location(enum bt_audio_location audio_location)
+static int set_src_location(enum bt_audio_location audio_location)
 {
-	if (atomic_test_bit(pacs.flags, PACS_FLAG_SRC_LOC)) {
-		if (audio_location == pacs_src_location) {
-			return;
-		}
-
-		pacs_src_location = audio_location;
-
-		if (IS_ENABLED(CONFIG_BT_PAC_SRC_LOC_NOTIFIABLE)) {
-			pacs_set_notify_bit(FLAG_SOURCE_AUDIO_LOCATIONS_CHANGED);
-			deferred_nfy_work_schedule(K_NO_WAIT);
-		}
+	if (!atomic_test_bit(pacs.flags, PACS_FLAG_SRC_LOC)) {
+		return -ENOENT;
 	}
-}
-#else
-static void set_src_location(enum bt_audio_location location)
-{
-	ARG_UNUSED(location);
 
-	return;
+	if (audio_location == pacs_src_location) {
+		return 0;
+	}
+
+	pacs_src_location = audio_location;
+
+	if (IS_ENABLED(CONFIG_BT_PAC_SRC_LOC_NOTIFIABLE)) {
+		pacs_set_notify_bit(FLAG_SOURCE_AUDIO_LOCATIONS_CHANGED);
+		deferred_nfy_work_schedule(K_NO_WAIT);
+	}
+
+	return 0;
 }
 #endif /* CONFIG_BT_PAC_SRC_LOC */
 
@@ -649,7 +646,10 @@ static ssize_t src_loc_write(struct bt_conn *conn,
 	}
 
 	if (location != pacs_src_location) {
-		set_src_location(location);
+		if (set_src_location(location) != 0) {
+			return BT_GATT_ERR(BT_ATT_ERR_WRITE_REQ_REJECTED);
+		}
+
 		pacs_location_changed(conn, BT_AUDIO_DIR_SOURCE, location);
 	}
 
@@ -884,6 +884,19 @@ static bool valid_pacs_register_param(const struct bt_pacs_register_param *param
 	return true;
 }
 
+static void reset_pacs_registration(void)
+{
+	/* Restore the full attribute table for the next registration. */
+	memcpy(pacs_svc.attrs, _pacs_attrs, sizeof(_pacs_attrs));
+	pacs_svc.attr_count = ARRAY_SIZE(pacs_attrs);
+
+	atomic_clear_bit(pacs.flags, PACS_FLAG_SNK_PAC);
+	atomic_clear_bit(pacs.flags, PACS_FLAG_SNK_LOC);
+	atomic_clear_bit(pacs.flags, PACS_FLAG_SRC_PAC);
+	atomic_clear_bit(pacs.flags, PACS_FLAG_SRC_LOC);
+	atomic_clear_bit(pacs.flags, PACS_FLAG_REGISTERED);
+}
+
 int bt_pacs_register(const struct bt_pacs_register_param *param)
 {
 	int err = 0;
@@ -918,7 +931,7 @@ int bt_pacs_register(const struct bt_pacs_register_param *param)
 	err = bt_gatt_service_register(&pacs_svc);
 	if (err != 0) {
 		LOG_DBG("Failed to register PACS in gatt DB: %d", err);
-		atomic_clear_bit(pacs.flags, PACS_FLAG_REGISTERED);
+		reset_pacs_registration();
 
 		return -ENOEXEC;
 	}
@@ -982,19 +995,12 @@ int bt_pacs_unregister(void)
 
 	err = bt_gatt_service_unregister(&pacs_svc);
 
-	/* If unregistration was successful, make sure to reset pacs_attrs so it can be used for
-	 * new registrations
-	 */
 	if (err != 0) {
 		LOG_DBG("Failed to unregister PACS");
 		atomic_clear_bit(pacs.flags, PACS_FLAG_SVC_CHANGING);
 
 		return err;
 	}
-
-	/* Restore to original definition */
-	memcpy(pacs_svc.attrs, &_pacs_attrs, sizeof(_pacs_attrs));
-	pacs_svc.attr_count = ARRAY_SIZE(pacs_attrs);
 
 	pacs.available_ctx_attr = NULL;
 #if defined(CONFIG_BT_PACS_SUPPORTED_CONTEXT_NOTIFIABLE)
@@ -1013,7 +1019,7 @@ int bt_pacs_unregister(void)
 	pacs.src_pac_loc_attr = NULL;
 #endif /* CONFIG_BT_PAC_SRC_LOC_NOTIFIABLE */
 
-	atomic_clear_bit(pacs.flags, PACS_FLAG_REGISTERED);
+	reset_pacs_registration();
 	atomic_clear_bit(pacs.flags, PACS_FLAG_SVC_CHANGING);
 
 	return err;
@@ -1206,6 +1212,12 @@ static int pacs_gatt_notify(struct bt_conn *conn,
 	return 0;
 }
 
+static bool pacs_is_subscribed(struct bt_conn *conn, const struct bt_gatt_attr *attr)
+{
+	/* A pending notification can outlive the registration of its characteristic. */
+	return attr != NULL && bt_gatt_is_subscribed(conn, attr, BT_GATT_CCC_NOTIFY);
+}
+
 static void notify_cb(struct bt_conn *conn, void *data)
 {
 	struct pacs_client *client;
@@ -1239,7 +1251,7 @@ static void notify_cb(struct bt_conn *conn, void *data)
 
 #if defined(CONFIG_BT_PAC_SNK_NOTIFIABLE)
 	if (atomic_test_bit(client->flags, FLAG_SINK_PAC_CHANGED) &&
-	    bt_gatt_is_subscribed(conn, pacs.snk_pac_attr, BT_GATT_CCC_NOTIFY)) {
+	    pacs_is_subscribed(conn, pacs.snk_pac_attr)) {
 		LOG_DBG("Notifying Sink PAC");
 		err = pac_notify(conn, BT_AUDIO_DIR_SINK);
 		if (err == 0) {
@@ -1250,7 +1262,7 @@ static void notify_cb(struct bt_conn *conn, void *data)
 
 #if defined(CONFIG_BT_PAC_SNK_LOC_NOTIFIABLE)
 	if (atomic_test_bit(client->flags, FLAG_SINK_AUDIO_LOCATIONS_CHANGED) &&
-	    bt_gatt_is_subscribed(conn, pacs.snk_pac_loc_attr, BT_GATT_CCC_NOTIFY)) {
+	    pacs_is_subscribed(conn, pacs.snk_pac_loc_attr)) {
 		LOG_DBG("Notifying Sink Audio Location");
 		err = pac_notify_loc(conn, BT_AUDIO_DIR_SINK);
 		if (err == 0) {
@@ -1261,7 +1273,7 @@ static void notify_cb(struct bt_conn *conn, void *data)
 
 #if defined(CONFIG_BT_PAC_SRC_NOTIFIABLE)
 	if (atomic_test_bit(client->flags, FLAG_SOURCE_PAC_CHANGED) &&
-	    bt_gatt_is_subscribed(conn, pacs.src_pac_attr, BT_GATT_CCC_NOTIFY)) {
+	    pacs_is_subscribed(conn, pacs.src_pac_attr)) {
 		LOG_DBG("Notifying Source PAC");
 		err = pac_notify(conn, BT_AUDIO_DIR_SOURCE);
 		if (err == 0) {
@@ -1272,7 +1284,7 @@ static void notify_cb(struct bt_conn *conn, void *data)
 
 #if defined(CONFIG_BT_PAC_SRC_LOC_NOTIFIABLE)
 	if (atomic_test_bit(client->flags, FLAG_SOURCE_AUDIO_LOCATIONS_CHANGED) &&
-	    bt_gatt_is_subscribed(conn, pacs.src_pac_loc_attr, BT_GATT_CCC_NOTIFY)) {
+	    pacs_is_subscribed(conn, pacs.src_pac_loc_attr)) {
 		LOG_DBG("Notifying Source Audio Location");
 		err = pac_notify_loc(conn, BT_AUDIO_DIR_SOURCE);
 		if (err == 0) {
@@ -1282,7 +1294,7 @@ static void notify_cb(struct bt_conn *conn, void *data)
 #endif /* CONFIG_BT_PAC_SRC_LOC_NOTIFIABLE */
 
 	if (atomic_test_bit(client->flags, FLAG_AVAILABLE_AUDIO_CONTEXT_CHANGED) &&
-	    bt_gatt_is_subscribed(conn, pacs.available_ctx_attr, BT_GATT_CCC_NOTIFY)) {
+	    pacs_is_subscribed(conn, pacs.available_ctx_attr)) {
 		LOG_DBG("Notifying Available Contexts");
 		err = available_contexts_notify(conn);
 		if (err == 0) {
@@ -1292,7 +1304,7 @@ static void notify_cb(struct bt_conn *conn, void *data)
 
 #if defined(CONFIG_BT_PACS_SUPPORTED_CONTEXT_NOTIFIABLE)
 	if (atomic_test_bit(client->flags, FLAG_SUPPORTED_AUDIO_CONTEXT_CHANGED) &&
-	    bt_gatt_is_subscribed(conn, pacs.supported_ctx_attr, BT_GATT_CCC_NOTIFY)) {
+	    pacs_is_subscribed(conn, pacs.supported_ctx_attr)) {
 		LOG_DBG("Notifying Supported Contexts");
 		err = supported_contexts_notify(conn);
 		if (err == 0) {
@@ -1413,6 +1425,8 @@ static void pacs_security_changed(struct bt_conn *conn, bt_security_t level,
 static void pacs_disconnected(struct bt_conn *conn, uint8_t reason)
 {
 	struct pacs_client *client;
+	bool had_override = false;
+	bool contexts_changed = false;
 
 	ARG_UNUSED(reason);
 
@@ -1426,30 +1440,32 @@ static void pacs_disconnected(struct bt_conn *conn, uint8_t reason)
 	}
 
 #if defined(CONFIG_BT_PAC_SNK)
-	if (atomic_test_bit(pacs.flags, PACS_FLAG_SNK_PAC) &&
-	    client->snk_available_contexts != NULL) {
+	if (client->snk_available_contexts != NULL) {
 		uint16_t old = POINTER_TO_UINT(client->snk_available_contexts);
-		uint16_t new;
 
 		client->snk_available_contexts = NULL;
-		new = pacs_get_available_contexts_for_conn(conn, BT_AUDIO_DIR_SINK);
-
-		atomic_set_bit_to(client->flags, FLAG_AVAILABLE_AUDIO_CONTEXT_CHANGED, old != new);
+		had_override = true;
+		contexts_changed = old != bt_pacs_get_available_contexts(BT_AUDIO_DIR_SINK);
 	}
 #endif /* CONFIG_BT_PAC_SNK */
 
 #if defined(CONFIG_BT_PAC_SRC)
-	if (atomic_test_bit(pacs.flags, PACS_FLAG_SRC_PAC) &&
-	    client->src_available_contexts != NULL) {
+	if (client->src_available_contexts != NULL) {
 		uint16_t old = POINTER_TO_UINT(client->src_available_contexts);
-		uint16_t new;
 
 		client->src_available_contexts = NULL;
-		new = pacs_get_available_contexts_for_conn(conn, BT_AUDIO_DIR_SOURCE);
-
-		atomic_set_bit_to(client->flags, FLAG_AVAILABLE_AUDIO_CONTEXT_CHANGED, old != new);
+		had_override = true;
+		if (old != bt_pacs_get_available_contexts(BT_AUDIO_DIR_SOURCE)) {
+			contexts_changed = true;
+		}
 	}
 #endif /* CONFIG_BT_PAC_SRC */
+
+	/* Both directions share the Available Audio Contexts characteristic. */
+	if (had_override) {
+		atomic_set_bit_to(client->flags, FLAG_AVAILABLE_AUDIO_CONTEXT_CHANGED,
+				  contexts_changed);
+	}
 }
 
 BT_CONN_CB_DEFINE(conn_callbacks) = {
@@ -1576,7 +1592,8 @@ int bt_pacs_cap_unregister(enum bt_audio_dir dir, struct bt_pacs_cap *cap)
 		break;
 #endif /* CONFIG_BT_PAC_SRC_NOTIFIABLE */
 	default:
-		return -EINVAL;
+		/* Notifications are disabled for this PAC. */
+		break;
 	}
 
 	return 0;
@@ -1585,17 +1602,17 @@ int bt_pacs_cap_unregister(enum bt_audio_dir dir, struct bt_pacs_cap *cap)
 int bt_pacs_set_location(enum bt_audio_dir dir, enum bt_audio_location location)
 {
 	switch (dir) {
+#if defined(CONFIG_BT_PAC_SNK_LOC)
 	case BT_AUDIO_DIR_SINK:
-		set_snk_location(location);
-		break;
+		return set_snk_location(location);
+#endif /* CONFIG_BT_PAC_SNK_LOC */
+#if defined(CONFIG_BT_PAC_SRC_LOC)
 	case BT_AUDIO_DIR_SOURCE:
-		set_src_location(location);
-		break;
+		return set_src_location(location);
+#endif /* CONFIG_BT_PAC_SRC_LOC */
 	default:
 		return -EINVAL;
 	}
-
-	return 0;
 }
 
 int bt_pacs_get_location(enum bt_audio_dir dir, enum bt_audio_location *location)

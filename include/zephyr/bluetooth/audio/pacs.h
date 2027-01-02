@@ -101,7 +101,7 @@ typedef bool (*bt_pacs_cap_foreach_func_t)(const struct bt_pacs_cap *cap,
 /**
  * @brief Published Audio Capability iterator.
  *
- * Iterate capabilities with endpoint direction specified.
+ * No callbacks are invoked unless PACS and the PAC characteristic for @p dir are registered.
  *
  * @param dir Direction of the endpoint to look capability for.
  * @param func Callback function.
@@ -126,6 +126,11 @@ int bt_pacs_register(const struct bt_pacs_register_param *param);
 /**
  * @brief Unregister the Published Audio Capability Service instance.
  *
+ * Unregistering the service preserves registered capabilities, locations, supported and
+ * available contexts, and callbacks. Register the corresponding characteristics again
+ * to access their values. Capabilities and their codec data must remain valid until
+ * removed with bt_pacs_cap_unregister().
+ *
  * @return 0 in case of success or negative value in case of error.
  */
 int bt_pacs_unregister(void);
@@ -133,24 +138,27 @@ int bt_pacs_unregister(void);
 /**
  * @brief Register Published Audio Capability.
  *
- * Register Audio Local Capability.
- *
  * @param dir Direction of the endpoint to register capability for.
  * @param cap Capability structure.
  *
- * @return 0 in case of success or negative value in case of error.
+ * @retval 0 Success.
+ * @retval -EINVAL
+ *     - @p cap or its codec capability is NULL.
+ *     - PACS or the PAC characteristic for @p dir is not registered.
  */
 int bt_pacs_cap_register(enum bt_audio_dir dir, struct bt_pacs_cap *cap);
 
 /**
  * @brief Unregister Published Audio Capability.
  *
- * Unregister Audio Local Capability.
- *
  * @param dir Direction of the endpoint to unregister capability for.
  * @param cap Capability structure.
  *
- * @return 0 in case of success or negative value in case of error.
+ * @retval 0 Success.
+ * @retval -EINVAL
+ *     - @p cap is NULL.
+ *     - PACS or the PAC characteristic for @p dir is not registered.
+ * @retval -ENOENT @p cap is not registered for @p dir.
  */
 int bt_pacs_cap_unregister(enum bt_audio_dir dir, struct bt_pacs_cap *cap);
 
@@ -160,7 +168,12 @@ int bt_pacs_cap_unregister(enum bt_audio_dir dir, struct bt_pacs_cap *cap);
  * @param dir      Direction of the endpoints to change location for.
  * @param location The location to be set.
  *
- * @return 0 in case of success or negative value in case of error.
+ * @retval 0 Success.
+ * @retval -EINVAL
+ *     - @p dir is invalid.
+ *     - Location support for @p dir is disabled (see @kconfig{CONFIG_BT_PAC_SNK_LOC} and
+ *       @kconfig{CONFIG_BT_PAC_SRC_LOC}).
+ * @retval -ENOENT PACS or the location characteristic for @p dir is not registered.
  */
 int bt_pacs_set_location(enum bt_audio_dir dir,
 			 enum bt_audio_location location);
@@ -247,7 +260,9 @@ int bt_pacs_unregister_cb(struct bt_pacs_cb *cb);
  * @param dir      Direction of the endpoints to change available contexts for.
  * @param contexts The contexts to be set.
  *
- * @return 0 in case of success or negative value in case of error.
+ * @retval 0 Success.
+ * @retval -EINVAL PACS or the PAC characteristic for @p dir is not registered.
+ * @retval -ENOTSUP The requested contexts include an unsupported context.
  */
 int bt_pacs_set_available_contexts(enum bt_audio_dir dir,
 				   enum bt_audio_context contexts);
@@ -258,6 +273,7 @@ int bt_pacs_set_available_contexts(enum bt_audio_dir dir,
  * @param dir      Direction of the endpoints to get contexts for.
  *
  * @return Bitmask of available contexts.
+ * @retval BT_AUDIO_CONTEXT_TYPE_NONE PACS or the PAC characteristic for @p dir is not registered.
  */
 enum bt_audio_context bt_pacs_get_available_contexts(enum bt_audio_dir dir);
 
@@ -269,12 +285,15 @@ enum bt_audio_context bt_pacs_get_available_contexts(enum bt_audio_dir dir);
  * The default value of the available contexts is set using @ref bt_pacs_set_available_contexts
  * function.
  * The Available Context Value is reset to default on ACL disconnection.
+ * PACS and the PAC characteristic for @p dir must be registered.
  *
  * @param conn     Connection object.
  * @param dir      Direction of the endpoints to change available contexts for.
  * @param contexts The contexts to be set or NULL to reset to default.
  *
  * @return 0 in case of success or negative value in case of error.
+ * @retval -ENOENT No PACS client was found for @p conn.
+ * @retval -EINVAL PACS or the PAC characteristic for @p dir is not registered.
  */
 int bt_pacs_conn_set_available_contexts_for_conn(struct bt_conn *conn, enum bt_audio_dir dir,
 						 enum bt_audio_context *contexts);
@@ -290,7 +309,9 @@ int bt_pacs_conn_set_available_contexts_for_conn(struct bt_conn *conn, enum bt_a
  * @param dir      Direction of the endpoints to get contexts for.
  *
  * @return Bitmask of available contexts.
- * @retval BT_AUDIO_CONTEXT_TYPE_NONE if @p conn or @p dir are invalid
+ * @retval BT_AUDIO_CONTEXT_TYPE_NONE
+ *     - @p conn or @p dir is invalid.
+ *     - PACS or the PAC characteristic for @p dir is not registered.
  */
 enum bt_audio_context bt_pacs_get_available_contexts_for_conn(struct bt_conn *conn,
 							      enum bt_audio_dir dir);
@@ -301,7 +322,12 @@ enum bt_audio_context bt_pacs_get_available_contexts_for_conn(struct bt_conn *co
  * @param dir      Direction of the endpoints to change available contexts for.
  * @param contexts The contexts to be set.
  *
- * @return 0 in case of success or negative value in case of error.
+ * @retval 0 Success.
+ * @retval -EINVAL
+ *     - @p dir is invalid.
+ *     - PACS or the PAC characteristic for @p dir is not registered.
+ * @retval -ENOTSUP PAC support for @p dir is disabled.
+ * @retval -EALREADY Supported contexts have already been set and notifications are disabled.
  */
 int bt_pacs_set_supported_contexts(enum bt_audio_dir dir,
 				   enum bt_audio_context contexts);
