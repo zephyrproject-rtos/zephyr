@@ -206,10 +206,10 @@ static int add_answer(struct net_buf *query, uint32_t ttl,
 	memcpy(query->data + offset, query->data + DNS_MSG_HEADER_SIZE, q_len);
 	offset += q_len;
 
-	UNALIGNED_PUT(net_htonl(ttl), query->data + offset);
+	UNALIGNED_PUT(net_htonl(ttl), (uint32_t *)(query->data + offset));
 	offset += DNS_TTL_LEN;
 
-	UNALIGNED_PUT(net_htons(addr_len), query->data + offset);
+	UNALIGNED_PUT(net_htons(addr_len), (uint16_t *)(query->data + offset));
 	offset += DNS_RDLENGTH_LEN;
 
 	memcpy(query->data + offset, addr, addr_len);
