@@ -1,0 +1,21 @@
+# Copyright (c) 2026 Måns Ansgariusson <mansgariusson@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+
+menu "System FIFO Work Queue Options"
+	depends on MULTITHREADING
+
+config SYSTEM_WORKQ_FIFO_STACK_SIZE
+	int "System FIFO work queue stack size"
+	default 4096 if COVERAGE_GCOV
+	default 1024
+
+config SYSTEM_WORKQ_FIFO_PRIORITY
+	int "System FIFO work queue thread priority"
+	default -2 if !PREEMPT_ENABLED
+	default 0
+	help
+	  The worker thread does not yield between work items. With a
+	  cooperative (negative) priority it holds the CPU until the queue is
+	  empty or a work item blocks.
+
+endmenu
