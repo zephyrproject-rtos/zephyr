@@ -51,3 +51,7 @@
 &aon_lpadc0 {
 	interrupts = <22 0>;
 };
+
+&aon_lpcmp0 {
+	interrupts = <30 0>;
+};
