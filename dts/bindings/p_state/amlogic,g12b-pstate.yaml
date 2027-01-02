@@ -1,0 +1,40 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+description: Amlogic Meson G12B Cortex-A53 cluster performance state
+
+compatible: "amlogic,g12b-pstate"
+
+include: zephyr,pstate.yaml
+
+properties:
+  load-threshold:
+    required: true
+    min: 0
+    max: 100
+
+  clock-frequency:
+    type: int
+    required: true
+    min: 1
+    description: |
+      Requested cluster frequency in Hz. The boot frequency limits the
+      maximum rate at the fixed supply voltage.
+
+examples:
+  - |
+    / {
+      performance-states {
+        pstate_0: pstate-0 {
+          compatible = "amlogic,g12b-pstate";
+          load-threshold = <75>;
+          clock-frequency = <1200000000>;
+        };
+
+        pstate_1: pstate-1 {
+          compatible = "amlogic,g12b-pstate";
+          load-threshold = <0>;
+          clock-frequency = <250000000>;
+        };
+      };
+    };

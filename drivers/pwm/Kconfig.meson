@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+config PWM_MESON
+	bool "Amlogic Meson G12 PWM driver"
+	default y
+	depends on DT_HAS_AMLOGIC_MESON_G12_PWM_V2_ENABLED
+	select PINCTRL
+	help
+	  Enable PWM output on the peripheral and always-on PWM controllers
+	  of Amlogic Meson G12 SoCs.
