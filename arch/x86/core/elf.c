@@ -38,6 +38,7 @@ int arch_elf_relocate(struct llext_loader *ldr, struct llext *ext, elf_rela_t *r
 {
 	int ret = 0;
 	const uintptr_t loc = llext_get_reloc_instruction_location(ldr, ext, shdr->sh_info, rel);
+	const uintptr_t pc = llext_get_reloc_link_location(ldr, ext, shdr->sh_info, rel);
 	elf_sym_t sym;
 	uintptr_t sym_base_addr;
 	const char *sym_name;
@@ -65,7 +66,7 @@ int arch_elf_relocate(struct llext_loader *ldr, struct llext *ext, elf_rela_t *r
 	switch (reloc_type) {
 	case R_X86_64_PC32:
 	case R_X86_64_PLT32:
-		*(uint32_t *)loc = sym_base_addr - loc;
+		*(uint32_t *)loc = sym_base_addr - pc;
 		break;
 	case R_X86_64_64:
 	case R_X86_64_GLOB_DAT:
@@ -110,6 +111,7 @@ int arch_elf_relocate(struct llext_loader *ldr, struct llext *ext, elf_rela_t *r
 {
 	int ret = 0;
 	const uintptr_t loc = llext_get_reloc_instruction_location(ldr, ext, shdr->sh_info, rel);
+	const uintptr_t pc = llext_get_reloc_link_location(ldr, ext, shdr->sh_info, rel);
 	elf_sym_t sym;
 	uintptr_t sym_base_addr;
 	const char *sym_name;
@@ -148,7 +150,7 @@ int arch_elf_relocate(struct llext_loader *ldr, struct llext *ext, elf_rela_t *r
 		*(uint32_t *)loc = llext_et_dyn_bias(ext) + addend;
 		break;
 	case R_286_PC32:
-		*(uint32_t *)loc = sym_base_addr + addend - loc;
+		*(uint32_t *)loc = sym_base_addr + addend - pc;
 		break;
 	default:
 		LOG_ERR("unknown relocation: %u\n", reloc_type);

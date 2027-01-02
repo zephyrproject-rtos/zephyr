@@ -30,13 +30,14 @@ LOG_MODULE_REGISTER(elf, CONFIG_LLEXT_LOG_LEVEL);
  * Nomenclature (following ELF specification conventions):
  *   S = symbol value (sym_base_addr)
  *   A = addend (rel->r_addend)
- *   P = place / location of the relocation (loc)
+ *   P = place / location of the relocation (pc)
  */
 int arch_elf_relocate(struct llext_loader *ldr, struct llext *ext, elf_rela_t *rel,
 		      const elf_shdr_t *shdr)
 {
 	const elf_word reloc_type = ELF32_R_TYPE(rel->r_info);
 	const uintptr_t loc = llext_get_reloc_instruction_location(ldr, ext, shdr->sh_info, rel);
+	const uintptr_t pc = llext_get_reloc_link_location(ldr, ext, shdr->sh_info, rel);
 	elf_sym_t sym;
 	uintptr_t sym_base_addr;
 	uint32_t insn;
@@ -73,14 +74,14 @@ int arch_elf_relocate(struct llext_loader *ldr, struct llext *ext, elf_rela_t *r
 
 	case R_OR1K_32_PCREL:
 		/* S + A - P (32-bit PC-relative) */
-		*(uint32_t *)loc += sym_base_addr + rel->r_addend - loc;
+		*(uint32_t *)loc += sym_base_addr + rel->r_addend - pc;
 		break;
 
 	/* --- Instruction-immediate relocations --- */
 
 	case R_OR1K_INSN_REL_26:
 		/* (S + A - P) >> 2, placed in insn[25:0] */
-		value = (intptr_t)(sym_base_addr + rel->r_addend) - (intptr_t)loc;
+		value = (intptr_t)(sym_base_addr + rel->r_addend) - (intptr_t)pc;
 		if (value & 3) {
 			LOG_ERR("Misaligned branch target for %s: 0x%lx",
 				sym_name, (unsigned long)value);
@@ -141,7 +142,7 @@ int arch_elf_relocate(struct llext_loader *ldr, struct llext *ext, elf_rela_t *r
 	case R_OR1K_PCREL_PG21:
 		/* ((S + A) & PAGE_MASK) - (P & PAGE_MASK)) >> 13, placed in insn[20:0] */
 		value = (intptr_t)(((sym_base_addr + rel->r_addend) & R_OR1K_PAGE_MASK) -
-				   (loc & R_OR1K_PAGE_MASK));
+				   (pc & R_OR1K_PAGE_MASK));
 		insn = *(uint32_t *)loc;
 		insn = (insn & ~R_OR1K_PG21_MASK) |
 		       (((uint32_t)(value >> 13)) & R_OR1K_PG21_MASK);

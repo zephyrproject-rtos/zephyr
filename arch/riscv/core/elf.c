@@ -93,7 +93,7 @@ static int llext_riscv_find_sym_pcrel(struct llext_loader *ldr, struct llext *ex
 	int iteration_start = riscv_last_rel_idx;
 	bool is_first = true;
 	const elf_word rel_cnt = shdr->sh_size / shdr->sh_entsize;
-	const uintptr_t sect_base = (uintptr_t)llext_loaded_sect_ptr(ldr, ext, shdr->sh_info);
+	const uintptr_t sect_base = (uintptr_t)llext_sect_addr(ldr, ext, shdr->sh_info);
 	bool found_candidate = false;
 
 	if (iteration_start >= rel_cnt) {
@@ -199,6 +199,7 @@ int arch_elf_relocate(struct llext_loader *ldr, struct llext *ext, elf_rela_t *r
 	const uintptr_t load_bias = (uintptr_t)ext->mem[LLEXT_MEM_TEXT];
 	const uintptr_t loc_unsigned = llext_get_reloc_instruction_location(ldr, ext,
 									    shdr->sh_info, rel);
+	const intptr_t pc = (intptr_t)llext_get_reloc_link_location(ldr, ext, shdr->sh_info, rel);
 	elf_sym_t sym;
 	uintptr_t sym_base_addr_unsigned;
 	const char *sym_name;
@@ -223,7 +224,7 @@ int arch_elf_relocate(struct llext_loader *ldr, struct llext *ext, elf_rela_t *r
 	 * A - addend (rel->r_addend)
 	 * B - base address (load_bias)
 	 * G - global offset table (not supported yet)
-	 * P - position of the relocation (loc)
+	 * P - position of the relocation (pc)
 	 * S - symbol value (sym_base_addr)
 	 * V - value at the relocation position (*loc)
 	 * GP - value of __global_pointer$ (not supported yet)
@@ -293,7 +294,7 @@ int arch_elf_relocate(struct llext_loader *ldr, struct llext *ext, elf_rela_t *r
 		UNALIGNED_PUT(sym_base_addr, loc_word); /* S */
 		break;
 	case R_RISCV_BRANCH:
-		jump_target = sym_base_addr + rel->r_addend - loc; /* S + A - P */
+		jump_target = sym_base_addr + rel->r_addend - pc; /* S + A - P */
 		modified_operand = UNALIGNED_GET(loc32);
 		imm8 = jump_target;
 		modified_operand = R_RISCV_CLEAR_BTYPE_IMM8(modified_operand);
@@ -302,7 +303,7 @@ int arch_elf_relocate(struct llext_loader *ldr, struct llext *ext, elf_rela_t *r
 		return riscv_relocation_fits(jump_target, RISCV_MAX_JUMP_DISTANCE_B_TYPE,
 					     reloc_type);
 	case R_RISCV_JAL:
-		jump_target = sym_base_addr + rel->r_addend - loc; /* S + A - P */
+		jump_target = sym_base_addr + rel->r_addend - pc; /* S + A - P */
 		modified_operand = UNALIGNED_GET(loc32);
 		imm8 = jump_target;
 		modified_operand = R_RISCV_CLEAR_JTYPE_IMM8(modified_operand);
@@ -314,7 +315,7 @@ int arch_elf_relocate(struct llext_loader *ldr, struct llext *ext, elf_rela_t *r
 	case R_RISCV_CALL_PLT:
 	case R_RISCV_PCREL_HI20:
 		modified_operand = UNALIGNED_GET(loc32);
-		jump_target = sym_base_addr + rel->r_addend - loc; /* S + A - P */
+		jump_target = sym_base_addr + rel->r_addend - pc; /* S + A - P */
 		imm8 = jump_target;
 		/* bit 12 of the immediate goes to I-type instruction and might
 		 * change the sign of the number
@@ -475,19 +476,19 @@ int arch_elf_relocate(struct llext_loader *ldr, struct llext *ext, elf_rela_t *r
 		UNALIGNED_PUT(tmp32, loc32);
 		break;
 	case R_RISCV_32_PCREL:
-		jump_target = sym_base_addr + rel->r_addend - loc; /* S + A - P */
+		jump_target = sym_base_addr + rel->r_addend - pc; /* S + A - P */
 		tmp32 = jump_target;
 		UNALIGNED_PUT(tmp32, loc32);
 		return riscv_relocation_fits(jump_target, RISCV_MAX_JUMP_DISTANCE_U_PLUS_I_TYPE,
 					     reloc_type);
 	case R_RISCV_PLT32:
-		jump_target = sym_base_addr + rel->r_addend - loc; /* S + A - P */
+		jump_target = sym_base_addr + rel->r_addend - pc; /* S + A - P */
 		tmp32 = jump_target;
 		UNALIGNED_PUT(tmp32, loc32);
 		return riscv_relocation_fits(jump_target, RISCV_MAX_JUMP_DISTANCE_U_PLUS_I_TYPE,
 					     reloc_type);
 	case R_RISCV_RVC_BRANCH:
-		jump_target = sym_base_addr + rel->r_addend - loc; /* S + A - P */
+		jump_target = sym_base_addr + rel->r_addend - pc; /* S + A - P */
 		modified_compressed_operand = UNALIGNED_GET(loc16);
 		compressed_imm8 = jump_target;
 		modified_compressed_operand =
@@ -498,7 +499,7 @@ int arch_elf_relocate(struct llext_loader *ldr, struct llext *ext, elf_rela_t *r
 		return riscv_relocation_fits(jump_target, RISCV_MAX_JUMP_DISTANCE_CB_TYPE,
 					     reloc_type);
 	case R_RISCV_RVC_JUMP:
-		jump_target = sym_base_addr + rel->r_addend - loc; /* S + A - P */
+		jump_target = sym_base_addr + rel->r_addend - pc; /* S + A - P */
 		modified_compressed_operand = UNALIGNED_GET(loc16);
 		compressed_imm8 = jump_target;
 		modified_compressed_operand =

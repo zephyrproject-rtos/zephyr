@@ -113,6 +113,15 @@ const void *llext_loaded_sect_ptr(struct llext_loader *ldr, struct llext *ext, u
 	return (const uint8_t *)ext->mem[mem_idx] + ldr->sect_map[sh_ndx].offset;
 }
 
+const void *llext_sect_addr(struct llext_loader *ldr, struct llext *ext, unsigned int sh_ndx)
+{
+	if (ldr->sect_map[sh_ndx].pre_located) {
+		return (const void *)(uintptr_t)ext->sect_hdrs[sh_ndx].sh_addr;
+	}
+
+	return llext_loaded_sect_ptr(ldr, ext, sh_ndx);
+}
+
 /*
  * Load basic ELF file data
  */
@@ -198,8 +207,9 @@ static int llext_load_elf_data(struct llext_loader *ldr, struct llext *ext)
 		return -ENOEXEC;
 	}
 
-	/* Where ET_DYN files load as one image, the LLEXT_TYPE choice selects the accepted type. */
+	/* Where ET_DYN files only load as one image, LLEXT_TYPE selects the accepted type. */
 	if (IS_ENABLED(CONFIG_ARCH_HAS_LLEXT_ET_DYN) &&
+	    !IS_ENABLED(CONFIG_ARCH_HAS_LLEXT_ET_DYN_SECTIONS) &&
 	    ldr->hdr.e_type != (LLEXT_ET_DYN_IMAGE ? ET_DYN : ET_REL)) {
 		LOG_ERR("ELF file type %x is not the selected LLEXT_TYPE", ldr->hdr.e_type);
 		return -ENOEXEC;
@@ -230,6 +240,7 @@ static int llext_load_elf_data(struct llext_loader *ldr, struct llext *ext)
 		ldr->sect_map[i].mem_idx = LLEXT_MEM_COUNT;
 		ldr->sect_map[i].offset = 0;
 		ldr->sect_map[i].detached = false;
+		ldr->sect_map[i].pre_located = false;
 	}
 
 	ext->sect_hdrs = (elf_shdr_t *)llext_peek(ldr, ldr->hdr.e_shoff);
@@ -513,6 +524,11 @@ static int llext_map_sections(struct llext_loader *ldr, struct llext *ext,
 			ldr->sect_map[i].detached = true;
 			continue;
 		}
+
+		/* A pre-located file may still leave some sections unplaced */
+		ldr->sect_map[i].pre_located = ldr_parm->pre_located &&
+					       !llext_et_dyn_as_image(ldr, ldr_parm) &&
+					       shdr->sh_addr != 0U;
 
 		if (region->sh_type == SHT_NULL) {
 			/* First section of this type, copy all info to the
@@ -1087,13 +1103,12 @@ int do_llext_load(struct llext_loader *ldr, struct llext *ext,
 	}
 
 	/*
-	 * The table of global symbols is only read by the Xtensa linking code
-	 * and, with CONFIG_LLEXT_IMPORT_ALL_GLOBALS, to build the export table;
-	 * debug builds keep it for inspection. Skip it otherwise, as it can be
-	 * large and is allocated when the heap is at its fullest.
+	 * The table of global symbols is only needed to build the export table
+	 * with CONFIG_LLEXT_IMPORT_ALL_GLOBALS. Debug builds keep it for
+	 * inspection. Skip it otherwise, as it can be large and is allocated
+	 * when the heap is at its fullest.
 	 */
-	if (IS_ENABLED(CONFIG_XTENSA) || IS_ENABLED(CONFIG_LLEXT_IMPORT_ALL_GLOBALS) ||
-	    IS_ENABLED(CONFIG_LLEXT_LOG_LEVEL_DBG)) {
+	if (IS_ENABLED(CONFIG_LLEXT_IMPORT_ALL_GLOBALS) || IS_ENABLED(CONFIG_LLEXT_LOG_LEVEL_DBG)) {
 		LOG_DBG("Counting exported symbols...");
 		ret = llext_count_export_syms(ldr, ext);
 		if (ret != 0) {
@@ -1118,7 +1133,7 @@ int do_llext_load(struct llext_loader *ldr, struct llext *ext,
 
 	if (ldr_parm->relocate_local) {
 		LOG_DBG("Linking ELF...");
-		ret = llext_link(ldr, ext, ldr_parm);
+		ret = llext_link(ldr, ext);
 		if (ret != 0) {
 			LOG_ERR("Failed to link, ret %d", ret);
 			goto out;
