@@ -8,6 +8,7 @@ toolchain:
 ram: 256
 flash: 1024
 supported:
+  - adc
   - arduino_gpio
   - arduino_i2c
   - arduino_spi
