@@ -1,0 +1,9 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2026 NXP
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+&sai_0 {
+	/* Keep SAI transfers running during debugger-driven testing. */
+	run-in-debug;
+};
