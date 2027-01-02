@@ -9,6 +9,7 @@
 
 #include <zephyr/sys/atomic.h>
 #include <zephyr/drivers/dma.h>
+#include <zephyr/spinlock.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -234,7 +235,22 @@ struct dw_dma_chan_data {
 	void *blkuser_data;
 	dma_callback_t dma_tfrcallback;
 	void *tfruser_data;
+	bool pm_held; /* runtime PM reference taken by dw_dma_start() */
 };
+
+/*
+ * The linked list items of each channel start on their own data cache line, so
+ * that maintaining the cache for one channel never touches another channel's.
+ */
+#if defined(CONFIG_DCACHE_LINE_SIZE) && CONFIG_DCACHE_LINE_SIZE > 64
+#define DW_LLI_POOL_ALIGN	CONFIG_DCACHE_LINE_SIZE
+#else
+#define DW_LLI_POOL_ALIGN	64
+#endif
+
+struct dw_lli_pool {
+	struct dw_lli lli[CONFIG_DMA_DW_LLI_POOL_SIZE];
+} __aligned(DW_LLI_POOL_ALIGN);
 
 /* use array to get burst_elems for specific slot number setting.
  * the relation between msize and burst_elems should be
@@ -247,7 +263,13 @@ struct dw_dma_dev_data {
 	struct dma_context dma_ctx;
 	struct dw_drv_plat_data *channel_data;
 	struct dw_dma_chan_data chan[DW_CHAN_COUNT];
-	struct dw_lli lli_pool[DW_CHAN_COUNT][CONFIG_DMA_DW_LLI_POOL_SIZE] __aligned(64);
+	struct dw_lli_pool lli_pool[DW_CHAN_COUNT];
+
+	/* protects the channel states and runtime PM references */
+	struct k_spinlock lock;
+
+	/* largest transfer width supported by the controller in bytes, 0 means 4 */
+	uint32_t max_data_size;
 
 	ATOMIC_DEFINE(channels_atomic, DW_CHAN_COUNT);
 };

@@ -1,0 +1,17 @@
+# Copyright (c) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
+config DMA_INTEL_ADSP_DPDMA
+	bool "Intel ADSP DSP paging DMA driver"
+	default y
+	depends on DT_HAS_INTEL_ADSP_DPDMA_ENABLED
+	help
+	  Driver for the DesignWare based DSP paging DMA controller found on
+	  Intel ADSP ACE platforms. It performs memory to memory transfers
+	  between DSP local memory, IMR and host memory windows.
+
+if DMA_INTEL_ADSP_DPDMA
+
+source "drivers/dma/Kconfig.dw_common"
+
+endif # DMA_INTEL_ADSP_DPDMA

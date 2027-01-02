@@ -1,0 +1,31 @@
+# Copyright (c) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Intel ADSP DSP paging DMA controller
+
+  A DesignWare based DMA controller private to the audio DSP. It only
+  performs memory to memory transfers between DSP local memory, IMR and
+  the host memory windows of the DSP.
+
+compatible: "intel,adsp-dpdma"
+
+include: snps,designware-dma.yaml
+
+properties:
+  shim:
+    type: array
+    required: true
+    description: Address and size of the capability and control registers.
+
+  dma-channels:
+    required: true
+
+  dma-buf-addr-alignment:
+    required: true
+
+  dma-buf-size-alignment:
+    required: true
+
+  dma-copy-alignment:
+    required: true
